@@ -23,6 +23,8 @@ export type AdviceUnavailableReason = 'NO_KEY' | 'TIMEOUT' | 'NO_CREDIT' | 'REFU
 export interface OfferingAdvice {
   programmeId: number; learningCentreId: number; targetSemesterId: number; calculatedAt: string;
   ranking: AdviceRanking; summary: string;
+  /** True only when the summary was written by the AI (review: rules text never carries the AI label). */
+  summaryAi: boolean;
   /** Keyed by subject code. */
   notes: Record<string, AdviceNote>;
   ai: { status: 'OK'; model: string } | { status: 'UNAVAILABLE'; reason: AdviceUnavailableReason };

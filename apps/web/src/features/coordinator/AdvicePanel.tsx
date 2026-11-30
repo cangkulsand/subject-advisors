@@ -36,7 +36,6 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
     catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Please retry.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
   };
-  const aiOk = advice?.ai.status === 'OK';
   const unavailable = advice && advice.ai.status === 'UNAVAILABLE' && advice.ai.reason !== 'NO_STUDENTS';
   return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading" role="region" aria-label="AI advice">
     <div className="admin-card-title"><div><h2 id="coordinator-advice-heading">AI advice</h2>
@@ -46,7 +45,7 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
     {error && <p className="admin-form-error" role="alert">{error}</p>}
     {advice && <>
       {unavailable && <p className="coordinator-warning" role="status">AI advice is unavailable right now; this is the rules-based advice.</p>}
-      <p className="coordinator-advice-summary">{aiOk && <AiLabel/>}<span>{advice.summary}</span></p>
+      <p className="coordinator-advice-summary">{advice.summaryAi && <AiLabel/>}<span>{advice.summary}</span></p>
       {GROUPS.filter(group => advice.ranking.counts[group] > 0).map(group => <div key={group} className="coordinator-advice-group">
         <h3>{HEADINGS[group]} ({advice.ranking.counts[group]})</h3>
         <ul>{advice.ranking.subjects.filter(s => s.group === group).map(s => {

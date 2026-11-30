@@ -248,3 +248,4 @@
 .coordinator-advice-numbers { margin: 4px 0 0; font-size: var(--font-size-control); color: var(--color-muted-text); }
 .coordinator-advice-note { margin: 6px 0 0; font-size: var(--font-size-body); overflow-wrap: anywhere; }
 .coordinator-advice-ai { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px; background: var(--color-brand); color: #fff; font-size: var(--font-size-small); font-weight: 700; vertical-align: 1px; }
+.coordinator-removed tr.coordinator-removed-picked > * { background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface)); }

@@ -264,6 +264,7 @@ export function adviceOf(aiOk) {
   return {
     programmeId: 5, learningCentreId: 1, targetSemesterId: 2, calculatedAt: generatedAt,
     ranking: { subjects, counts: { NEAR_GRADUATION: 1, FILLS_CLASS: 1, COULD_WAIT: 1 } },
+    summaryAi: aiOk,
     summary: aiOk ? 'Approve Programming Technique I first: four students close to graduating need it.' : '1 subject for near-graduation students, 1 fills a class, 1 could wait.',
     notes: {
       SECJ1013: aiOk ? { text: 'Approve: 4 students close to graduating need it.', ai: true } : { text: '4 near-graduation students need this subject; 18 eligible in total.', ai: false },

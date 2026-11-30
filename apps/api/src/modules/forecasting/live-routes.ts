@@ -82,7 +82,7 @@ async function advice(deps: ForecastingDependencies, actor: string, url: URL, re
   const calculatedAt = (deps.now ?? (() => new Date()))().toISOString();
   if (!request) {
     const data: OfferingAdvice = { ...scope, calculatedAt, ranking: { subjects: [], counts: { NEAR_GRADUATION: 0, FILLS_CLASS: 0, COULD_WAIT: 0 } },
-      summary: 'No students in this scope yet.', notes: {}, ai: { status: 'UNAVAILABLE', reason: 'NO_STUDENTS' } };
+      summary: 'No students in this scope yet.', summaryAi: false, notes: {}, ai: { status: 'UNAVAILABLE', reason: 'NO_STUDENTS' } };
     return authJson({ data });
   }
   const statuses = new Map((await deps.decisions.get(scope)).map((row) => [row.subjectId, row.status]));
@@ -95,10 +95,10 @@ async function advice(deps: ForecastingDependencies, actor: string, url: URL, re
     subjects: ranking.subjects.map((subject) => { const rest: Partial<AdviceSubject> = { ...subject }; delete rest.subjectId; return rest as Omit<AdviceSubject, 'subjectId'>; }),
   };
   const result: AdviceWriterResult = deps.adviceWriter ? await deps.adviceWriter(input) : { ok: false, reason: 'NO_KEY' };
-  const merged = mergeAdvice(ranking, result);
+  const merged = mergeAdvice(ranking, result, { semesterLabel: input.semesterLabel });
   const ai: OfferingAdvice['ai'] = result.ok ? { status: 'OK', model: result.model } : { status: 'UNAVAILABLE', reason: result.reason };
   console.info(JSON.stringify({ event: 'offering_advice', actor, programmeId: scope.programmeId, learningCentreId: scope.learningCentreId, ...ai }));
-  const data: OfferingAdvice = { ...scope, calculatedAt, ranking, summary: merged.summary, notes: merged.notes, ai };
+  const data: OfferingAdvice = { ...scope, calculatedAt, ranking, summary: merged.summary, summaryAi: merged.summaryAi, notes: merged.notes, ai };
   return authJson({ data });
 }
 

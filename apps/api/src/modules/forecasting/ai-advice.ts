@@ -81,17 +81,34 @@ export function createOpenRouterAdviceWriter(opts: { apiKey: string | undefined;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-/** The ranking's own notes, with the AI's words where it gave a usable note for a ranked subject. */
-export function mergeAdvice(ranking: AdviceRanking, result: AdviceWriterResult): { summary: string; notes: Record<string, AdviceNote> } {
+const numbersIn = (text: string) => text.match(/\d+/g) ?? [];
+/** Every number the page shows for a subject; an AI sentence may quote only these (spec anti-goal, review). */
+function subjectNumbers(s: AdviceSubject): string[] {
+  return [s.eligible, s.nearGraduation, s.uncertain, s.classes, s.fillPercent, s.minimum, s.shortBy, s.creditHours]
+    .filter((n): n is number => n !== null).map(String).concat(numbersIn(s.subjectCode));
+}
+const onlyAllowed = (text: string, allowed: ReadonlySet<string>) => numbersIn(text).every(n => allowed.has(String(Number(n))));
+
+/**
+ * The ranking's own notes, with the AI's words where it gave a usable note for a ranked subject. An AI sentence quoting a
+ * number the page does not show is replaced by the rules text (review), so the AI can never contradict the numbers.
+ */
+export function mergeAdvice(ranking: AdviceRanking, result: AdviceWriterResult, context: { semesterLabel?: string } = {}):
+  { summary: string; summaryAi: boolean; notes: Record<string, AdviceNote> } {
+  const labelNumbers = numbersIn(context.semesterLabel ?? '');
   const aiNotes = new Map<string, string>();
   if (result.ok) for (const n of result.notes) if (!aiNotes.has(n.subjectCode)) aiNotes.set(n.subjectCode, n.note.trim());
   const notes: Record<string, AdviceNote> = {};
+  const everything = new Set<string>([...labelNumbers, ...Object.values(ranking.counts).map(String), String(ranking.subjects.length)]);
   for (const s of ranking.subjects) {
-    const text = aiNotes.get(s.subjectCode);
-    notes[s.subjectCode] = text ? { text: text.slice(0, NOTE_MAX), ai: true } : { text: fallbackNote(s), ai: false };
+    const allowed = new Set([...subjectNumbers(s), ...labelNumbers]);
+    for (const n of allowed) everything.add(n);
+    const text = aiNotes.get(s.subjectCode)?.slice(0, NOTE_MAX);
+    notes[s.subjectCode] = text && onlyAllowed(text, allowed) ? { text, ai: true } : { text: fallbackNote(s), ai: false };
   }
   const { NEAR_GRADUATION: a, FILLS_CLASS: b, COULD_WAIT: c } = ranking.counts;
   const rules = `${a} ${plural(a, 'subject', 'subjects')} for near-graduation students, ${b} ${plural(b, 'fills', 'fill')} a class, ${c} could wait.`;
-  const summary = result.ok && result.summary.trim() ? result.summary.trim().slice(0, SUMMARY_MAX) : rules;
-  return { summary, notes };
+  const aiSummary = result.ok ? result.summary.trim().slice(0, SUMMARY_MAX) : '';
+  const summaryAi = aiSummary !== '' && onlyAllowed(aiSummary, everything);
+  return { summary: summaryAi ? aiSummary : rules, summaryAi, notes };
 }

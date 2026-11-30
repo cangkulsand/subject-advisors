@@ -54,6 +54,20 @@ describe('OpenRouter advice writer (S4-P004-001)', () => {
     await createOpenRouterAdviceWriter({ apiKey: 'k', models: ' x/a , ,y/b ', fetch: fetcher as unknown as typeof fetch })(input);
     expect(JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body)).models).toEqual(['x/a', 'y/b']);
   });
+  it('an AI note or summary with a number not on the page falls back to the rules text (review)', () => {
+    const merged = mergeAdvice(ranking, { ok: true, model: 'm', summary: '5 subjects need you.', notes: [
+      { subjectCode: 'A', note: 'Approve: 5 students close to graduating need it.' },
+      { subjectCode: 'D', note: 'Only 9 eligible, 6 short of 15 for Semester 2.' },
+    ] }, { semesterLabel: '2026/2027 – Semester 2' });
+    expect(merged.notes.A).toEqual({ text: '4 near-graduation students need this subject; 18 eligible in total.', ai: false });
+    expect(merged.notes.D).toEqual({ text: 'Only 9 eligible, 6 short of 15 for Semester 2.', ai: true });
+    expect(merged).toMatchObject({ summary: '1 subject for near-graduation students, 0 fill a class, 1 could wait.', summaryAi: false });
+    expect(mergeAdvice(ranking, { ok: true, model: 'm', summary: '4 students near graduation need Subject A.', notes: [] })).toMatchObject({ summaryAi: true });
+  });
+  it('a rules-written summary is never marked as AI (review)', () => {
+    expect(mergeAdvice(ranking, { ok: true, model: 'm', summary: '  ', notes: [] }).summaryAi).toBe(false);
+    expect(mergeAdvice(ranking, { ok: false, reason: 'ERROR' }).summaryAi).toBe(false);
+  });
   it('merges AI notes safely', () => {
     const merged = mergeAdvice(ranking, { ok: true, model: 'm', summary: ' Sum ', notes: [{ subjectCode: 'A', note: 'first' }, { subjectCode: 'A', note: 'second' }, { subjectCode: 'Z', note: 'ghost' }, { subjectCode: 'D', note: '  ' }] });
     expect(merged.summary).toBe('Sum');

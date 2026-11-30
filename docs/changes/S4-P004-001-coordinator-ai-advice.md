@@ -54,12 +54,27 @@ A scope with no students shows "No students in this scope yet." and makes no AI 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck`, `npm run lint` | PASS |
-| `npm test` | 2195 passed, 67 skipped (15 new) |
+| `npm test` | 2197 passed, 67 skipped (17 new) |
 | `npm run test:ui:admin` | 82 PASS |
-| `npm run test:ui:coordinator` | 70 PASS (3 new) |
+| `npm run test:ui:coordinator` | 71 PASS (4 new) |
+| Final review (opus) | no Critical; 2 Important fixed (a Removed subject picked in the advice is highlighted in Removed subjects; an AI sentence quoting a number the page does not show falls back to the rules text), plus the summary AI label only on AI-written text; minors deferred below |
 
 ## Follow-ups
 
 - Set the secret on dev and prod (owner go-ahead).
 - A separate OpenRouter key with its own limit, so this app's spending is separate from the audio project.
 - Apply FR-H15 to the SRS as v2.9.
+
+## Deferred minors (final review)
+
+- An empty AI note listed before a usable one for the same subject still wins, so that subject gets the rules sentence.
+- The AI is still called when a scope has students but no ranked subjects.
+- Each press reads the target semester and the scope list a second time.
+- The log line does not record token usage.
+- Accessibility on the panel:
+  - a redundant `role` and `aria-label`;
+  - loading and results are not announced;
+  - picking a subject does not move keyboard focus.
+- The "1 eligible students" wording in the Could wait sentence.
+- `AI_ADVICE_MODELS` is not listed in the `wrangler.jsonc` vars, so the code default is used.
+- After a decision changes, the status sentences stay as they were until the next press.

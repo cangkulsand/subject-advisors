@@ -491,6 +491,19 @@ else {
       await panel.getByText('AI advice is unavailable right now; this is the rules-based advice.', { exact: true }).waitFor();
       assert.equal(await panel.locator('.coordinator-advice-ai').count(), 0, 'no AI label on rules-based advice');
     });
+    await check('AI advice: picking a Removed subject highlights it in Removed subjects (review)', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'open' });
+      const advice = adviceOf(true);
+      advice.ranking.subjects.push({ ...advice.ranking.subjects[0], subjectId: 102, subjectCode: 'SECJ1023', subjectName: 'Programming Technique II', status: 'REMOVED' });
+      advice.ranking.counts.NEAR_GRADUATION = 2; advice.notes.SECJ1023 = { text: '4 near-graduation students need this subject; 18 eligible in total. It is currently Removed.', ai: false };
+      state.advice = advice;
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
+      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click();
+      await panel.getByRole('button', { name: 'SECJ1023 Programming Technique II', exact: true }).click();
+      await page.locator('.coordinator-removed tr[data-subject="SECJ1023"][aria-current="true"]').waitFor();
+      assert.equal(await page.locator('.tt-search input').inputValue(), '', 'the main table search is left alone');
+    });
     await check('AI advice: locked when selection has closed (S4-P004-001)', async page => {
       await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const panel = page.getByRole('region', { name: 'AI advice', exact: true });
