@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { assertReadable } from '../ui/readability.mjs';
-import { createState, handle } from './fixtures.mjs';
+import { createState, handle, adviceOf } from './fixtures.mjs';
 
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)));
 const output = await build({ entryPoints: ['tools/auth/local/main.tsx'], bundle: true, write: false, outdir: '.wrangler/coordinator-review', jsx: 'automatic', loader: { '.png': 'dataurl' }, alias: { '@clerk/react': resolve('apps/web/src/features/auth/testing/clerk-mock.tsx') }, define: { 'process.env.NODE_ENV': '"development"', 'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': '"TEST_ONLY_PUBLIC_KEY"' } });
@@ -467,6 +467,43 @@ else {
       assert.equal((await page.getByRole('status').filter({ hasText: /^Selection / }).innerText()).trim(), 'Selection not scheduled · 0 subjects still pending');
     });
 
+    await check('AI advice: groups in order, AI and rules notes, unavailable notice, pick fills the table search, locked state (S4-P004-001)', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'open' }); state.delay = 400;
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
+      await panel.getByText('AI advice only. You still decide each subject below.', { exact: true }).waitFor();
+      const button = panel.getByRole('button', { name: 'Get AI advice', exact: true });
+      await button.click(); await panel.getByRole('button', { name: 'Getting advice…', exact: true }).click({ force: true, trial: false }).catch(() => {});
+      await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
+      assert.equal(state.adviceHits, 1, 'one request while loading');
+      assert.deepEqual((await panel.getByRole('heading', { level: 3 }).allInnerTexts()).map(t => t.replace(/\s*\(\d+\)$/, '').trim()),
+        ['Run for near-graduation students', 'Run: fills a class', 'Could wait']);
+      assert.equal(await panel.locator('.coordinator-advice-ai').count(), 2, 'AI label on the summary and the one AI note');
+      await panel.getByText('Approve: 4 students close to graduating need it.', { exact: true }).waitFor();
+      await panel.getByText('9 eligible · 6 short of the minimum of 15', { exact: true }).waitFor();
+      await page.screenshot({ path: shots + 'ai-advice-desktop.png', fullPage: true });
+      await panel.getByRole('button', { name: 'SECD2523 Database', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECD2523');
+      await page.locator('tr[data-subject="SECD2523"]').waitFor();
+      assert.equal(await page.locator('tr[data-subject="SECJ1013"]').count(), 0, 'the table shows the picked subject');
+      state.advice = adviceOf(false); state.delay = 0;
+      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click();
+      await panel.getByText('AI advice is unavailable right now; this is the rules-based advice.', { exact: true }).waitFor();
+      assert.equal(await panel.locator('.coordinator-advice-ai').count(), 0, 'no AI label on rules-based advice');
+    });
+    await check('AI advice: locked when selection has closed (S4-P004-001)', async page => {
+      await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
+      assert.equal(await panel.getByRole('button', { name: 'Get AI advice', exact: true }).isDisabled(), true);
+      await panel.getByText('Decisions are locked', { exact: true }).waitFor();
+    });
+    await check('AI advice fits at 375px (S4-P004-001)', async page => {
+      await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
+      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click(); await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal scroll');
+      await page.screenshot({ path: shots + 'ai-advice-375.png', fullPage: true });
+    }, 375);
     await check('forecast: the status line shows when selection opens', async page => {
       await mock(page, { seed: 'decided', scheduled: true }); await page.goto(base + forecastUrl); await forecastReady(page);
       assert.match(await page.getByRole('status').filter({ hasText: /^Selection / }).innerText(), /^Selection opens .+ · 2 subjects still pending$/);
