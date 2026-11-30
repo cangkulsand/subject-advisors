@@ -999,7 +999,7 @@ else {
     }, width);
 
     const noAssignmentText = 'You are not assigned to any programme and learning centre yet. Ask a system administrator to assign you in Coordinators.';
-    const noSemesterText = 'No current semester is set. Ask a system administrator to set it in Academic Semesters.';
+    const noSemesterText = 'No current semester is set. Ask a system administrator to set it in Semesters.';
     for (const [path, heading, shot] of [['/coordinator/imports', 'Data Imports', 'imports'], ['/coordinator/forecasts', 'Class Offering Forecast', 'forecasts']]) {
       await check(`${shot}: a coordinator without assignments sees the empty state and no actions`, async page => {
         const state = await mock(page, { noAssignments: true }); await page.goto(base + path);
@@ -1024,7 +1024,7 @@ else {
       });
       await check(`${shot}: no next Normal semester says so instead of asking for a scope`, async page => {
         await mock(page, { noTargetSemester: true }); await page.goto(base + path + scoped);
-        await page.getByRole('status').filter({ hasText: 'No next Normal semester is configured yet. Ask a system administrator to add it in Academic Semesters.' }).waitFor();
+        await page.getByRole('status').filter({ hasText: 'No next Normal semester is configured yet. Ask a system administrator to add it in Semesters.' }).waitFor();
         assert.equal(await page.getByText(/Select a programme and a learning centre to/).count(), 0);
       });
     }

@@ -81,9 +81,9 @@ else {
       assert.equal(await page.locator('.admin-sidebar').getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption');
       assert.ok((await page.locator('.admin-metrics').innerText()).includes('23'));
       assert.equal(await page.getByText('Fictional Administrator', { exact: true }).count(), 0);
-      assert.equal(await page.getByRole('link', { name: 'Academic Semesters', exact: true, includeHidden: true }).count(), 2); // Desktop and mobile dialog.
-      await page.getByRole('link', { name: 'Academic Semesters', exact: true }).click();
-      await page.getByRole('heading', { name: 'Academic Semesters', exact: true }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Semesters', exact: true, includeHidden: true }).count(), 2); // Desktop and mobile dialog.
+      await page.getByRole('link', { name: 'Semesters', exact: true }).click();
+      await page.getByRole('heading', { name: 'Semesters', exact: true }).waitFor();
       await page.getByRole('group', { name: 'Current semester', exact: true }).getByText('Not configured', { exact: true }).waitFor();
       assert.deepEqual(state.requests.map(request => request.path), ['/api/me', '/api/admin/overview', '/api/admin/academic-setup/semesters', '/api/admin/academic-setup/current-semester']);
       assert.ok(state.requests.every(request => request.method === 'GET'));
@@ -108,8 +108,8 @@ else {
       assert.deepEqual(menuColours, ['rgb(235, 224, 227)', 'rgb(212, 181, 190)', '13px']);
       assert.equal(await page.getByRole('heading', { name: 'Academic setup', exact: true }).evaluate(h => getComputedStyle(h).marginTop), '0px');
       await page.setViewportSize({ width: 1280, height: 900 });
-      await navigation.getByRole('link', { name: 'Subjects & Prerequisites', exact: true }).click();
-      await page.getByRole('heading', { name: 'Subjects and prerequisites', exact: true }).waitFor();
+      await navigation.getByRole('link', { name: 'Curriculum & Subjects', exact: true }).click();
+      await page.getByRole('heading', { name: 'Curriculum & Subjects', exact: true }).waitFor();
       await page.getByLabel('Curriculum', { exact: true }).waitFor();
       assert.deepEqual(state.requests.map(request => request.path), ['/api/me', '/api/admin/overview', '/api/p001-sprint2/curricula']);
       assert.ok(state.requests.every(request => request.method === 'GET'));
@@ -182,7 +182,7 @@ else {
       assert.equal(await page.getByRole('navigation', { name: 'Administration navigation' }).getByRole('link', { name: 'Users & Access' }).getAttribute('aria-current'), 'page');
       assert.equal(await setup.evaluate(element => element.open), false);
       await page.evaluate(() => { history.pushState({}, '', '/admin/semesters'); dispatchEvent(new PopStateEvent('popstate')); });
-      await page.getByRole('heading', { name: 'Academic Semesters', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Semesters', exact: true }).waitFor();
       assert.equal(await setup.evaluate(element => element.open), true);
       const duplicates = await page.locator('[id]').evaluateAll(elements => { const ids = elements.map(element => element.id); return ids.length - new Set(ids).size; });
       assert.equal(duplicates, 0);

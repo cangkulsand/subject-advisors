@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, cloneElement, Children, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ClearFilters, SearchField, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { AdminApiError } from './client';
 import { errorText } from './AdminUserManagement';
 import { ADMIN_REASON_MAX_LENGTH, normaliseReason, type AdminValidation } from '../../../../../packages/shared/src/admin/admin';
@@ -70,12 +71,28 @@ export function keepTableRoles(table: HTMLTableElement | null) {
   table.querySelectorAll('td').forEach(cell => cell.setAttribute('role', 'cell'));
 }
 /** On phones each row stacks with a visible label per value (S3-P004-025), so every cell gets its column heading as data-label. */
-export function SetupTable({ headings, children, label = 'Academic setup records' }: { headings: string[]; children: ReactNode; label?: string }) {
+/** `numbered` adds a first "No." column counting the rows shown (S3-P004-045). */
+export function SetupTable({ headings: columns, children, label = 'Academic setup records', numbered = false }: { headings: string[]; children: ReactNode; label?: string; numbered?: boolean }) {
   const table = useRef<HTMLTableElement>(null);
+  const headings = numbered ? ['No.', ...columns] : columns;
+  const rows = numbered ? Children.toArray(children).map((row, index) => isValidElement<{ children?: ReactNode }>(row)
+    ? cloneElement(row, undefined, <td className="admin-number" key="__no">{index + 1}</td>, ...Children.toArray(row.props.children)) : row) : children;
   useLayoutEffect(() => {
     table.current?.querySelectorAll('tbody tr').forEach(row => [...row.children].forEach((cell, index) => { (cell as HTMLElement).dataset.label = headings[index] ?? ''; }));
     keepTableRoles(table.current);
   });
-  return <div className="admin-table-scroll admin-stack" role="region" aria-label={label} tabIndex={0}><table ref={table} className="admin-table"><thead><tr>{headings.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
+  return <div className="admin-table-scroll admin-stack" role="region" aria-label={label} tabIndex={0}><table ref={table} className={numbered ? 'admin-table admin-table-numbered' : 'admin-table'}><thead><tr>{headings.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{rows}</tbody></table></div>;
+}
+/** Case-insensitive match of a search against any of the given fields (S3-P004-045). */
+export function searchMatch(query: string, ...fields: (string | number | null | undefined)[]): boolean {
+  const q = query.trim().toLowerCase();
+  return !q || fields.some(field => field !== null && field !== undefined && String(field).toLowerCase().includes(q));
+}
+/** Shared-toolbar search above a setup table, with "N of M items" while searching (S3-P004-045). */
+export function SetupSearch({ value, onChange, shown, total, one, many }: { value: string; onChange: (value: string) => void; shown: number; total: number; one: string; many: string }) {
+  const noun = total === 1 ? one : many;
+  return <><TableToolbar label={'Search ' + many}><SearchField label="Search" value={value} onChange={onChange} placeholder="Search by code or name" maxLength={100}/>{value && <ClearFilters onClear={() => onChange('')}/>}</TableToolbar>
+    <p className="admin-muted">{value.trim() ? `${shown} of ${total} ${noun}` : `${total} ${noun}`}</p>
+    {value.trim() && !shown && <p className="admin-muted">No {many} match the search.</p>}</>;
 }
 export function StatusPill({ active }: { active: boolean }) { return <span className={`admin-pill ${active ? 'admin-status-active' : 'admin-status-inactive'}`}>{active ? 'Active' : 'Inactive'}</span>; }

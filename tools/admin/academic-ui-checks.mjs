@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { academicStore } from './academic-fixtures.mjs';
 const reasonLabel = 'Reason (recorded in the audit log)';
 const reason = 'Fictional browser verification.';
-const routes = [['learning-centres', 'Learning Centres', 'Add learning centre'], ['faculties', 'Academic Structure', 'Add faculty'], ['semesters', 'Academic Semesters', 'Add semester'], ['coordinator-assignments', 'Coordinators', 'Add coordinator']];
+const routes = [['learning-centres', 'Learning Centres', 'Add learning centre'], ['faculties', 'Faculties & Programmes', 'Add faculty'], ['semesters', 'Semesters', 'Add semester'], ['coordinator-assignments', 'Coordinators', 'Add coordinator']];
 // S3-P004-038: the drill-down levels below the Faculties root, checked for layout with the pages above.
-const levels = [['faculties/1', 'Academic Structure', 'Add department'], ['faculties/1/departments/1', 'Academic Structure', 'Add programme'], ['faculties/1/departments/1/programmes/1', 'Academic Structure', 'Add curriculum']];
+const levels = [['faculties/1', 'Faculties & Programmes', 'Add department'], ['faculties/1/departments/1', 'Faculties & Programmes', 'Add programme'], ['faculties/1/departments/1/programmes/1', 'Faculties & Programmes', 'Add curriculum']];
 async function save(dialog) { await dialog.getByLabel(reasonLabel).fill(reason); await dialog.getByRole('button', { name: 'Save', exact: true }).click(); }
 async function confirm(page, title, action) {
   const dialog = page.getByRole('dialog', { name: title, exact: true }); await dialog.waitFor();
@@ -13,6 +13,26 @@ async function confirm(page, title, action) {
   await dialog.getByLabel(reasonLabel).fill(reason); await dialog.getByRole('button', { name: action, exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
 }
 export async function academicUiChecks({ check, mock, base }) {
+  await check('menu names: Faculties & Programmes, Semesters, Curriculum & Subjects (S3-P004-045)', async page => {
+    await mock(page); await page.goto(base + '/admin/faculties');
+    const nav = page.getByRole('navigation').first();
+    for (const name of ['Learning Centres', 'Faculties & Programmes', 'Coordinators', 'Semesters', 'Curriculum & Subjects']) await nav.getByRole('link', { name, exact: true }).waitFor();
+    for (const old of ['Academic Structure', 'Academic Semesters', 'Subjects & Prerequisites']) assert.equal(await nav.getByRole('link', { name: old, exact: true }).count(), 0, old);
+    await page.getByRole('heading', { name: 'Faculties & Programmes', exact: true }).first().waitFor();
+  });
+  await check('setup tables are numbered and searchable (S3-P004-045)', async page => {
+    await mock(page);
+    for (const [path, label, query, shown] of [['faculties', 'Faculties', 'other', '1 of 2 faculties'], ['semesters', 'Academic semesters', 'short', '1 of 3 semesters'], ['learning-centres', 'Learning centres', 'zzz', '0 of 1 learning centre'], ['coordinator-assignments', 'Coordinator assignments', 'TEST', '1 of 1 assignment']]) {
+      await page.goto(base + '/admin/' + path);
+      const table = page.getByRole('region', { name: label, exact: true }); await table.waitFor();
+      assert.equal((await table.locator('thead th').first().innerText()).trim(), 'No.', path);
+      assert.equal((await table.locator('tbody tr').first().locator('td').first().innerText()).trim(), '1', path);
+      await page.getByLabel('Search', { exact: true }).fill(query);
+      await page.getByText(shown, { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+      assert.equal(await page.getByLabel('Search', { exact: true }).inputValue(), '');
+    }
+  });
   for (const [path, title, opener] of routes) {
     await check(title + ': loading, failure/retry, empty and forbidden', async page => {
       const state = await mock(page, { delay: 250, fail: true }); await page.goto(base + '/admin/' + path);
@@ -43,11 +63,13 @@ export async function academicUiChecks({ check, mock, base }) {
       state.mutationError = { status: 409, code: 'CONFLICT', message: 'Fictional duplicate code.' }; await save(dialog);
       await dialog.getByRole('alert').filter({ hasText: 'Fictional duplicate code.' }).waitFor(); assert.equal(await dialog.isVisible(), true);
       delete state.mutationError; await save(dialog); await dialog.waitFor({ state: 'hidden' }); await page.getByText('Fictional new ' + noun, { exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Edit NEW', exact: true }).click();
+      // Faculties are named by name, not code (S3-P004-046); learning centres keep their code.
+      const byName = noun === 'faculty';
+      await page.getByRole('button', { name: 'Edit ' + (byName ? 'Fictional new ' + noun : 'NEW'), exact: true }).click();
       const edit = page.getByRole('dialog', { name: 'Edit ' + noun, exact: true }); await edit.getByLabel(nameLabel).fill('Fictional updated ' + noun); await save(edit); await edit.waitFor({ state: 'hidden' });
       const row = page.getByRole('row').filter({ hasText: 'Fictional updated ' + noun }); await row.getByText('Active', { exact: true }).waitFor();
-      await row.getByRole('button', { name: 'Deactivate NEW' }).click(); await confirm(page, 'Deactivate ' + noun, 'Deactivate'); await row.getByText('Inactive', { exact: true }).waitFor();
-      await row.getByRole('button', { name: 'Reactivate NEW' }).click(); await confirm(page, 'Reactivate ' + noun, 'Reactivate'); await row.getByText('Active', { exact: true }).waitFor();
+      await row.getByRole('button', { name: 'Deactivate ' + (byName ? 'Fictional updated ' + noun : 'NEW') }).click(); await confirm(page, 'Deactivate ' + noun, 'Deactivate'); await row.getByText('Inactive', { exact: true }).waitFor();
+      await row.getByRole('button', { name: 'Reactivate ' + (byName ? 'Fictional updated ' + noun : 'NEW') }).click(); await confirm(page, 'Reactivate ' + noun, 'Reactivate'); await row.getByText('Active', { exact: true }).waitFor();
       assert.ok(state.bodies.every(b => b.body.reason === reason)); assert.ok(state.bodies.every(b => b.method !== 'DELETE'));
       await page.screenshot({ path: '.wrangler/admin-review/academic-' + path + '-desktop.png', fullPage: true });
     });
@@ -57,24 +79,32 @@ export async function academicUiChecks({ check, mock, base }) {
     crumbs: page.getByRole('navigation', { name: 'Academic structure path', exact: true }),
     region: name => page.getByRole('region', { name, exact: true }),
   });
-  await check('academic structure: drill down shows only each parent\'s children, breadcrumb and history keep the place (S3-P004-038)', async page => {
+  await check('academic structure: rows open each level, pill breadcrumb with sibling menus, names not codes for faculties and departments (S3-P004-046)', async page => {
     await mock(page); const { crumbs, region } = structure(page); await page.goto(base + '/admin/faculties');
     const faculties = region('Faculties'); await faculties.waitFor();
-    await faculties.getByRole('row').filter({ has: page.getByRole('link', { name: 'TEST', exact: true }) }).getByText('1 department', { exact: true }).waitFor();
-    await faculties.getByRole('link', { name: 'OTHER', exact: true }).waitFor();
-    await faculties.getByRole('link', { name: 'TEST', exact: true }).click(); await page.waitForURL(base + '/admin/faculties/1');
-    const departments = region('Departments'); await departments.getByRole('link', { name: 'DEPT', exact: true }).waitFor();
-    assert.equal(await departments.getByText('DOTHER').count(), 0);
-    await departments.getByRole('link', { name: 'DEPT', exact: true }).click(); await page.waitForURL(base + '/admin/faculties/1/departments/1');
-    const programmes = region('Programmes'); await programmes.getByRole('link', { name: 'TEST', exact: true }).waitFor();
+    assert.deepEqual((await faculties.locator('thead th').allInnerTexts()).map(t => t.trim()).slice(0, 2), ['No.', 'Name'], 'no Code column for faculties');
+    const testRow = faculties.locator('tbody tr').filter({ hasText: 'Fictional faculty' }).first();
+    await testRow.getByText('1 department', { exact: true }).waitFor();
+    assert.equal(await faculties.getByText('TEST', { exact: true }).count(), 0, 'no faculty code shown');
+    await testRow.locator('td').nth(1).click(); await page.waitForURL(base + '/admin/faculties/1');
+    const departments = region('Departments'); await departments.getByText('Fictional department', { exact: true }).waitFor();
+    assert.equal(await departments.getByText('Fictional other department').count(), 0);
+    assert.equal(await departments.getByText('DEPT', { exact: true }).count(), 0, 'no department code shown');
+    await departments.getByRole('link', { name: 'Open Fictional department', exact: true }).click(); await page.waitForURL(base + '/admin/faculties/1/departments/1');
+    const programmes = region('Programmes'); await programmes.getByText('TEST', { exact: true }).waitFor();
     assert.equal(await programmes.getByText('LEGACY').count(), 0);
-    await programmes.getByRole('link', { name: 'TEST', exact: true }).click(); await page.waitForURL(base + '/admin/faculties/1/departments/1/programmes/1');
+    await programmes.locator('tbody tr').first().locator('td').nth(2).click(); await page.waitForURL(base + '/admin/faculties/1/departments/1/programmes/1');
     const curricula = region('Curriculums'); await curricula.getByRole('button', { name: 'Edit TEST 2026', exact: true }).waitFor();
     assert.equal(await curricula.locator('tbody tr').count(), 1);
-    assert.deepEqual(await crumbs.locator('li').allInnerTexts(), ['Faculties', 'TEST', 'DEPT', 'TEST']);
+    assert.deepEqual((await crumbs.locator('.admin-crumb-pill').allInnerTexts()).map(t => t.trim()), ['Fictional faculty', 'Fictional department', 'TEST']);
     assert.equal(await crumbs.locator('[aria-current="page"]').innerText(), 'TEST');
-    await page.goBack(); await page.waitForURL(base + '/admin/faculties/1/departments/1'); await programmes.waitFor();
-    await page.goForward(); await page.waitForURL(base + '/admin/faculties/1/departments/1/programmes/1');
+    // The faculty crumb lists its siblings; Escape closes the menu; picking one jumps there.
+    await crumbs.getByRole('button', { name: 'Other faculties', exact: true }).click();
+    const menu = crumbs.getByRole('list', { name: 'Other faculties' }); await menu.waitFor();
+    await page.keyboard.press('Escape'); await menu.waitFor({ state: 'detached' });
+    await crumbs.getByRole('button', { name: 'Other faculties', exact: true }).click();
+    await crumbs.getByRole('list', { name: 'Other faculties' }).getByRole('link', { name: 'Fictional other faculty', exact: true }).click(); await page.waitForURL(base + '/admin/faculties/2');
+    await page.goBack(); await page.waitForURL(base + '/admin/faculties/1/departments/1/programmes/1'); await curricula.waitFor();
     await page.reload(); await curricula.getByRole('button', { name: 'Edit TEST 2026', exact: true }).waitFor();
     await page.screenshot({ path: '.wrangler/admin-review/academic-structure-programme-desktop.png', fullPage: true });
     await crumbs.getByRole('link', { name: 'Faculties', exact: true }).click(); await page.waitForURL(base + '/admin/faculties'); await faculties.waitFor();
@@ -86,14 +116,14 @@ export async function academicUiChecks({ check, mock, base }) {
     assert.equal(await department.getByLabel('Faculty', { exact: true }).count(), 0);
     await department.getByLabel('Department code').fill('NEWD'); await department.getByLabel('Department name').fill('Fictional new department'); await save(department); await department.waitFor({ state: 'hidden' });
     assert.deepEqual(state.bodies.at(-1).body, { departmentCode: 'NEWD', departmentName: 'Fictional new department', facultyId: 1, reason });
-    await region('Departments').getByRole('link', { name: 'NEWD', exact: true }).waitFor();
+    await region('Departments').getByText('Fictional new department', { exact: true }).waitFor();
     await page.goto(base + '/admin/faculties/1/departments/1');
     await page.getByRole('button', { name: 'Add programme', exact: true }).click();
     const programme = page.getByRole('dialog', { name: 'Add programme', exact: true }); await programme.waitFor();
     assert.equal(await programme.getByLabel('Department', { exact: true }).count(), 0); assert.equal(await programme.getByLabel('Level', { exact: true }).count(), 0);
     await programme.getByLabel('Programme code').fill('NEWP'); await programme.getByLabel('Programme name').fill('Fictional new programme'); await save(programme); await programme.waitFor({ state: 'hidden' });
     assert.deepEqual(state.bodies.at(-1).body, { programmeCode: 'NEWP', programmeName: 'Fictional new programme', level: null, departmentId: 1, reason });
-    await region('Programmes').getByRole('link', { name: 'NEWP', exact: true }).waitFor();
+    await region('Programmes').getByText('NEWP', { exact: true }).waitFor();
     await page.goto(base + '/admin/faculties/1/departments/1/programmes/1');
     await page.getByRole('button', { name: 'Add curriculum', exact: true }).click();
     const curriculum = page.getByRole('dialog', { name: 'Add curriculum', exact: true }); await curriculum.waitFor();
@@ -117,41 +147,41 @@ export async function academicUiChecks({ check, mock, base }) {
     await page.goto(base + '/admin/faculties/1'); await region('Departments').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Add department', exact: true }).isDisabled(), true);
     await page.getByText('Reactivate this faculty to add departments.', { exact: true }).waitFor();
-    await region('Departments').getByRole('link', { name: 'DEPT', exact: true }).click(); await page.waitForURL(base + '/admin/faculties/1/departments/1');
+    await region('Departments').getByRole('link', { name: 'Open Fictional department', exact: true }).click(); await page.waitForURL(base + '/admin/faculties/1/departments/1');
     // The database refuses a programme under an inactive faculty, so an active department of an inactive faculty cannot add one either.
     await region('Programmes').waitFor(); assert.equal(await page.getByRole('button', { name: 'Add programme', exact: true }).isDisabled(), true);
-    await page.getByText('Reactivate faculty TEST to add programmes.', { exact: true }).waitFor();
+    await page.getByText('Reactivate Fictional faculty to add programmes.', { exact: true }).waitFor();
   });
   await check('academic structure: department moved to another faculty from its page follows it; mismatched and unknown addresses show not found (S3-P004-038)', async page => {
     const state = await mock(page); academicStore(state).departments.push({ departmentId: 3, departmentCode: 'NEWD', departmentName: 'Fictional movable department', facultyId: 1, isActive: true });
     const { crumbs, region } = structure(page);
     // Moved from the faculty's list: the row leaves and the notice names the new faculty.
-    await page.goto(base + '/admin/faculties/1'); await region('Departments').getByRole('button', { name: 'Edit DEPT', exact: true }).waitFor();
+    await page.goto(base + '/admin/faculties/1'); await region('Departments').getByRole('button', { name: 'Edit Fictional department', exact: true }).waitFor();
     academicStore(state).departments.push({ departmentId: 5, departmentCode: 'LISTD', departmentName: 'Fictional listed department', facultyId: 1, isActive: true }); await page.reload();
-    await region('Departments').getByRole('button', { name: 'Edit LISTD', exact: true }).click(); const fromList = page.getByRole('dialog', { name: 'Edit department', exact: true });
+    await region('Departments').getByRole('button', { name: 'Edit Fictional listed department', exact: true }).click(); const fromList = page.getByRole('dialog', { name: 'Edit department', exact: true });
     await fromList.getByLabel('Faculty', { exact: true }).selectOption('2'); await save(fromList); await fromList.waitFor({ state: 'hidden' });
-    await page.getByText('Moved LISTD to Fictional other faculty.', { exact: true }).waitFor(); assert.equal(await region('Departments').getByText('LISTD').count(), 0);
+    await page.getByText('Moved Fictional listed department to Fictional other faculty.', { exact: true }).waitFor(); assert.equal(await region('Departments').getByText('Fictional listed department').count(), 0);
     await page.goto(base + '/admin/faculties/1/departments/3');
-    await page.getByRole('button', { name: 'Edit NEWD', exact: true }).click(); const edit = page.getByRole('dialog', { name: 'Edit department', exact: true });
+    await page.getByRole('button', { name: 'Edit Fictional movable department', exact: true }).click(); const edit = page.getByRole('dialog', { name: 'Edit department', exact: true });
     await edit.getByLabel('Faculty', { exact: true }).selectOption('2'); await save(edit); await edit.waitFor({ state: 'hidden' });
     await page.waitForURL(base + '/admin/faculties/2/departments/3');
-    await page.waitForFunction(() => document.querySelector('nav[aria-label="Academic structure path"]')?.textContent?.includes('OTHER'));
-    assert.deepEqual(await crumbs.locator('li').allInnerTexts(), ['Faculties', 'OTHER', 'NEWD']);
+    await page.waitForFunction(() => document.querySelector('nav[aria-label="Academic structure path"]')?.textContent?.includes('Fictional other faculty'));
+    assert.deepEqual((await crumbs.locator('.admin-crumb-pill').allInnerTexts()).map(t => t.trim()), ['Fictional other faculty', 'Fictional movable department']);
     for (const stale of ['/admin/faculties/1/departments/2', '/admin/faculties/99', '/admin/faculties/1/departments/1/programmes/2']) {
       await page.goto(base + stale); await page.getByRole('alert').filter({ hasText: 'This record is not here any more.' }).waitFor();
       assert.equal(await page.getByText('Fictional other department').count(), 0); assert.equal(await page.getByText('Fictional legacy programme').count(), 0);
     }
     await page.getByRole('link', { name: 'Back to Faculties', exact: true }).click(); await page.waitForURL(base + '/admin/faculties');
   });
-  await check('academic structure: old addresses redirect and the menu has one Academic Structure link (S3-P004-038)', async page => {
+  await check('academic structure: old addresses redirect and the menu has one Faculties & Programmes link (S3-P004-038)', async page => {
     await mock(page); const { region } = structure(page);
     for (const old of ['departments', 'programmes']) { await page.goto(base + '/admin/' + old); await page.waitForURL(base + '/admin/faculties'); await region('Faculties').waitFor(); }
     const nav = page.getByRole('navigation', { name: 'Administration navigation' });
-    await nav.getByRole('link', { name: 'Academic Structure', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Faculties & Programmes', exact: true }).waitFor();
     for (const gone of ['Faculties', 'Departments', 'Programmes']) assert.equal(await nav.getByRole('link', { name: gone, exact: true }).count(), 0);
     await page.goto(base + '/admin/faculties/1/departments/1'); await region('Programmes').waitFor();
-    assert.equal(await nav.getByRole('link', { name: 'Academic Structure', exact: true }).getAttribute('aria-current'), 'page');
-    assert.equal(await page.getByRole('heading', { name: 'Academic Structure', exact: true, level: 1 }).count(), 1);
+    assert.equal(await nav.getByRole('link', { name: 'Faculties & Programmes', exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await page.getByRole('heading', { name: 'Faculties & Programmes', exact: true, level: 1 }).count(), 1);
   });
   await check('academic structure: move a programme between departments, plain message when a coordinator assignment blocks it (S3-P004-038)', async page => {
     const state = await mock(page), data = academicStore(state); const { region } = structure(page);
@@ -168,7 +198,7 @@ export async function academicUiChecks({ check, mock, base }) {
     data.assignments[0].endedAt = '2026-11-02T00:00:00Z'; await save(dialog); await dialog.waitFor({ state: 'hidden' });
     await page.getByText('Moved TEST to Fictional other department.', { exact: true }).waitFor();
     assert.equal(await region('Programmes').count() + await page.getByText('No programmes in this department yet.', { exact: true }).count(), 1);
-    assert.equal(await page.getByRole('link', { name: 'TEST', exact: true }).count(), 1); // only the faculty crumb
+    assert.equal(await page.locator('tbody').getByText('TEST', { exact: true }).count(), 0); // the moved programme left this department
     assert.equal(data.programmes[0].departmentId, 2); assert.deepEqual(state.bodies.at(-1).body, { departmentId: 2, reason });
     // Moving the open programme from its own page follows it to its new address.
     await page.goto(base + '/admin/faculties/2/departments/2/programmes/1'); await page.getByRole('button', { name: 'Move TEST', exact: true }).click();
@@ -184,7 +214,7 @@ export async function academicUiChecks({ check, mock, base }) {
     const dialog = page.getByRole('dialog', { name: 'Move programme · LEGACY', exact: true }); await dialog.getByLabel('Department', { exact: true }).selectOption('1'); await save(dialog); await dialog.waitFor({ state: 'hidden' });
     await page.getByText('Moved LEGACY to Fictional department.', { exact: true }).waitFor();
     assert.equal(await orphans.count(), 0);
-    await page.goto(base + '/admin/faculties/1/departments/1'); await region('Programmes').getByRole('link', { name: 'LEGACY', exact: true }).waitFor();
+    await page.goto(base + '/admin/faculties/1/departments/1'); await region('Programmes').getByText('LEGACY', { exact: true }).waitFor();
   });
   await check('academic structure: reused codes give plain messages before sending, own code is not a duplicate, server fallback (S3-P004-038)', async page => {
     const state = await mock(page); await page.goto(base + '/admin/faculties/1');
@@ -193,7 +223,7 @@ export async function academicUiChecks({ check, mock, base }) {
     await add.getByLabel('Department code').fill('DOTHER'); await add.getByLabel('Department name').fill('Fictional duplicate'); await save(add);
     await add.getByRole('alert').filter({ hasText: 'DOTHER is already used by Fictional other department. Choose a different code.' }).waitFor(); assert.equal(posts(), 0);
     await add.getByLabel('Department code').fill('dother'); await save(add); await add.waitFor({ state: 'hidden' }); assert.equal(posts(), 1);
-    await page.getByRole('button', { name: 'Edit DEPT', exact: true }).click(); const edit = page.getByRole('dialog', { name: 'Edit department', exact: true });
+    await page.getByRole('button', { name: 'Edit Fictional department', exact: true }).click(); const edit = page.getByRole('dialog', { name: 'Edit department', exact: true });
     await edit.getByLabel('Department name').fill('Fictional renamed department'); await save(edit); await edit.waitFor({ state: 'hidden' });
     await page.goto(base + '/admin/faculties');
     await page.getByRole('button', { name: 'Add faculty', exact: true }).click(); const faculty = page.getByRole('dialog', { name: 'Add faculty', exact: true });

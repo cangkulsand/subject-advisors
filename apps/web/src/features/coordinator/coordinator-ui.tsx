@@ -143,8 +143,8 @@ export function ScopeFields({ context, path, programmeId, learningCentreId, keep
     </div>
     {!context.programmes.length && <p className="admin-notice" role="status">You are not assigned to any programme and learning centre yet. Ask a system administrator to assign you in Coordinators.</p>}
     {context.currentSemesterId == null
-      ? <p className="admin-notice" role="status">No current semester is set. Ask a system administrator to set it in Academic Semesters.</p>
-      : context.targetSemesterId == null && <p className="admin-notice" role="status">No next Normal semester is configured yet. Ask a system administrator to add it in Academic Semesters.</p>}
+      ? <p className="admin-notice" role="status">No current semester is set. Ask a system administrator to set it in Semesters.</p>
+      : context.targetSemesterId == null && <p className="admin-notice" role="status">No next Normal semester is configured yet. Ask a system administrator to add it in Semesters.</p>}
   </>;
 }
 

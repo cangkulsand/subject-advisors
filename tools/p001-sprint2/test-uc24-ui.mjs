@@ -87,7 +87,7 @@ async function chooseSection(page, action) {
 const currentSection = async page => (await page.getByRole('tab', { selected: true }).getAttribute('id')).replace('s2-tab-', '');
 async function open(page, action = 'subjects') {
   await page.goto(base + '/admin/curriculum');
-  await page.getByRole('heading', { name: 'Subjects and prerequisites', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Curriculum & Subjects', exact: true }).waitFor();
   await page.getByLabel('Curriculum', { exact: true }).selectOption('1');
   await page.getByRole('heading', { name: /Fictional programme/ }).waitFor();
   assert.equal(await currentSection(page), 'subjects'); // default is Subject List
