@@ -1,3 +1,4 @@
+import type { AdviceWriter } from './ai-advice';
 import type { AuthDependencies } from '../auth/contracts';
 import type { ForecastScope, ImportedStudentSummary, ImportSummary, ImportValidationReport, SemesterOption, StoredValidationInternals } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { ScopeProvider } from './scope-provider';
@@ -105,6 +106,8 @@ export interface ForecastingDependencies {
    */
   portalContacts?: (studentIds: number[]) => Promise<{ contacts: Map<number, PortalContact>; emailsAvailable: boolean }>;
   now?: () => Date;
+  /** Coordinator AI advice wording (S4-P004-001); absent means the rules-written advice only. */
+  adviceWriter?: AdviceWriter;
 }
 
 export type { ImportSummary };

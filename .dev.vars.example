@@ -13,3 +13,6 @@ REDIS_CACHE_NAMESPACE=local-development
 REDIS_CACHE_DATASET=example-dataset
 UPSTASH_REDIS_REST_URL=
 UPSTASH_REDIS_REST_TOKEN=
+
+# Coordinator AI advice (S4-P004-001); optional. Without it the page shows rules-based advice.
+OPENROUTER_API_KEY=
