@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { semesterDateProblems, semesterWarnings } from './semester-rules';
+import type { AcademicSemester } from './academic-setup';
+
+const sem = (semesterId: number, academicYear: string, semesterNo: 1 | 2 | 3, startDate: string | null, endDate: string | null, extra: Partial<AcademicSemester> = {}): AcademicSemester => ({
+  semesterId, academicYear, semesterNo, semesterType: semesterNo === 3 ? 'SHORT' : 'NORMAL', maxSubjects: 3, maxCredits: 12,
+  startDate, endDate, isCurrent: false, selectionOpensAt: null, selectionClosesAt: null, ...extra,
+});
+const live = [sem(1, '2026/2027', 1, '2026-10-01', '2027-02-06'), sem(2, '2026/2027', 2, '2027-03-01', '2027-08-01'), sem(3, '2026/2027', 3, null, null)];
+
+describe('semester date rules, blocking (S3-P004-051)', () => {
+  it('today\'s semesters pass', () => {
+    for (const s of live) expect(semesterDateProblems(s, live)).toEqual([]);
+  });
+  it('the academic year must be consecutive years', () => {
+    expect(semesterDateProblems(sem(9, '2026/2028', 1, null, null), [])).toEqual(['The academic year must be two consecutive years, such as 2026/2027.']);
+  });
+  it('dates must fall inside the academic year (1 September to 31 August)', () => {
+    expect(semesterDateProblems(sem(9, '2027/2028', 1, '2027-08-20', '2027-12-01'), live)).toEqual(['2027/2028 – Semester 1 must start and end between 1 Sep 2027 and 31 Aug 2028.']);
+  });
+  it('a semester may not overlap another', () => {
+    expect(semesterDateProblems(sem(3, '2026/2027', 3, '2027-07-15', '2027-08-30'), live)).toEqual(['These dates overlap 2026/2027 – Semester 2 (1 Mar 2027 to 1 Aug 2027).']);
+  });
+  it('semesters follow their order: S1, S2, S3, then the next year', () => {
+    expect(semesterDateProblems(sem(3, '2026/2027', 3, '2027-02-10', '2027-02-25'), live))
+      .toEqual(['2026/2027 – Semester 3 must start after 2026/2027 – Semester 2 ends (1 Aug 2027).']);
+    const next = sem(4, '2027/2028', 1, '2027-09-01', '2027-12-01');
+    expect(semesterDateProblems(sem(3, '2026/2027', 3, '2027-08-10', '2027-09-20'), [...live, next]))
+      .toEqual(['2026/2027 – Semester 3 must start and end between 1 Sep 2026 and 31 Aug 2027.', 'These dates overlap 2027/2028 – Semester 1 (1 Sep 2027 to 1 Dec 2027).', '2026/2027 – Semester 3 must end before 2027/2028 – Semester 1 starts (1 Sep 2027).']);
+  });
+  it('the selection window must close before the semester starts', () => {
+    expect(semesterDateProblems(sem(2, '2026/2027', 2, '2027-03-01', '2027-08-01', { selectionOpensAt: '2027-02-01T00:00:00Z', selectionClosesAt: '2027-03-05T00:00:00Z' }), live))
+      .toEqual(['Subject selection must close before the semester starts (1 Mar 2027).']);
+  });
+});
+
+describe('semester warnings, saving still allowed (S3-P004-051)', () => {
+  it('warns about an unusual length or limits', () => {
+    expect(semesterWarnings(sem(1, '2026/2027', 1, '2026-10-01', '2027-02-06'))).toEqual([]);
+    expect(semesterWarnings(sem(2, '2026/2027', 2, '2027-03-01', '2027-08-01'))).toEqual(['A normal semester usually runs 14 to 20 weeks; this one runs 22 weeks.']);
+    expect(semesterWarnings(sem(3, '2026/2027', 3, '2027-08-02', '2027-08-20', { maxSubjects: 4, maxCredits: 12 })))
+      .toEqual(['A short semester usually runs 6 to 10 weeks; this one runs 3 weeks.', 'A short semester usually allows at most 3 subjects and 10 credits.']);
+    expect(semesterWarnings(sem(1, '2026/2027', 1, null, null, { maxSubjects: 8, maxCredits: 21 }))).toEqual(['A normal semester usually allows at most 7 subjects and 20 credits.']);
+  });
+});
