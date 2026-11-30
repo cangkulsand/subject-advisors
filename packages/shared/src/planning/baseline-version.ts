@@ -33,6 +33,8 @@ function canonical(input: Omit<PlanningInput, 'baselineVersion'>): Json {
     limits: [...input.limits]
       .sort((a, b) => a.academicYear.localeCompare(b.academicYear) || a.semesterNo - b.semesterNo || a.semesterId - b.semesterId) as unknown as Json,
     approvedFirst: input.approvedFirst === null ? null : [...input.approvedFirst].sort((a, b) => a - b),
+    // Only when the student has picks, so plans without picks keep their existing version (S3-P004-047).
+    ...(input.picked?.length ? { picked: [...input.picked].sort((a, b) => a - b) } : {}),
     curriculumId: input.curriculumId ?? null,
     recorded: input.recorded ?? null,
   });

@@ -15,6 +15,10 @@ export interface PlanningRows {
   semesters: { semesterId: number; academicYear: string; semesterNo: number; maxSubjects: number; maxCredits: number; isCurrent: boolean }[];
   /** Coordinator decisions for the student's programme and centre in the first planned semester. */
   decisions: { subjectId: number; status: string }[];
+  /** The student's saved Semester Offerings picks for the first planned semester (S3-P004-047). */
+  picked?: number[];
+  /** Whether the coordinator approved any subject for that semester yet (S3-P004-047). */
+  offeringsReady?: boolean;
 }
 
 export interface PlanningRepository { load(clerkUserId: string): Promise<PlanningInput | null> }
@@ -100,6 +104,8 @@ export function toPlanningInput(rows: PlanningRows): PlanningInput {
     start: start ? { academicYear: start.academicYear, semesterNo: start.semesterNo } : null,
     limits: rows.semesters.map(s => ({ semesterId: s.semesterId, academicYear: s.academicYear, semesterNo: s.semesterNo, maxSubjects: s.maxSubjects, maxCredits: s.maxCredits })),
     approvedFirst,
+    picked: rows.picked ?? [],
+    offeringsReady: rows.offeringsReady ?? false,
   };
 }
 
@@ -109,7 +115,7 @@ export function createPlanningRepository(db: Database): PlanningRepository {
   return {
     async load(clerkUserId) {
       const [profileRow] = await db.query(
-        `SELECT sp.curriculum_id, sp.learning_centre_id, c.programme_id, c.curriculum_version, c.total_credit_required, p.programme_name
+        `SELECT sp.student_id, sp.curriculum_id, sp.learning_centre_id, c.programme_id, c.curriculum_version, c.total_credit_required, p.programme_name
          FROM public.student_profile sp
          JOIN public.curriculum c ON c.curriculum_id = sp.curriculum_id
          JOIN public.programme p ON p.programme_id = c.programme_id
@@ -147,6 +153,14 @@ export function createPlanningRepository(db: Database): PlanningRepository {
       // Hotfix 2026-11-28 (owner): for now the plan does not depend on the coordinator's offering decisions, so students may plan
       // any subject in their next semester. With no decisions approvedFirst is null; the planner's approval support stays for later.
       const decisions: Record<string, unknown>[] = [];
+      // S3-P004-047: the plan starts from the student's saved picks for the next semester, and dims that semester until
+      // the coordinator has approved any subject for it.
+      const next = startSemester(semesterRows);
+      const [pickRows, readyRows] = next?.semesterId != null ? await Promise.all([
+        db.query(`SELECT curriculum_subject_id FROM public.semester_offering WHERE student_id = $1 AND semester_id = $2`, [Number(profileRow.student_id), next.semesterId]),
+        db.query(`SELECT count(*)::integer AS "approved" FROM public.offering_decision WHERE programme_id = $1 AND learning_centre_id = $2 AND semester_id = $3 AND status = 'APPROVED'`,
+          [Number(profileRow.programme_id), Number(profileRow.learning_centre_id), next.semesterId]),
+      ]) : [[], []];
       return toPlanningInput({
         profile: {
           curriculumId, programmeId: Number(profileRow.programme_id), learningCentreId: Number(profileRow.learning_centre_id),
@@ -164,6 +178,8 @@ export function createPlanningRepository(db: Database): PlanningRepository {
         requirements: requirements.map(r => ({ requirementType: String(r.requirement_type), requiredSubjects: num(r.required_subjects), requiredCredits: num(r.required_credits) })),
         semesters: semesterRows,
         decisions: decisions.map(r => ({ subjectId: Number(r.subject_id), status: String(r.status) })),
+        picked: pickRows.map(r => Number(r.curriculum_subject_id)),
+        offeringsReady: Number(readyRows[0]?.approved ?? 0) > 0,
       });
     },
   };

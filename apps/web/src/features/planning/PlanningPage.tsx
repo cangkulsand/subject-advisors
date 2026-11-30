@@ -36,7 +36,7 @@ function PlanNotices({ plan }: { plan: GraduationPlan }) {
 function ChangesBar({ input, changes, apply, confirmReset, onRefuse }: { input: PlanningInput; changes: ScenarioChange[]; apply: (next: ScenarioChange[] | null) => string | null; confirmReset: (trigger: HTMLElement) => void; onRefuse: (reason: string) => void }) {
   if (changes.length === 0) return null;
   return <section className="planning-changes-bar" aria-label="Your changes">
-    <ul className="planning-changes">{changes.map((change, index) => <li key={index}><span>{describeChange(change, input)}</span>
+    <ul className="planning-changes">{changes.map((change, index) => change.kind === 'POSTPONE' ? null : <li key={index}><span>{describeChange(change, input)}</span>
       <button type="button" className="planning-chip-remove" aria-label={'Remove: ' + describeChange(change, input)} onClick={() => { const refusal = apply(removeChange(changes, index)); if (refusal) onRefuse(refusal); }}>×</button></li>)}</ul>
     <button type="button" className="planning-button" onClick={event => confirmReset(event.currentTarget)}>Reset to my plan</button>
   </section>;
@@ -176,8 +176,8 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
   const closeDialog = (after: 'trigger' | 'refresh') => {
     setPendingFocus(after === 'trigger' ? dialogTriggerRef.current : refreshButtonRef.current);
   };
-  return <section className="planning-page" aria-label="Graduation plan">
-    <header className="planning-head"><div><p className="planning-eyebrow">Graduation plan</p><h1>When could you finish?</h1></div>
+  return <section className="planning-page" aria-label="Study Plan">
+    <header className="planning-head"><div><p className="planning-eyebrow">Study Plan</p><h1>When could you finish?</h1></div>
       <div className="planning-header-actions">
         <IconButton ref={refreshButtonRef} icon="refresh" label="Refresh plan" disabled={saving} onClick={() => requestRefresh(refreshButtonRef.current)}/>
         <SaveState status={status} retry={outdated ? undefined : () => queueRef.current?.retry()}/>

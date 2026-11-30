@@ -23,6 +23,12 @@ interface Constraints {
   pinned: Map<number, number>;
 }
 const none = (): Constraints => ({ notBefore: new Map(), failedIn: new Map(), replaced: new Map(), changeOf: new Map(), pinned: new Map() });
+/** The student's own picks for the next semester (S3-P004-047) are pinned there; picks already passed or not in the curriculum are ignored. */
+function picks(input: PlanningInput): number[] {
+  const passed = new Set(input.passed), ids = new Set(input.subjects.map(s => s.curriculumSubjectId));
+  return [...new Set(input.picked ?? [])].filter(id => ids.has(id) && !passed.has(id));
+}
+const start = (input: PlanningInput): Constraints => { const c = none(); if (input.start !== null) for (const id of picks(input)) c.pinned.set(id, 0); return c; };
 const copy = (c: Constraints): Constraints => ({
   notBefore: new Map(c.notBefore), failedIn: new Map([...c.failedIn].map(([id, list]) => [id, [...list]])),
   replaced: new Map(c.replaced), changeOf: new Map(c.changeOf), pinned: new Map(c.pinned),
@@ -40,8 +46,10 @@ function neededSubjects(input: PlanningInput, byId: Map<number, PlanningSubject>
   const electives = new Map<number, NonNullable<PlannedSubject['electiveChoice']>>();
   const unlocks = (id: number) => input.subjects.filter(s => !passed.has(s.curriculumSubjectId) && s.prerequisites.includes(id)).length;
   const unmetPrereqs = (s: PlanningSubject) => s.prerequisites.filter(id => !passed.has(id)).length;
-  const forcedIn = new Set(constraints.replaced.values());
+  const forcedIn = new Set([...constraints.replaced.values(), ...picks(input)]);
   // Compulsory subjects are always needed, whatever a group's threshold says (UC11 BR5; matches UC05 outstanding compulsory).
+  // The student's picks are needed too: they plan to take them (S3-P004-047).
+  for (const id of picks(input)) ids.add(id);
   for (const s of input.subjects) if (s.compulsory && !passed.has(s.curriculumSubjectId)) ids.add(s.curriculumSubjectId);
   let matchedAny = false;
   for (const requirement of input.requirements) {
@@ -321,7 +329,7 @@ export function planningAnalysis(input: PlanningInput): { needed: number[]; dept
 
 /** UC14 baseline: the plan with no what-if changes. */
 export function planBaseline(input: PlanningInput): GraduationPlan {
-  return plan(input, none());
+  return plan(input, start(input));
 }
 
 /**
@@ -333,7 +341,7 @@ export function planBaseline(input: PlanningInput): GraduationPlan {
 export function planScenario(input: PlanningInput, changes: ScenarioChange[]): GraduationPlan {
   const byId = new Map(input.subjects.map(s => [s.curriculumSubjectId, s]));
   const passed = new Set(input.passed);
-  let constraints = none();
+  let constraints = start(input);
   let current = plan(input, constraints);
   for (const change of changes) {
     let at: number | undefined, group: string | undefined;

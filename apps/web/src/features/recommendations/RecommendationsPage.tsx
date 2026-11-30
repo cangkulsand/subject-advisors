@@ -52,7 +52,7 @@ export function RecommendationsPage({ api }: { api: PlanningClient }) {
             <div><dt>Projected completion</dt><dd>{result.best.completion?.label ?? 'Cannot be planned yet'}</dd></div>
           </dl>
           <OptionTable option={result.best} label="Recommended subjects"/>
-          <p className="recommend-links"><AppLink href="/student/offerings">Save your picks on Semester offerings</AppLink><AppLink href="/student/plan">Try what-ifs in your Graduation plan</AppLink></p>
+          <p className="recommend-links"><AppLink href="/student/offerings">Save your picks on Semester offerings</AppLink><AppLink href="/student/plan">Try what-ifs in your Study Plan</AppLink></p>
         </section>
         <section className="planning-card" aria-labelledby="recommend-warning-heading">
           <h2 id="recommend-warning-heading">Do not postpone</h2>

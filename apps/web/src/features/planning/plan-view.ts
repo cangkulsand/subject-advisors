@@ -47,7 +47,8 @@ export function replacementOptions(input: PlanningInput, plan: GraduationPlan, s
 
 /** Plain description of one change, for the list of changes. */
 export function describeChange(change: ScenarioChange, input: PlanningInput): string {
-  const code = (id: number | undefined) => input.subjects.find(s => s.curriculumSubjectId === id)?.subjectCode ?? 'subject';
+  // Subject names, not codes (S3-P004-047).
+  const code = (id: number | undefined) => input.subjects.find(s => s.curriculumSubjectId === id)?.subjectName ?? 'subject';
   const where = change.semester ? semesterLabel(change.semester, (semesterIndex(input.start, change.semester) ?? 0) + 1, input.start !== null) : null;
   if (change.kind === 'PLACE') return `Move ${code(change.curriculumSubjectId)} to ${where ?? 'another semester'}`;
   if (change.kind === 'FAIL' && where) return `Fail ${code(change.curriculumSubjectId)}, retaken in ${where}`;

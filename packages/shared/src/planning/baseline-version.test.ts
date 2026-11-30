@@ -64,3 +64,11 @@ describe('planningBaselineVersion', () => {
     expect(await planningBaselineVersion(input())).toBe(await planningBaselineVersion(input()));
   });
 });
+
+describe('picks in the baseline version (S3-P004-047)', () => {
+  it('a plan without picks keeps the same version; picks change it', async () => {
+    const plain = await planningBaselineVersion(input());
+    expect(await planningBaselineVersion({ ...input(), picked: [] })).toBe(plain);
+    expect(await planningBaselineVersion({ ...input(), picked: [2] })).not.toBe(plain);
+  });
+});

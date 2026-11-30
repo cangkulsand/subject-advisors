@@ -210,3 +210,11 @@
 .planning-cards.planning-postpone-zone { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; margin: 0; padding: 10px 14px; border: 2px dashed var(--pl-outline); border-radius: 10px; background: var(--pl-surface); color: var(--pl-muted); font-size: var(--font-size-control); font-weight: 600; list-style: none; }
 .planning-postpone-zone:has(.planning-subject-card) { border-color: var(--pl-accent); color: var(--pl-accent); background: var(--pl-subtle); }
 .planning-postpone-zone .planning-subject-card { display: none; }
+
+/* S3-P004-047: whole-card drag, postponed subjects inside the postpone area, next semester dimmed until offerings are out. */
+.planning-subject-card:not(.planning-locked) { cursor: grab; }
+.planning-subject-card:not(.planning-locked):active { cursor: grabbing; }
+.planning-postponed { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 8px 0 0; padding: 0; }
+.planning-postponed li { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--color-surface-subtle); font-size: var(--font-size-control); }
+.planning-semester--estimate .planning-cards { opacity: .55; }
+.planning-estimate-note { display: block; width: 100%; font-size: var(--font-size-small); color: var(--color-muted-text); }

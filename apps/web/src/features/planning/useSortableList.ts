@@ -20,7 +20,8 @@ export function useSortableLists(container: RefObject<HTMLElement | null>, enabl
     const root = container.current;
     if (!enabled || !root) return;
     const instances = [...root.querySelectorAll<HTMLElement>('.planning-cards')].map(list => Sortable.create(list, {
-      group: 'plan', sort: false, handle: '.planning-grip', filter: '.planning-locked', draggable: '.planning-subject-card',
+      // The whole card drags (S3-P004-047); its buttons (Move…) and locked cards do not start a drag.
+      group: 'plan', sort: false, filter: '.planning-locked, button', preventOnFilter: false, draggable: '.planning-subject-card',
       animation: 150, forceFallback: true, fallbackOnBody: true, fallbackTolerance: 3, delay: 150, delayOnTouchOnly: true,
       scroll: true, ghostClass: 'planning-card-ghost', chosenClass: 'planning-card-chosen',
       onStart: event => latest.current.onStart?.(Number(event.item.dataset.id)),

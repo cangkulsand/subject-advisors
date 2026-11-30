@@ -1,3 +1,4 @@
+import { removeChange } from '../../../../../packages/shared/src/planning/placement';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { GraduationPlan, PlannedSemester, PlannedSubject, PlanningInput, ScenarioChange, ScenarioChangeKind, SemesterRef } from '../../../../../packages/shared/src/planning/contracts';
 import { checkChange, checkPlacement, placementTargets, type PlacementTarget } from '../../../../../packages/shared/src/planning/placement';
@@ -51,15 +52,16 @@ function SubjectCard({ subject, editable, onMove }: { subject: PlannedSubject; e
   </li>;
 }
 
-function SemesterPanel({ panel, editable, blocked, onMove }: { panel: Panel; editable: boolean; blocked: boolean; onMove: (s: PlannedSubject) => void }) {
+function SemesterPanel({ panel, editable, blocked, onMove, estimate = false }: { panel: Panel; editable: boolean; blocked: boolean; onMove: (s: PlannedSubject) => void; estimate?: boolean }) {
   const { semester } = panel;
   const short = semester.semesterType === 'SHORT';
   const full = semester.subjects.filter(s => !s.failedAttempt).length >= semester.maxSubjects || semester.credits >= semester.maxCredits;
-  return <li className={'planning-semester planning-semester--n' + semester.semesterNo + (panel.trailing ? ' planning-semester--trailing' : '') + (blocked ? ' planning-semester--blocked' : '')}
+  return <li className={'planning-semester planning-semester--n' + semester.semesterNo + (panel.trailing ? ' planning-semester--trailing' : '') + (blocked ? ' planning-semester--blocked' : '') + (estimate ? ' planning-semester--estimate' : '')}
     data-semester={keyOf(semester)} data-semester-no={semester.semesterNo}>
     <div className="planning-semester-head">
       <h4>{semester.label}</h4>
       <span className="planning-semester-type">{short ? <ShortIcon /> : <NormalIcon />}{short ? 'Short semester' : 'Normal semester'}</span>
+      {estimate && <span className="planning-estimate-note" role="note">Offerings for {semester.label} aren&apos;t out yet. This semester is an estimate.</span>}
       <span className="planning-semester-load">{semester.subjects.length} of {semester.maxSubjects} subjects · {semester.credits} of {semester.maxCredits} credits{full ? ' · Full' : ''}</span>
     </div>
     <ul className="planning-cards" data-key={keyOf(semester)} aria-label={semester.label + ' subjects'}>
@@ -130,6 +132,8 @@ export function PlanBoard({ input, plan, baseline, changes, editable, heading, o
   onRefuse: (reason: string) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  // Postponed subjects are listed inside the postpone area, with undo (S3-P004-047).
+  const postponed = changes.map((change, index) => ({ change, index })).filter(({ change }) => change.kind === 'POSTPONE');
   const [moving, setMoving] = useState<PlannedSubject | null>(null);
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
   // After the Move dialog closes, focus goes back to that subject's Move button (in its new semester when it moved).
@@ -167,11 +171,15 @@ export function PlanBoard({ input, plan, baseline, changes, editable, heading, o
     <div ref={container} className="planning-years">
       {canEdit && <div className="planning-postpone">
         <div className="planning-cards planning-postpone-zone" data-key={POSTPONE_KEY} aria-label="Postpone one semester"><ClockIcon />Drop here to postpone one semester</div>
+        {postponed.length > 0 && <ul className="planning-postponed" aria-label="Postponed subjects">{postponed.map(({ change, index }) => {
+          const name = input.subjects.find(s => s.curriculumSubjectId === change.curriculumSubjectId)?.subjectName ?? 'Subject';
+          return <li key={index}><span>{name}</span><button type="button" className="planning-chip-remove" aria-label={'Undo postpone: ' + name} onClick={() => onChange(removeChange(changes, index))}>×</button></li>;
+        })}</ul>}
       </div>}
       {years.map(year => <section key={year.year || 'plan'} className="planning-year" aria-label={year.year || 'Planned semesters'}>
         {year.year && <h3 className="planning-year-head">{year.year}</h3>}
         <ol className="planning-year-grid">{year.panels.map(panel => <SemesterPanel key={keyOf(panel.semester) + panel.semester.index} panel={panel} editable={canEdit}
-          blocked={blocked.has(keyOf(panel.semester))} onMove={setMoving} />)}</ol>
+          blocked={blocked.has(keyOf(panel.semester))} onMove={setMoving} estimate={panel.semester.index === 1 && input.start !== null && input.offeringsReady === false} />)}</ol>
       </section>)}
     </div>
     {moving && <MoveDialog subject={moving} current={plan.semesters.find(s => s.subjects.some(x => x.curriculumSubjectId === moving.curriculumSubjectId && !x.failedAttempt)) ?? null}
