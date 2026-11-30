@@ -38,6 +38,12 @@
 - **Motion:** changes fade in over 0.16 s, and there is no sliding when the device is set to reduce motion.
 - **Test:** a new browser check confirms the hover colour differs from both the resting row and the header.
 
+**Count under the table** (S3-P004-049): the count line above each setup table ("2 curricula", "1 programme") moved below it in the DataTables style:
+- **Normally:** "Showing 1 to 2 of 2 curricula".
+- **While searching:** "Showing 1 to 1 of 1 faculty (filtered from 2 total)".
+
+It applies to every setup table and the Curriculum & Subjects subject list. Only the search box stays above. The helper is `table-count.ts`, which has a unit test.
+
 ## Review
 
 | Check | Result |

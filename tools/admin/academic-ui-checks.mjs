@@ -33,11 +33,14 @@ export async function academicUiChecks({ check, mock, base }) {
   });
   await check('setup tables are numbered and searchable (S3-P004-045)', async page => {
     await mock(page);
-    for (const [path, label, query, shown] of [['faculties', 'Faculties', 'other', '1 of 2 faculties'], ['semesters', 'Academic semesters', 'short', '1 of 3 semesters'], ['learning-centres', 'Learning centres', 'zzz', '0 of 1 learning centre'], ['coordinator-assignments', 'Coordinator assignments', 'TEST', '1 of 1 assignment']]) {
+    for (const [path, label, query, shown, all] of [['faculties', 'Faculties', 'other', 'Showing 1 to 1 of 1 faculty (filtered from 2 total)', 'Showing 1 to 2 of 2 faculties'], ['semesters', 'Academic semesters', 'short', 'Showing 1 to 1 of 1 semester (filtered from 3 total)', 'Showing 1 to 3 of 3 semesters'], ['learning-centres', 'Learning centres', 'zzz', 'Showing 0 to 0 of 0 learning centres (filtered from 1 total)', 'Showing 1 to 1 of 1 learning centre'], ['coordinator-assignments', 'Coordinator assignments', 'TEST', 'Showing 1 to 1 of 1 assignment', 'Showing 1 to 1 of 1 assignment']]) {
       await page.goto(base + '/admin/' + path);
       const table = page.getByRole('region', { name: label, exact: true }); await table.waitFor();
       assert.equal((await table.locator('thead th').first().innerText()).trim(), 'No.', path);
       assert.equal((await table.locator('tbody tr').first().locator('td').first().innerText()).trim(), '1', path);
+      // DataTables-style count below the table (S3-P004-049); nothing above it but the search.
+      const footer = page.locator('.admin-table-count'); assert.equal(await footer.innerText(), all, path);
+      assert.ok(await footer.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('.admin-table-scroll')) & Node.DOCUMENT_POSITION_PRECEDING)), path + ' count is below the table');
       await page.getByLabel('Search', { exact: true }).fill(query);
       await page.getByText(shown, { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Clear filters', exact: true }).click();

@@ -1,6 +1,7 @@
 import { isValidElement, cloneElement, Children, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ClearFilters, SearchField, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { AdminApiError } from './client';
+import { tableCountText } from './table-count';
 import { errorText } from './AdminUserManagement';
 import { ADMIN_REASON_MAX_LENGTH, normaliseReason, type AdminValidation } from '../../../../../packages/shared/src/admin/admin';
 import { DialogHead } from '../../components/dialog/DialogHead';
@@ -72,7 +73,8 @@ export function keepTableRoles(table: HTMLTableElement | null) {
 }
 /** On phones each row stacks with a visible label per value (S3-P004-025), so every cell gets its column heading as data-label. */
 /** `numbered` adds a first "No." column counting the rows shown (S3-P004-045). */
-export function SetupTable({ headings: columns, children, label = 'Academic setup records', numbered = false }: { headings: string[]; children: ReactNode; label?: string; numbered?: boolean }) {
+/** `count` adds a DataTables-style line under the table: "Showing 1 to 2 of 2 curricula" (S3-P004-049). */
+export function SetupTable({ headings: columns, children, label = 'Academic setup records', numbered = false, count }: { headings: string[]; children: ReactNode; label?: string; numbered?: boolean; count?: { total: number; one: string; many: string } }) {
   const table = useRef<HTMLTableElement>(null);
   const headings = numbered ? ['No.', ...columns] : columns;
   const rows = numbered ? Children.toArray(children).map((row, index) => isValidElement<{ children?: ReactNode }>(row)
@@ -81,7 +83,7 @@ export function SetupTable({ headings: columns, children, label = 'Academic setu
     table.current?.querySelectorAll('tbody tr').forEach(row => [...row.children].forEach((cell, index) => { (cell as HTMLElement).dataset.label = headings[index] ?? ''; }));
     keepTableRoles(table.current);
   });
-  return <div className="admin-table-scroll admin-stack" role="region" aria-label={label} tabIndex={0}><table ref={table} className={numbered ? 'admin-table admin-table-numbered' : 'admin-table'}><thead><tr>{headings.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{rows}</tbody></table></div>;
+  return <><div className="admin-table-scroll admin-stack" role="region" aria-label={label} tabIndex={0}><table ref={table} className={numbered ? 'admin-table admin-table-numbered' : 'admin-table'}><thead><tr>{headings.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{rows}</tbody></table></div>{count && <p className="admin-table-count" role="status">{tableCountText(Children.toArray(children).length, count.total, count.one, count.many)}</p>}</>;
 }
 /** Case-insensitive match of a search against any of the given fields (S3-P004-045). */
 export function searchMatch(query: string, ...fields: (string | number | null | undefined)[]): boolean {
@@ -89,10 +91,9 @@ export function searchMatch(query: string, ...fields: (string | number | null | 
   return !q || fields.some(field => field !== null && field !== undefined && String(field).toLowerCase().includes(q));
 }
 /** Shared-toolbar search above a setup table, with "N of M items" while searching (S3-P004-045). */
-export function SetupSearch({ value, onChange, shown, total, one, many }: { value: string; onChange: (value: string) => void; shown: number; total: number; one: string; many: string }) {
-  const noun = total === 1 ? one : many;
+/** The count itself is shown under the table (SetupTable `count`, S3-P004-049); `total` and `one` are kept for callers. */
+export function SetupSearch({ value, onChange, shown, many }: { value: string; onChange: (value: string) => void; shown: number; total?: number; one?: string; many: string }) {
   return <><TableToolbar label={'Search ' + many}><SearchField label="Search" value={value} onChange={onChange} placeholder="Search by code or name" maxLength={100}/>{value && <ClearFilters onClear={() => onChange('')}/>}</TableToolbar>
-    <p className="admin-muted">{value.trim() ? `${shown} of ${total} ${noun}` : `${total} ${noun}`}</p>
     {value.trim() && !shown && <p className="admin-muted">No {many} match the search.</p>}</>;
 }
 export function StatusPill({ active }: { active: boolean }) { return <span className={`admin-pill ${active ? 'admin-status-active' : 'admin-status-inactive'}`}>{active ? 'Active' : 'Inactive'}</span>; }
