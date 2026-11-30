@@ -68,3 +68,10 @@ describe('review fixes (S3-P004-039)', () => {
     expect(plan.rows[1]!.after.intakeYear).toBe(2026);
   });
 });
+
+describe('programme codes without the S prefix (2026-11-30, ECJH)', () => {
+  it('a matric code equal to the programme code matches', () => {
+    expect(programmeWarning('SX2302ECJHF04', 'ECJH')).toBeNull();
+    expect(programmeWarning('SX2302ECRHF04', 'ECJH')).toBe('Matric says ECRH, programme is ECJH');
+  });
+});

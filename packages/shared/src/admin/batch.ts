@@ -64,7 +64,9 @@ const canonical = (code: string) => PROGRAMME_ALIASES[code] ?? code;
 export function programmeWarning(matricNo: string, programmeCode: string): string | null {
   const code = readMatric(matricNo)?.programmeCode;
   if (!code) return null;
-  return canonical('S' + code) === canonical(programmeCode) ? null : `Matric says ${code}, programme is ${programmeCode}`;
+  // The matric code matches the programme code itself (ECJH since 2026-11-30) or its S-prefixed form (SECRH).
+  const programme = canonical(programmeCode);
+  return code === programme || canonical('S' + code) === programme ? null : `Matric says ${code}, programme is ${programmeCode}`;
 }
 
 function matricList(value: unknown): string[] | string {
