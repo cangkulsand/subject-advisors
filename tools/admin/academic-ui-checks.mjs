@@ -20,6 +20,17 @@ export async function academicUiChecks({ check, mock, base }) {
     for (const old of ['Academic Structure', 'Academic Semesters', 'Subjects & Prerequisites']) assert.equal(await nav.getByRole('link', { name: old, exact: true }).count(), 0, old);
     await page.getByRole('heading', { name: 'Faculties & Programmes', exact: true }).first().waitFor();
   });
+  await check('clickable rows highlight on hover in a colour different from the table header (S3-P004-048)', async page => {
+    await mock(page); await page.goto(base + '/admin/faculties');
+    const table = page.getByRole('region', { name: 'Faculties', exact: true }); await table.waitFor();
+    const row = table.locator('tbody tr').first(), cell = row.locator('td').nth(1);
+    const header = await table.locator('thead th').first().evaluate(el => getComputedStyle(el).backgroundColor);
+    const before = await cell.evaluate(el => getComputedStyle(el).backgroundColor);
+    await cell.hover(); await page.waitForTimeout(250);
+    const after = await cell.evaluate(el => getComputedStyle(el).backgroundColor);
+    assert.notEqual(after, before, 'the row changes colour on hover'); assert.notEqual(after, header, 'the hover colour differs from the header');
+    assert.match(await row.locator('td').first().evaluate(el => getComputedStyle(el).boxShadow), /inset/, 'accent bar on the left');
+  });
   await check('setup tables are numbered and searchable (S3-P004-045)', async page => {
     await mock(page);
     for (const [path, label, query, shown] of [['faculties', 'Faculties', 'other', '1 of 2 faculties'], ['semesters', 'Academic semesters', 'short', '1 of 3 semesters'], ['learning-centres', 'Learning centres', 'zzz', '0 of 1 learning centre'], ['coordinator-assignments', 'Coordinator assignments', 'TEST', '1 of 1 assignment']]) {

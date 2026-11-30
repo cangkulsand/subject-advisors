@@ -177,7 +177,17 @@
 .admin-crumb-list a:hover { color: var(--color-brand); }
 .admin-crumb-list [aria-current="page"] { border: 1.5px solid var(--color-brand); color: var(--color-brand); font-weight: 600; }
 .admin-open-row { cursor: pointer; }
-.admin-open-row:hover td { background: var(--color-surface-subtle); }
+/* Clickable rows (S3-P004-048): a brand tint that differs from the beige header, a left accent bar, and the › sliding right. */
+.admin-open-row td { transition: background-color .16s ease, box-shadow .16s ease; }
+.admin-open-row:hover td, .admin-open-row:focus-within td { background: color-mix(in srgb, var(--color-brand) 7%, var(--color-surface, #fff)); }
+.admin-open-row:hover td:first-child, .admin-open-row:focus-within td:first-child { box-shadow: inset 3px 0 0 var(--color-brand); }
+.admin-open-row:active td { background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface, #fff)); }
+.admin-shell .admin-open-cell a { transition: color .16s ease, transform .16s ease; }
+.admin-open-row:hover .admin-open-cell a, .admin-open-row:focus-within .admin-open-cell a { color: var(--color-brand); transform: translateX(3px); }
+@media (prefers-reduced-motion: reduce) {
+  .admin-open-row td, .admin-shell .admin-open-cell a { transition: none; }
+  .admin-open-row:hover .admin-open-cell a, .admin-open-row:focus-within .admin-open-cell a { transform: none; }
+}
 .admin-open-cell { width: 1%; text-align: center; }
 .admin-shell .admin-open-cell a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; font-size: 20px; color: var(--color-muted-text); text-decoration: none; }
 .admin-structure-summary-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; border-bottom: 1px solid var(--color-surface-subtle); padding-bottom: 18px; margin-bottom: 18px; }

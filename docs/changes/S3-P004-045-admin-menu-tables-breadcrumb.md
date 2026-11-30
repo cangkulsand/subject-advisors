@@ -29,6 +29,15 @@
 - **Rows open the next level:** click anywhere on a row except its buttons, or use the › link at the end ("Open <name>"). The old code links are gone.
 - **Names, not codes:** faculties and departments show by name everywhere (tables, breadcrumb, summary, button labels, move messages). Their codes stay in the Edit forms. Programmes keep their code.
 
+**Clickable rows highlight** (S3-P004-048), on the Faculties & Programmes rows:
+- **On hover or keyboard focus:**
+  - The row turns a light burgundy tint, which differs from the beige header.
+  - A burgundy bar appears on its left edge.
+  - The › turns burgundy and slides slightly right.
+- **While pressing:** the tint is slightly stronger.
+- **Motion:** changes fade in over 0.16 s, and there is no sliding when the device is set to reduce motion.
+- **Test:** a new browser check confirms the hover colour differs from both the resting row and the header.
+
 ## Review
 
 | Check | Result |
