@@ -1,6 +1,6 @@
 # S4-P004-001: Coordinator AI advice on Class Offering Forecast
 
-- **Status:** on branch `feature/coordinator-ai-advice`. Not merged yet; the OpenRouter secret is not set on dev or prod yet. No migration.
+- **Status:** merged to `main` and deployed to prod on 2026-11-30 (26dcebf). The `OPENROUTER_API_KEY` secret is set on the prod Worker; dev has no Worker. No migration.
 - **Owner:** P004 (Sprint 4, AI integration).
 - **Design:** `docs/superpowers/specs/2026-11-30-coordinator-ai-advice-design.md`.
 - **Plan:** `docs/superpowers/plans/2026-11-30-coordinator-ai-advice.md`.
@@ -61,7 +61,7 @@ A scope with no students shows "No students in this scope yet." and makes no AI 
 
 ## Follow-ups
 
-- Set the secret on dev and prod (owner go-ahead).
+- Done: secret set on the prod Worker by the owner (2026-11-30).
 - A separate OpenRouter key with its own limit, so this app's spending is separate from the audio project.
 - Apply FR-H15 to the SRS as v2.9.
 
