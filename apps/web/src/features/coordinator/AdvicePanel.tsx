@@ -9,6 +9,7 @@ const CapIcon = () => <Svg><path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.
 const ClassIcon = () => <Svg><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><path d="M16 5.5a3 3 0 0 1 0 5"/><path d="M18 14c2 .6 3 2.3 3 5"/></Svg>;
 const WaitIcon = () => <Svg><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></Svg>;
 const SparkIcon = ({ size = 18 }: { size?: number }) => <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><path d="m6.5 6.5 2 2M15.5 15.5l2 2M17.5 6.5l-2 2M8.5 15.5l-2 2"/></Svg>;
+const ChevronIcon = () => <Svg><path d="m6 9 6 6 6-6"/></Svg>;
 const AlertIcon = () => <Svg size={14}><path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></Svg>;
 
 const GROUPS: Array<{ group: AdviceGroup; title: string; hint: string; icon: ReactNode }> = [
@@ -16,6 +17,11 @@ const GROUPS: Array<{ group: AdviceGroup; title: string; hint: string; icon: Rea
   { group: 'FILLS_CLASS', title: 'Run: fills a class', hint: 'Enough students for a class', icon: <ClassIcon/> },
   { group: 'COULD_WAIT', title: 'Could wait', hint: 'Below the class minimum', icon: <WaitIcon/> },
 ];
+
+/** Open or collapsed, remembered in this browser (a convenience only; storage may be unavailable). */
+const OPEN_KEY = 'sa.coordinator.adviceOpen';
+function storedOpen(): boolean { try { return window.localStorage.getItem(OPEN_KEY) !== 'false'; } catch { return true; } }
+function storeOpen(open: boolean) { try { window.localStorage.setItem(OPEN_KEY, String(open)); } catch { /* not stored */ } }
 
 const AiLabel = () => <span className="coordinator-advice-ai" title="Written by AI"><SparkIcon size={12}/>AI</span>;
 
@@ -52,6 +58,8 @@ function differs(s: AdviceSubject): string | null {
 export function AdvicePanel({ client, scope, editable, onPick }: { client: CoordinatorClient; scope: ForecastScope; editable: boolean; onPick: (subjectCode: string) => void }) {
   const [advice, setAdvice] = useState<OfferingAdvice | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const [open, setOpenState] = useState(storedOpen);
+  const setOpen = (next: boolean) => { setOpenState(next); storeOpen(next); };
   const key = `${scope.programmeId}:${scope.learningCentreId}:${scope.targetSemesterId}`;
   useEffect(() => {
     setAdvice(null); setError(null); setLoading(false);
@@ -60,7 +68,7 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
   const run = async () => {
     if (controller.current) return;
     const current = new AbortController(); controller.current = current;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setOpen(true);
     try { const data = await client.getOfferingAdvice(scope, current.signal); if (!current.signal.aborted) setAdvice(data); }
     catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Try again.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
@@ -71,7 +79,10 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
       <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><SparkIcon/></span>AI advice</h2>
       <button type="button" className="admin-button coordinator-advice-run" disabled={loading || !editable} onClick={() => void run()}>
         <span className={loading ? 'coordinator-advice-spin' : undefined}><SparkIcon size={16}/></span>{loading ? 'Getting advice…' : 'Get AI advice'}</button>
+      <button type="button" className="coordinator-advice-toggle" aria-expanded={open} aria-controls="coordinator-advice-body"
+        aria-label={open ? 'Hide AI advice' : 'Show AI advice'} title={open ? 'Hide AI advice' : 'Show AI advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
+    <div id="coordinator-advice-body" className="coordinator-advice-body" data-open={open} inert={!open}><div className="coordinator-advice-inner">
     {!editable ? <p className="admin-muted">Decisions are locked</p>
       : !advice && !loading && <p className="admin-muted">Order this semester&apos;s subjects: near-graduation students first, then full classes.</p>}
     {error && <p className="admin-form-error" role="alert">{error}</p>}
@@ -99,5 +110,6 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
           })}</ul>
         </div>)}</div>
     </div>}
+    </div></div>
   </section>;
 }

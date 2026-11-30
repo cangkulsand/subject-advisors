@@ -88,3 +88,5 @@ A scope with no students shows "No students in this scope yet." and makes no AI 
 - **Decision badges:** a Removed or Approved badge appears only where the decision differs from the advice.
 - **Motion:** the bars grow in, staggered. A spinner and shimmer show while loading, and the "Why" text fades in. All motion is off under reduced-motion settings.
 - **AI instructions:** the AI is told never to write the internal group codes, and to name subjects in the summary.
+
+- **Collapse toggle:** a chevron button next to "Get AI advice" hides or shows the advice with a slide. The choice is remembered in this browser, and getting new advice opens the panel. The collapsed content leaves the keyboard order.
