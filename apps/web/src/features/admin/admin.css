@@ -580,3 +580,6 @@
 
 /* Numbered setup tables (S3-P004-045): the No. column takes only the width of its number. */
 .admin-table-numbered th:first-child, .admin-table-numbered td:first-child { width: 1%; white-space: nowrap; padding-inline: 8px; text-align: right; }
+
+/* DataTables-style count under setup tables (S3-P004-049). */
+.admin-table-count { margin: 10px 0 0; font-size: var(--font-size-control); color: var(--color-muted-text); }

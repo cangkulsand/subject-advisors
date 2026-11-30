@@ -447,14 +447,14 @@ try {
   await check('curriculum: subject search filters by code or name, shows the count and clears (S3-P004-044)', async page => {
     await mock(page); await page.goto(base + '/admin/curriculum?curriculum=1');
     const table = page.getByRole('region', { name: 'Curriculum subjects' }); await table.waitFor();
-    await page.getByText('60 subjects', { exact: true }).waitFor();
+    await page.getByText('Showing 1 to 60 of 60 subjects', { exact: true }).waitFor();
     const search = page.getByLabel('Search subjects', { exact: true });
-    await search.fill('analysis'); await page.getByText('1 of 60 subjects', { exact: true }).waitFor();
+    await search.fill('analysis'); await page.getByText('Showing 1 to 1 of 1 subject (filtered from 60 total)', { exact: true }).waitFor();
     assert.equal(await table.locator('tbody tr').count(), 1); assert.match(await table.innerText(), /DEMO102/);
-    await search.fill('demo20'); await page.getByText('10 of 60 subjects', { exact: true }).waitFor();
+    await search.fill('demo20'); await page.getByText('Showing 1 to 10 of 10 subjects (filtered from 60 total)', { exact: true }).waitFor();
     await search.fill('zzz'); await page.getByText('No subjects match the search.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-    await page.getByText('60 subjects', { exact: true }).waitFor(); assert.equal(await search.inputValue(), '');
+    await page.getByText('Showing 1 to 60 of 60 subjects', { exact: true }).waitFor(); assert.equal(await search.inputValue(), '');
   });
   await check('UC24 workspace at 1024px with 200% zoom stays usable', async page => {
     await mock(page); await open(page, 'create');
