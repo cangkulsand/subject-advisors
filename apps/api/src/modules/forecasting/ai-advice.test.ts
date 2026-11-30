@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOpenRouterAdviceWriter, mergeAdvice, type AdviceAiInput } from './ai-advice';
+import { ADVICE_SYSTEM_PROMPT, createOpenRouterAdviceWriter, mergeAdvice, type AdviceAiInput } from './ai-advice';
 import type { AdviceRanking, AdviceSubject } from '../../../../../packages/shared/src/forecasting/advice';
 
 const subject = (code: string, group: AdviceSubject['group'], extra: Partial<AdviceSubject> = {}): AdviceSubject => ({
   subjectId: 1, subjectCode: code, subjectName: 'Subject ' + code, creditHours: 3, classType: 'LECTURE', group, status: 'PENDING',
   eligible: 18, nearGraduation: group === 'NEAR_GRADUATION' ? 4 : 0, uncertain: 0, classes: 1, fillPercent: 40, reachesBreakEven: false,
-  minimum: 15, shortBy: group === 'COULD_WAIT' ? 6 : null, capacityMissing: false, ...extra,
+  minimum: 15, shortBy: group === 'COULD_WAIT' ? 6 : null, capacityMissing: false, normalMaximum: 45, belowMinimum: group === 'COULD_WAIT', ...extra,
 });
 const ranking: AdviceRanking = { subjects: [subject('A', 'NEAR_GRADUATION'), subject('D', 'COULD_WAIT', { eligible: 9 })], counts: { NEAR_GRADUATION: 1, FILLS_CLASS: 0, COULD_WAIT: 1 } };
 const input: AdviceAiInput = { programmeCode: 'ECJH', semesterLabel: '2026/2027 – Semester 2', subjects: ranking.subjects.map(s => { const rest: Partial<AdviceSubject> = { ...s }; delete rest.subjectId; return rest as Omit<AdviceSubject, 'subjectId'>; }) };
@@ -31,6 +31,10 @@ describe('OpenRouter advice writer (S4-P004-001)', () => {
     expect(Object.keys(sent).sort()).toEqual(['programmeCode', 'semesterLabel', 'subjects']);
     for (const s of sent.subjects) expect(s).not.toHaveProperty('subjectId');
     expect(body.messages[1].content).not.toMatch(/matric|email|studentId/i);
+  });
+  it('the prompt asks for plain group names, not the codes (UX)', () => {
+    expect(ADVICE_SYSTEM_PROMPT).toMatch(/never write the group codes/i);
+    expect(ADVICE_SYSTEM_PROMPT).toContain('subjects for near-graduation students');
   });
   it('no key means no call', async () => {
     const fetcher = vi.fn();

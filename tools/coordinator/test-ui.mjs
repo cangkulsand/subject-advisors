@@ -471,16 +471,21 @@ else {
       const state = await mock(page, { seed: 'decided', phase: 'open' }); state.delay = 400;
       await page.goto(base + forecastUrl); await forecastReady(page);
       const panel = page.getByRole('region', { name: 'AI advice', exact: true });
-      await panel.getByText('AI advice only. You still decide each subject below.', { exact: true }).waitFor();
+      await panel.getByText("Order this semester's subjects: near-graduation students first, then full classes.", { exact: true }).waitFor();
+      assert.equal(await page.getByText('AI advice only. You still decide each subject below.').count(), 0, 'the disclaimer line is gone');
       const button = panel.getByRole('button', { name: 'Get AI advice', exact: true });
       await button.click(); await panel.getByRole('button', { name: 'Getting advice…', exact: true }).click({ force: true, trial: false }).catch(() => {});
       await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
       assert.equal(state.adviceHits, 1, 'one request while loading');
       assert.deepEqual((await panel.getByRole('heading', { level: 3 }).allInnerTexts()).map(t => t.replace(/\s*\(\d+\)$/, '').trim()),
-        ['Run for near-graduation students', 'Run: fills a class', 'Could wait']);
+        ['Run first', 'Run: fills a class', 'Could wait']);
+      assert.equal(await panel.getByText("Order this semester's subjects", { exact: false }).count(), 0, 'the hint goes once advice is shown');
+      assert.equal(await panel.locator('li[data-subject="SECJ1013"] [role="img"]').getAttribute('aria-label'), '18 eligible; minimum 15; class size 45');
       assert.equal(await panel.locator('.coordinator-advice-ai').count(), 2, 'AI label on the summary and the one AI note');
+      await panel.locator('li[data-subject="SECJ1013"] summary').click();
       await panel.getByText('Approve: 4 students close to graduating need it.', { exact: true }).waitFor();
-      await panel.getByText('9 eligible · 6 short of the minimum of 15', { exact: true }).waitFor();
+      await panel.locator('li[data-subject="SECD2523"]').getByText('6 short of the minimum', { exact: true }).waitFor();
+      await panel.locator('li[data-subject="SECD2523"]').getByText('9/15', { exact: true }).waitFor();
       await page.screenshot({ path: shots + 'ai-advice-desktop.png', fullPage: true });
       await panel.getByRole('button', { name: 'SECD2523 Database', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECD2523');

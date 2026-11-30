@@ -1,24 +1,53 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { AdviceGroup, AdviceSubject, OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { CoordinatorClient } from './client';
 
-const HEADINGS: Record<AdviceGroup, string> = {
-  NEAR_GRADUATION: 'Run for near-graduation students', FILLS_CLASS: 'Run: fills a class', COULD_WAIT: 'Could wait',
-};
-const GROUPS: AdviceGroup[] = ['NEAR_GRADUATION', 'FILLS_CLASS', 'COULD_WAIT'];
+const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) =>
+  <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+const CapIcon = () => <Svg><path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v5"/></Svg>;
+const ClassIcon = () => <Svg><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><path d="M16 5.5a3 3 0 0 1 0 5"/><path d="M18 14c2 .6 3 2.3 3 5"/></Svg>;
+const WaitIcon = () => <Svg><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></Svg>;
+const SparkIcon = ({ size = 18 }: { size?: number }) => <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><path d="m6.5 6.5 2 2M15.5 15.5l2 2M17.5 6.5l-2 2M8.5 15.5l-2 2"/></Svg>;
+const AlertIcon = () => <Svg size={14}><path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></Svg>;
 
-function numbersLine(s: AdviceSubject): string {
-  const classes = s.classes === null ? '' : ` · ${s.classes} ${s.classes === 1 ? 'class' : 'classes'} (${s.fillPercent}%)`;
-  if (s.group === 'NEAR_GRADUATION') return `${s.nearGraduation} near graduation · ${s.eligible} eligible${classes}`;
-  if (s.group === 'FILLS_CLASS') return `${s.eligible} eligible${classes}`;
-  return `${s.eligible} eligible` + (s.shortBy !== null && s.minimum !== null ? ` · ${s.shortBy} short of the minimum of ${s.minimum}` : '');
+const GROUPS: Array<{ group: AdviceGroup; title: string; hint: string; icon: ReactNode }> = [
+  { group: 'NEAR_GRADUATION', title: 'Run first', hint: 'Students near graduation need these', icon: <CapIcon/> },
+  { group: 'FILLS_CLASS', title: 'Run: fills a class', hint: 'Enough students for a class', icon: <ClassIcon/> },
+  { group: 'COULD_WAIT', title: 'Could wait', hint: 'Below the class minimum', icon: <WaitIcon/> },
+];
+
+const AiLabel = () => <span className="coordinator-advice-ai" title="Written by AI"><SparkIcon size={12}/>AI</span>;
+
+/** Eligible students against the class size, with a tick at the minimum. Grows in when advice arrives. */
+function FillBar({ s }: { s: AdviceSubject }) {
+  if (s.normalMaximum === null || s.minimum === null) return <p className="coordinator-advice-meta">No class size rule is set</p>;
+  const capacity = Math.max(1, s.classes ?? 1) * s.normalMaximum;
+  const fill = Math.min(100, (100 * s.eligible) / capacity), tick = Math.min(100, (100 * s.minimum) / capacity);
+  return <div className="coordinator-advice-bar">
+    <div className={'coordinator-advice-track' + (s.belowMinimum ? ' is-short' : '')} role="img" aria-label={`${s.eligible} eligible; minimum ${s.minimum}; class size ${capacity}`}>
+      <span className="coordinator-advice-fill" style={{ width: fill + '%' }}/>
+      <span className="coordinator-advice-tick" style={{ left: tick + '%' }}/>
+    </div>
+    <span className="coordinator-advice-count">{s.belowMinimum ? `${s.eligible}/${s.minimum}` : s.eligible}</span>
+  </div>;
 }
-const AiLabel = () => <span className="coordinator-advice-ai" title="Written by AI">AI</span>;
+
+function meta(s: AdviceSubject): string {
+  if (s.group === 'NEAR_GRADUATION') return `${s.nearGraduation} near graduation`;
+  if (s.group === 'FILLS_CLASS') return `${s.classes} ${s.classes === 1 ? 'class' : 'classes'}, ${s.fillPercent}% full`;
+  return s.shortBy !== null ? `${s.shortBy} short of the minimum` : '';
+}
+/** The stored decision, shown only where it differs from the advice. */
+function differs(s: AdviceSubject): string | null {
+  if (s.status === 'REMOVED' && s.group !== 'COULD_WAIT') return 'Removed';
+  if (s.status === 'APPROVED' && s.group === 'COULD_WAIT') return 'Approved';
+  return null;
+}
 
 /**
  * Coordinator AI advice (S4-P004-001). The groups and numbers come from the rules on the server; the AI only words them.
- * Advice only: nothing here changes a decision. One request at a time; a scope change discards the answer.
+ * Nothing here changes a decision. One request at a time; a scope change discards the answer.
  */
 export function AdvicePanel({ client, scope, editable, onPick }: { client: CoordinatorClient; scope: ForecastScope; editable: boolean; onPick: (subjectCode: string) => void }) {
   const [advice, setAdvice] = useState<OfferingAdvice | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null);
@@ -33,31 +62,42 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
     const current = new AbortController(); controller.current = current;
     setLoading(true); setError(null);
     try { const data = await client.getOfferingAdvice(scope, current.signal); if (!current.signal.aborted) setAdvice(data); }
-    catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Please retry.'); }
+    catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Try again.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
   };
   const unavailable = advice && advice.ai.status === 'UNAVAILABLE' && advice.ai.reason !== 'NO_STUDENTS';
-  return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading" role="region" aria-label="AI advice">
-    <div className="admin-card-title"><div><h2 id="coordinator-advice-heading">AI advice</h2>
-      <p className="admin-muted">AI advice only. You still decide each subject below.</p></div>
-      <button type="button" className="admin-button" disabled={loading || !editable} onClick={() => void run()}>{loading ? 'Getting advice…' : 'Get AI advice'}</button></div>
-    {!editable && <p className="admin-muted">Decisions are locked</p>}
+  return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading" aria-busy={loading}>
+    <div className="coordinator-advice-head">
+      <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><SparkIcon/></span>AI advice</h2>
+      <button type="button" className="admin-button coordinator-advice-run" disabled={loading || !editable} onClick={() => void run()}>
+        <span className={loading ? 'coordinator-advice-spin' : undefined}><SparkIcon size={16}/></span>{loading ? 'Getting advice…' : 'Get AI advice'}</button>
+    </div>
+    {!editable ? <p className="admin-muted">Decisions are locked</p>
+      : !advice && !loading && <p className="admin-muted">Order this semester&apos;s subjects: near-graduation students first, then full classes.</p>}
     {error && <p className="admin-form-error" role="alert">{error}</p>}
-    {advice && <>
-      {unavailable && <p className="coordinator-warning" role="status">AI advice is unavailable right now; this is the rules-based advice.</p>}
+    {loading && !advice && <div className="coordinator-advice-skeleton" aria-hidden="true"><span/><span/><span/></div>}
+    {advice && <div className="coordinator-advice-result" role="status">
+      {unavailable && <p className="coordinator-warning">AI advice is unavailable right now; this is the rules-based advice.</p>}
       <p className="coordinator-advice-summary">{advice.summaryAi && <AiLabel/>}<span>{advice.summary}</span></p>
-      {GROUPS.filter(group => advice.ranking.counts[group] > 0).map(group => <div key={group} className="coordinator-advice-group">
-        <h3>{HEADINGS[group]} ({advice.ranking.counts[group]})</h3>
-        <ul>{advice.ranking.subjects.filter(s => s.group === group).map(s => {
-          const note = advice.notes[s.subjectCode];
-          return <li key={s.subjectCode}>
-            <button type="button" className="coordinator-advice-subject" onClick={() => onPick(s.subjectCode)}>
-              <span className="coordinator-advice-code">{s.subjectCode}</span> <span className="coordinator-advice-name">{s.subjectName}</span></button>
-            <p className="coordinator-advice-numbers">{numbersLine(s)}</p>
-            {note && <p className="coordinator-advice-note">{note.ai && <AiLabel/>}<span>{note.text}</span></p>}
-          </li>;
-        })}</ul>
-      </div>)}
-    </>}
+      <div className="coordinator-advice-lanes">{GROUPS.filter(({ group }) => advice.ranking.counts[group] > 0).map(({ group, title, hint, icon }) =>
+        <div key={group} className={'coordinator-advice-lane is-' + group.toLowerCase().replace('_', '-')}>
+          <div className="coordinator-advice-lane-head"><span className="coordinator-advice-lane-icon">{icon}</span>
+            <div><h3>{title}</h3><p>{hint}</p></div><span className="coordinator-advice-lane-count">{advice.ranking.counts[group]}</span></div>
+          <ul>{advice.ranking.subjects.filter(s => s.group === group).map((s, index) => {
+            const note = advice.notes[s.subjectCode], decided = differs(s);
+            return <li key={s.subjectCode} data-subject={s.subjectCode} style={{ '--advice-delay': `${Math.min(index, 8) * 60}ms` } as CSSProperties}>
+              <button type="button" className="coordinator-advice-subject" onClick={() => onPick(s.subjectCode)}>
+                <span className="coordinator-advice-code">{s.subjectCode}</span> <span className="coordinator-advice-name">{s.subjectName}</span></button>
+              <FillBar s={s}/>
+              <p className="coordinator-advice-meta">
+                {meta(s) && <span>{meta(s)}</span>}
+                {s.group === 'NEAR_GRADUATION' && s.belowMinimum && <span className="coordinator-advice-flag"><AlertIcon/>Below minimum</span>}
+                {decided && <span className="admin-pill coordinator-pill-muted">{decided}</span>}
+              </p>
+              {note && <details className="coordinator-advice-why"><summary>Why</summary><p>{note.ai && <AiLabel/>}<span>{note.text}</span></p></details>}
+            </li>;
+          })}</ul>
+        </div>)}</div>
+    </div>}
   </section>;
 }

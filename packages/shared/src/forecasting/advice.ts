@@ -16,6 +16,10 @@ export interface AdviceSubject {
   eligible: number; nearGraduation: number; uncertain: number;
   classes: number | null; fillPercent: number | null; reachesBreakEven: boolean | null;
   minimum: number | null; shortBy: number | null; capacityMissing: boolean;
+  /** Class size of the capacity rule (null without a rule), for the fill bar. */
+  normalMaximum: number | null;
+  /** Fewer eligible students than the minimum: a near-graduation subject like this needs a decision first. */
+  belowMinimum: boolean;
 }
 export interface AdviceRanking { subjects: AdviceSubject[]; counts: Record<AdviceGroup, number> }
 export interface AdviceNote { text: string; ai: boolean }
@@ -46,10 +50,11 @@ export function offeringAdvice(subjects: LiveSubject[], rules: readonly EngineCa
       classes, fillPercent: rule && classes ? Math.round(100 * eligible / (classes * rule.normalMaximum)) : null,
       reachesBreakEven: rule ? eligible >= rule.breakEvenTarget : null, minimum: rule ? rule.minimumEnrollment : null,
       shortBy: rule && group === 'COULD_WAIT' ? Math.max(0, rule.minimumEnrollment - eligible) : null, capacityMissing: !rule,
+      normalMaximum: rule ? rule.normalMaximum : null, belowMinimum: rule ? eligible < rule.minimumEnrollment : false,
     });
   }
   const within = (a: AdviceSubject, b: AdviceSubject) =>
-    a.group === 'NEAR_GRADUATION' ? b.nearGraduation - a.nearGraduation || b.eligible - a.eligible
+    a.group === 'NEAR_GRADUATION' ? Number(b.belowMinimum) - Number(a.belowMinimum) || b.nearGraduation - a.nearGraduation || b.eligible - a.eligible
       : a.group === 'FILLS_CLASS' ? (b.fillPercent ?? 0) - (a.fillPercent ?? 0) : b.eligible - a.eligible;
   ranked.sort((a, b) => ADVICE_GROUPS.indexOf(a.group) - ADVICE_GROUPS.indexOf(b.group) || within(a, b) || a.subjectCode.localeCompare(b.subjectCode));
   const counts = { NEAR_GRADUATION: 0, FILLS_CLASS: 0, COULD_WAIT: 0 };
