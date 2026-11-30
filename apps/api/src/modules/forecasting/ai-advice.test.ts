@@ -8,7 +8,7 @@ const subject = (code: string, group: AdviceSubject['group'], extra: Partial<Adv
   minimum: 15, shortBy: group === 'COULD_WAIT' ? 6 : null, capacityMissing: false, ...extra,
 });
 const ranking: AdviceRanking = { subjects: [subject('A', 'NEAR_GRADUATION'), subject('D', 'COULD_WAIT', { eligible: 9 })], counts: { NEAR_GRADUATION: 1, FILLS_CLASS: 0, COULD_WAIT: 1 } };
-const input: AdviceAiInput = { programmeCode: 'ECJH', semesterLabel: '2026/2027 – Semester 2', subjects: ranking.subjects.map(({ subjectId: _id, ...rest }) => rest) };
+const input: AdviceAiInput = { programmeCode: 'ECJH', semesterLabel: '2026/2027 – Semester 2', subjects: ranking.subjects.map(s => { const rest: Partial<AdviceSubject> = { ...s }; delete rest.subjectId; return rest as Omit<AdviceSubject, 'subjectId'>; }) };
 const reply = (content: string, finish = 'stop', status = 200) => new Response(JSON.stringify({ model: 'anthropic/claude-haiku-5.5', choices: [{ finish_reason: finish, message: { content } }] }), { status });
 const good = JSON.stringify({ summary: 'S', notes: [{ subjectCode: 'A', note: 'N' }] });
 
