@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { AcademicSetupClient } from './academic-client';
 import type * as C from '../../../../../packages/shared/src/admin/academic-setup';
 import { AppLink, navigateApp } from '../../app/navigation';
@@ -11,31 +11,67 @@ import {
 import { StructureDialogs, type StructureDialog } from './StructureDialogs';
 
 const ROOT: StructureAddress = { level: 'faculties' };
-type Crumb = { label: string; href: string };
+type Sibling = { label: string; href: string; current: boolean };
+type Crumb = { label: string; href: string; noun?: string; siblings?: Sibling[] };
 
-function crumbsFor(resolved: ResolvedStructure): Crumb[] {
-  const crumbs: Crumb[] = [{ label: 'Faculties', href: structurePath(ROOT) }];
+/** Pill breadcrumb (S3-P004-046): faculties and departments by name, programmes by code; each level can jump to its siblings. */
+function crumbsFor(resolved: ResolvedStructure, data: StructureData): Crumb[] {
+  const crumbs: Crumb[] = [];
   if (resolved.level === 'faculties' || resolved.level === 'missing') return crumbs;
   const { faculty } = resolved;
-  crumbs.push({ label: faculty.facultyCode, href: structurePath({ level: 'faculty', facultyId: faculty.facultyId }) });
+  const facultyHref = (id: number) => structurePath({ level: 'faculty', facultyId: id });
+  crumbs.push({ label: faculty.facultyName, href: facultyHref(faculty.facultyId), noun: 'faculties',
+    siblings: data.faculties.map(f => ({ label: f.facultyName, href: facultyHref(f.facultyId), current: f.facultyId === faculty.facultyId })) });
   if (resolved.level === 'faculty') return crumbs;
   const { department } = resolved;
-  crumbs.push({ label: department.departmentCode, href: structurePath({ level: 'department', facultyId: faculty.facultyId, departmentId: department.departmentId }) });
+  const departmentHref = (id: number) => structurePath({ level: 'department', facultyId: faculty.facultyId, departmentId: id });
+  crumbs.push({ label: department.departmentName, href: departmentHref(department.departmentId), noun: 'departments',
+    siblings: data.departments.filter(d => d.facultyId === faculty.facultyId).map(d => ({ label: d.departmentName, href: departmentHref(d.departmentId), current: d.departmentId === department.departmentId })) });
   if (resolved.level === 'department') return crumbs;
-  crumbs.push({ label: resolved.programme.programmeCode, href: structurePath({ level: 'programme', facultyId: faculty.facultyId, departmentId: department.departmentId, programmeId: resolved.programme.programmeId }) });
+  const programmeHref = (id: number) => structurePath({ level: 'programme', facultyId: faculty.facultyId, departmentId: department.departmentId, programmeId: id });
+  crumbs.push({ label: resolved.programme.programmeCode, href: programmeHref(resolved.programme.programmeId), noun: 'programmes',
+    siblings: data.programmes.filter(p => p.departmentId === department.departmentId).map(p => ({ label: p.programmeCode + ' · ' + p.programmeName, href: programmeHref(p.programmeId), current: p.programmeId === resolved.programme.programmeId })) });
   return crumbs;
 }
 
-function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
-  return <nav className="admin-breadcrumb" aria-label="Academic structure path"><ol>{crumbs.map((crumb, index) => <li key={crumb.href}>
-    {index === crumbs.length - 1 ? <span aria-current="page">{crumb.label}</span> : <AppLink href={crumb.href}>{crumb.label}</AppLink>}
-  </li>)}</ol></nav>;
+/** One crumb's sibling menu: opens on click or keyboard, closes on Escape or a click outside. */
+function SiblingMenu({ crumb }: { crumb: Crumb }) {
+  const [open, setOpen] = useState(false), menuId = useId(), box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: MouseEvent) => { if (box.current && !box.current.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', outside); document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape); };
+  }, [open]);
+  if (!crumb.siblings || crumb.siblings.length < 2) return null;
+  return <span className="admin-crumb-menu" ref={box}>
+    <button type="button" className="admin-crumb-toggle" aria-expanded={open} aria-controls={menuId} aria-label={'Other ' + crumb.noun} onClick={() => setOpen(value => !value)}>▾</button>
+    {open && <ul id={menuId} className="admin-crumb-list" aria-label={'Other ' + crumb.noun}>{crumb.siblings.map(sibling => <li key={sibling.href}>
+      {sibling.current ? <span aria-current="page">{sibling.label}</span> : <AppLink href={sibling.href} onClick={() => setOpen(false)}>{sibling.label}</AppLink>}</li>)}</ul>}
+  </span>;
 }
 
-/** The open record: code, name and status with its own Edit and Deactivate/Reactivate. */
-function Summary({ code, name, active, onEdit, onToggle, children }: { code: string; name: string; active: boolean; onEdit: () => void; onToggle: () => void; children?: ReactNode }) {
-  return <div className="admin-structure-summary-row"><dl className="admin-structure-summary"><div><dt>Code</dt><dd>{code}</dd></div><div><dt>Name</dt><dd>{name}</dd></div><div><dt>Status</dt><dd><StatusPill active={active}/></dd></div></dl>
-    <RowActions code={code} active={active} onEdit={onEdit} onToggle={onToggle}>{children}</RowActions></div>;
+function Breadcrumb({ crumbs }: { crumbs: Crumb[] }) {
+  return <nav className="admin-breadcrumb" aria-label="Academic structure path"><ol>
+    <li className="admin-crumb"><AppLink className="admin-crumb-home" href={structurePath(ROOT)} aria-label="Faculties"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 9.5 10 3l7 6.5M5 8v9h4v-5h2v5h4V8"/></svg></AppLink></li>
+    {crumbs.map((crumb, index) => <li key={crumb.href} className="admin-crumb">
+      {index === crumbs.length - 1 ? <span className="admin-crumb-pill" aria-current="page">{crumb.label}</span> : <AppLink className="admin-crumb-pill" href={crumb.href}>{crumb.label}</AppLink>}
+      <SiblingMenu crumb={crumb}/>
+    </li>)}
+  </ol></nav>;
+}
+
+/** A row that opens its level: click anywhere on the row except its buttons, or use the › link at the end. */
+function OpenRow({ href, label, children }: { href: string; label: string; children: ReactNode }) {
+  return <tr className="admin-open-row" onClick={event => { if (!(event.target as HTMLElement).closest('button, a, input, select, textarea')) navigateApp(href); }}>
+    {children}<td className="admin-open-cell"><AppLink href={href} aria-label={'Open ' + label}>›</AppLink></td></tr>;
+}
+
+/** The open record: name (and code for programmes) and status with its own Edit and Deactivate/Reactivate. */
+function Summary({ code, name, active, onEdit, onToggle, children }: { code?: string; name: string; active: boolean; onEdit: () => void; onToggle: () => void; children?: ReactNode }) {
+  return <div className="admin-structure-summary-row"><dl className="admin-structure-summary">{code !== undefined && <div><dt>Code</dt><dd>{code}</dd></div>}<div><dt>Name</dt><dd>{name}</dd></div><div><dt>Status</dt><dd><StatusPill active={active}/></dd></div></dl>
+    <RowActions code={code ?? name} active={active} onEdit={onEdit} onToggle={onToggle}>{children}</RowActions></div>;
 }
 
 function RowActions({ code, active, onEdit, onToggle, children }: { code: string; active: boolean; onEdit: () => void; onToggle: () => void; children?: ReactNode }) {
@@ -68,7 +104,6 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
   let description = descriptions.faculties(), action: ReactNode = null, body: ReactNode = null;
   const search = (shown: number, total: number, one: string, many: string) => <SetupSearch value={query} onChange={setQuery} shown={shown} total={total} one={one} many={many}/>;
   if (data && resolved) {
-    const link = (target: StructureAddress, label: string) => <AppLink href={structurePath(target)}>{label}</AppLink>;
     const addButton = (label: string, open: StructureDialog, parentActive = true) => <button className="admin-primary" disabled={!parentActive} onClick={() => setDialog(open)}>{label}</button>;
     const inactiveNote = (parent: string, children: string, active: boolean) => active ? null : <p role="note" className="admin-muted">Reactivate this {parent} to add {children}.</p>;
     switch (resolved.level) {
@@ -78,20 +113,20 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
         break;
       case 'faculties':
         action = addButton('Add faculty', { kind: 'add-faculty' });
-        body = <><Orphans programmes={orphanProgrammes(data)} open={setDialog}/>{!data.faculties.length ? <p>No faculties configured.</p> : <>{search(data.faculties.filter(row => searchMatch(query, row.facultyCode, row.facultyName)).length, data.faculties.length, 'faculty', 'faculties')}<SetupTable numbered label="Faculties" headings={['Code', 'Name', 'Departments', 'Status', 'Actions']}>{data.faculties.filter(row => searchMatch(query, row.facultyCode, row.facultyName)).map(row => <tr key={row.facultyId}>
-          <td>{link({ level: 'faculty', facultyId: row.facultyId }, row.facultyCode)}</td><td>{row.facultyName}</td><td>{countLabel(departmentCount(row.facultyId, data), 'department', 'departments')}</td><td><StatusPill active={row.isActive}/></td>
-          <td><RowActions code={row.facultyCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-faculty', row })} onToggle={() => setDialog({ kind: 'toggle-faculty', row })}/></td></tr>)}</SetupTable></>}</>;
+        body = <><Orphans programmes={orphanProgrammes(data)} open={setDialog}/>{!data.faculties.length ? <p>No faculties configured.</p> : <>{search(data.faculties.filter(row => searchMatch(query, row.facultyCode, row.facultyName)).length, data.faculties.length, 'faculty', 'faculties')}<SetupTable numbered label="Faculties" headings={['Name', 'Departments', 'Status', 'Actions', '']}>{data.faculties.filter(row => searchMatch(query, row.facultyCode, row.facultyName)).map(row => <OpenRow key={row.facultyId} href={structurePath({ level: 'faculty', facultyId: row.facultyId })} label={row.facultyName}>
+          <td>{row.facultyName}</td><td>{countLabel(departmentCount(row.facultyId, data), 'department', 'departments')}</td><td><StatusPill active={row.isActive}/></td>
+          <td><RowActions code={row.facultyName} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-faculty', row })} onToggle={() => setDialog({ kind: 'toggle-faculty', row })}/></td></OpenRow>)}</SetupTable></>}</>;
         break;
       case 'faculty': {
         const { faculty, departments } = resolved;
         description = descriptions.faculty(resolved);
         action = addButton('Add department', { kind: 'add-department', facultyId: faculty.facultyId }, faculty.isActive);
         body = <>
-          <Summary code={faculty.facultyCode} name={faculty.facultyName} active={faculty.isActive} onEdit={() => setDialog({ kind: 'edit-faculty', row: faculty })} onToggle={() => setDialog({ kind: 'toggle-faculty', row: faculty })}/>
+          <Summary name={faculty.facultyName} active={faculty.isActive} onEdit={() => setDialog({ kind: 'edit-faculty', row: faculty })} onToggle={() => setDialog({ kind: 'toggle-faculty', row: faculty })}/>
           {inactiveNote('faculty', 'departments', faculty.isActive)}
-          {!departments.length ? <p>No departments in this faculty yet.</p> : <>{search(departments.filter(row => searchMatch(query, row.departmentCode, row.departmentName)).length, departments.length, 'department', 'departments')}<SetupTable numbered label="Departments" headings={['Code', 'Name', 'Programmes', 'Status', 'Actions']}>{departments.filter(row => searchMatch(query, row.departmentCode, row.departmentName)).map(row => <tr key={row.departmentId}>
-            <td>{link({ level: 'department', facultyId: faculty.facultyId, departmentId: row.departmentId }, row.departmentCode)}</td><td>{row.departmentName}</td><td>{countLabel(programmeCount(row.departmentId, data), 'programme', 'programmes')}</td><td><StatusPill active={row.isActive}/></td>
-            <td><RowActions code={row.departmentCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-department', row })} onToggle={() => setDialog({ kind: 'toggle-department', row })}/></td></tr>)}</SetupTable></>}
+          {!departments.length ? <p>No departments in this faculty yet.</p> : <>{search(departments.filter(row => searchMatch(query, row.departmentCode, row.departmentName)).length, departments.length, 'department', 'departments')}<SetupTable numbered label="Departments" headings={['Name', 'Programmes', 'Status', 'Actions', '']}>{departments.filter(row => searchMatch(query, row.departmentCode, row.departmentName)).map(row => <OpenRow key={row.departmentId} href={structurePath({ level: 'department', facultyId: faculty.facultyId, departmentId: row.departmentId })} label={row.departmentName}>
+            <td>{row.departmentName}</td><td>{countLabel(programmeCount(row.departmentId, data), 'programme', 'programmes')}</td><td><StatusPill active={row.isActive}/></td>
+            <td><RowActions code={row.departmentName} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-department', row })} onToggle={() => setDialog({ kind: 'toggle-department', row })}/></td></OpenRow>)}</SetupTable></>}
         </>;
         break;
       }
@@ -101,12 +136,12 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
         // The database refuses a programme whose faculty is inactive, so both parents must be active.
         action = addButton('Add programme', { kind: 'add-programme', departmentId: department.departmentId }, department.isActive && faculty.isActive);
         body = <>
-          <Summary code={department.departmentCode} name={department.departmentName} active={department.isActive} onEdit={() => setDialog({ kind: 'edit-department', row: department })} onToggle={() => setDialog({ kind: 'toggle-department', row: department })}/>
+          <Summary name={department.departmentName} active={department.isActive} onEdit={() => setDialog({ kind: 'edit-department', row: department })} onToggle={() => setDialog({ kind: 'toggle-department', row: department })}/>
           {inactiveNote('department', 'programmes', department.isActive)}
-          {department.isActive && !faculty.isActive && <p role="note" className="admin-muted">Reactivate faculty {faculty.facultyCode} to add programmes.</p>}
-          {!programmes.length ? <p>No programmes in this department yet.</p> : <>{search(programmes.filter(row => searchMatch(query, row.programmeCode, row.programmeName)).length, programmes.length, 'programme', 'programmes')}<SetupTable numbered label="Programmes" headings={['Code', 'Name', 'Curricula', 'Status', 'Actions']}>{programmes.filter(row => searchMatch(query, row.programmeCode, row.programmeName)).map(row => <tr key={row.programmeId}>
-            <td>{link({ level: 'programme', facultyId: faculty.facultyId, departmentId: department.departmentId, programmeId: row.programmeId }, row.programmeCode)}</td><td>{row.programmeName}</td><td>{countLabel(curriculumCount(row.programmeId, data), 'curriculum', 'curricula')}</td><td><StatusPill active={row.isActive}/></td>
-            <td><RowActions code={row.programmeCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-programme', row })} onToggle={() => setDialog({ kind: 'toggle-programme', row })}><MoveButton code={row.programmeCode} onClick={() => setDialog({ kind: 'move-programme', row })}/></RowActions></td></tr>)}</SetupTable></>}
+          {department.isActive && !faculty.isActive && <p role="note" className="admin-muted">Reactivate {faculty.facultyName} to add programmes.</p>}
+          {!programmes.length ? <p>No programmes in this department yet.</p> : <>{search(programmes.filter(row => searchMatch(query, row.programmeCode, row.programmeName)).length, programmes.length, 'programme', 'programmes')}<SetupTable numbered label="Programmes" headings={['Code', 'Name', 'Curricula', 'Status', 'Actions', '']}>{programmes.filter(row => searchMatch(query, row.programmeCode, row.programmeName)).map(row => <OpenRow key={row.programmeId} href={structurePath({ level: 'programme', facultyId: faculty.facultyId, departmentId: department.departmentId, programmeId: row.programmeId })} label={row.programmeCode + ' ' + row.programmeName}>
+            <td>{row.programmeCode}</td><td>{row.programmeName}</td><td>{countLabel(curriculumCount(row.programmeId, data), 'curriculum', 'curricula')}</td><td><StatusPill active={row.isActive}/></td>
+            <td><RowActions code={row.programmeCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-programme', row })} onToggle={() => setDialog({ kind: 'toggle-programme', row })}><MoveButton code={row.programmeCode} onClick={() => setDialog({ kind: 'move-programme', row })}/></RowActions></td></OpenRow>)}</SetupTable></>}
         </>;
         break;
       }
@@ -125,7 +160,7 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
   } else action = <button className="admin-primary" disabled>{address.level === 'faculties' ? 'Add faculty' : address.level === 'faculty' ? 'Add department' : address.level === 'department' ? 'Add programme' : 'Add curriculum'}</button>;
 
   return <SetupCard title="Faculties & Programmes" description={description} data={data} error={state.error} refresh={state.refresh} success={success} action={action}>
-    {resolved && <Breadcrumb crumbs={crumbsFor(resolved)}/>}
+    {resolved && data && <Breadcrumb crumbs={crumbsFor(resolved, data)}/>}
     {body}
     {dialog && data && <StructureDialogs dialog={dialog} client={client} data={data} address={address} onClose={() => setDialog(null)} onSaved={onSaved}/>}
   </SetupCard>;

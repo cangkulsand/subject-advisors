@@ -160,9 +160,26 @@
 .admin-intakes { list-style: none; margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
 .admin-intakes span { white-space: nowrap; } /* "2022 intake:" stays together; a narrow column breaks only before the count */
 /* Academic Structure (S3-P004-038): breadcrumb path, the open record's summary, and programmes with no department. */
-.admin-breadcrumb ol { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; margin: 0 0 18px; padding: 0; font-size: var(--font-size-control); }
-.admin-breadcrumb li + li::before { content: "›"; margin-inline-end: 8px; color: var(--color-muted-text); }
-.admin-breadcrumb [aria-current="page"] { font-weight: 600; color: var(--color-heading); }
+/* Pill breadcrumb with sibling menus (S3-P004-046). */
+.admin-breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; list-style: none; margin: 0 0 18px; padding: 0; font-size: var(--font-size-control); }
+.admin-crumb { position: relative; display: inline-flex; align-items: center; gap: 2px; }
+.admin-crumb + .admin-crumb::before { content: "›"; margin-inline-end: 6px; color: var(--color-muted-text); }
+.admin-shell .admin-crumb-pill, .admin-shell .admin-crumb-home { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 999px; background: var(--color-surface-subtle); color: var(--color-heading); text-decoration: none; font-weight: 500; }
+.admin-shell .admin-crumb-home { width: 40px; padding: 0; justify-content: center; }
+.admin-crumb-home svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.admin-shell a.admin-crumb-pill:hover, .admin-shell a.admin-crumb-home:hover { background: var(--color-outline); text-decoration: none; }
+.admin-crumb-pill[aria-current="page"] { background: #fff; border: 1.5px solid var(--color-brand); color: var(--color-brand); font-weight: 600; }
+.admin-shell .admin-crumb-toggle { min-height: 40px; min-width: 40px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--color-muted-text); }
+.admin-shell .admin-crumb-toggle:hover, .admin-shell .admin-crumb-toggle[aria-expanded="true"] { background: var(--color-surface-subtle); color: var(--color-heading); }
+.admin-crumb-menu { position: relative; display: inline-flex; }
+.admin-crumb-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; display: grid; gap: 6px; min-width: 14rem; max-width: calc(100vw - 32px); margin: 0; padding: 0; list-style: none; }
+.admin-crumb-list a, .admin-crumb-list span { display: block; padding: 10px 18px; border-radius: 999px; background: #fff; box-shadow: 0 6px 18px rgb(15 23 42 / 14%); color: var(--color-heading); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-crumb-list a:hover { color: var(--color-brand); }
+.admin-crumb-list [aria-current="page"] { border: 1.5px solid var(--color-brand); color: var(--color-brand); font-weight: 600; }
+.admin-open-row { cursor: pointer; }
+.admin-open-row:hover td { background: var(--color-surface-subtle); }
+.admin-open-cell { width: 1%; text-align: center; }
+.admin-shell .admin-open-cell a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; font-size: 20px; color: var(--color-muted-text); text-decoration: none; }
 .admin-structure-summary-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; border-bottom: 1px solid var(--color-surface-subtle); padding-bottom: 18px; margin-bottom: 18px; }
 .admin-structure-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px 24px; margin: 0; }
 .admin-structure-summary dt { color: var(--color-muted-text); font-size: var(--font-size-label); }
