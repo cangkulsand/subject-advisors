@@ -509,6 +509,22 @@ else {
       await page.locator('.coordinator-removed tr[data-subject="SECJ1023"][aria-current="true"]').waitFor();
       assert.equal(await page.locator('.tt-search input').inputValue(), '', 'the main table search is left alone');
     });
+    await check('AI advice: the panel collapses and expands, and the choice is remembered (S4-P004-001)', async page => {
+      await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
+      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click(); await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
+      const hide = panel.getByRole('button', { name: 'Hide AI advice', exact: true });
+      assert.equal(await hide.getAttribute('aria-expanded'), 'true');
+      await hide.click();
+      const show = panel.getByRole('button', { name: 'Show AI advice', exact: true });
+      assert.equal(await show.getAttribute('aria-expanded'), 'false');
+      await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'hidden' });
+      await page.reload(); await forecastReady(page);
+      await panel.getByRole('button', { name: 'Show AI advice', exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click();
+      await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'visible' });
+      assert.equal(await panel.getByRole('button', { name: 'Hide AI advice', exact: true }).getAttribute('aria-expanded'), 'true', 'getting advice opens the panel');
+    });
     await check('AI advice: locked when selection has closed (S4-P004-001)', async page => {
       await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const panel = page.getByRole('region', { name: 'AI advice', exact: true });
