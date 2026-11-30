@@ -1,3 +1,4 @@
+import type { OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
 import { viewAsHeaders } from '../auth/view-as-header';
 import { accountSessionStamp, clearAccountCache } from '../auth/account-cache';
 import type { LiveForecast, LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
@@ -47,6 +48,8 @@ export interface CoordinatorClient {
   getSubjectStudents(forecastRunId: number, subjectId: number, signal?: AbortSignal): Promise<RunSubjectStudents>;
   /** Live forecast of the scope's students right now; nothing is stored (S3-P004-032). */
   getLiveForecast(scope: ForecastScope, signal?: AbortSignal): Promise<LiveForecast>;
+  /** Coordinator AI advice (S4-P004-001): rules ranking plus AI wording; never changes a decision. */
+  getOfferingAdvice(scope: ForecastScope, signal?: AbortSignal): Promise<OfferingAdvice>;
   /** View only: the live students behind one subject's numbers, from the same calculation as `getLiveForecast`. */
   getLiveSubjectStudents(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<LiveSubjectStudents>;
   /** Decisions (Approved / Removed; no row is Pending) of one scope, with the selection phase of its semester. */
@@ -86,6 +89,11 @@ function report(value: unknown): ImportValidationReport {
 function receipt(value: unknown) { requireKeys(value, ['resourceId'], ['acceptedAt', 'revision'], []); return value as OperationReceipt; }
 function runDetail(value: unknown) { requireKeys(value, ['forecastRunId', 'versionNumber'], ['status', 'revision'], ['subjects']); object(object(value).summary); return value as ForecastRunDetail; }
 function liveForecast(value: unknown) { requireKeys(value, ['programmeId', 'learningCentreId', 'targetSemesterId', 'studentsInScope'], ['calculatedAt'], ['subjects']); return value as LiveForecast; }
+function offeringAdvice(value: unknown) {
+  const item = requireKeys(value, ['programmeId', 'learningCentreId', 'targetSemesterId'], ['calculatedAt', 'summary'], []);
+  requireKeys(item.ranking, [], [], ['subjects']); object(object(item.ranking).counts); object(item.notes); requireKeys(item.ai, [], ['status'], []);
+  return value as OfferingAdvice;
+}
 function liveSubjectStudents(value: unknown) { requireKeys(value, ['subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as LiveSubjectStudents; }
 function subjectStudents(value: unknown) { requireKeys(value, ['forecastRunId', 'subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as RunSubjectStudents; }
 function decisionSet(value: unknown) {
@@ -223,6 +231,8 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     },
     getSubjectStudents: async (id, subjectId, signal) => subjectStudents((await request(prefix + 'forecast-runs/' + id + '/subjects/' + subjectId + '/students', { method: 'GET' }, signal)).data),
     getLiveForecast: async (scope, signal) => liveForecast((await request(prefix + 'forecast-live' + liveQuery(scope), { method: 'GET' }, signal)).data),
+    // The advice waits on the AI service (30 s on the server), so allow longer than the default 20 s.
+    getOfferingAdvice: async (scope, signal) => offeringAdvice((await request(prefix + 'forecast-live/advice' + liveQuery(scope), { method: 'POST', timeoutMs: 45000 }, signal)).data),
     getLiveSubjectStudents: async (scope, subjectId, signal) => liveSubjectStudents((await request(prefix + 'forecast-live/subjects/' + subjectId + '/students' + liveQuery(scope), { method: 'GET' }, signal)).data),
     getDecisions: async (scope, signal) => decisionSet((await request(prefix + 'offering-decisions' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     decide: async input => {

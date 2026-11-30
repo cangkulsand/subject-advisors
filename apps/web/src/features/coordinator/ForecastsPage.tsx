@@ -1,3 +1,4 @@
+import { AdvicePanel } from './AdvicePanel';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ToastStack } from '../../components/feedback/ToastStack';
@@ -124,19 +125,19 @@ function ActionMenu({ row, onDecide }: { row: SubjectRow; onDecide: (row: Subjec
 }
 
 /** Removed subjects, beside the Subjects table: name and code only, with an add-back action (back to Pending) while decisions are editable. */
-function RemovedSubjects({ rows, editable, onRestore }: { rows: SubjectRow[]; editable: boolean; onRestore: (row: SubjectRow) => void }) {
+function RemovedSubjects({ rows, editable, onRestore, picked }: { rows: SubjectRow[]; editable: boolean; onRestore: (row: SubjectRow) => void; picked?: string | null }) {
   return <aside className="coordinator-removed" aria-labelledby="coordinator-removed-heading">
     <h3 id="coordinator-removed-heading">Removed subjects <span className="admin-pill coordinator-pill-muted">{rows.length}</span></h3>
     <div className="admin-table-scroll coordinator-table" role="region" aria-label="Removed subjects table" tabIndex={0}>
       <table><thead><tr><th scope="col">Subject</th>{editable && <th scope="col"><span className="admin-sr-only">Action</span></th>}</tr></thead>
-        <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.subjectCode}>
+        <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.subjectCode} aria-current={row.subjectCode === picked ? 'true' : undefined} className={row.subjectCode === picked ? 'coordinator-removed-picked' : undefined}>
           <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span>{!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}</th>
           {editable && <td><button type="button" className="coordinator-icon-button" aria-label={`Add back ${row.subjectCode}`} title="Add back" onClick={() => onRestore(row)}>{restoreIcon}</button></td>}
         </tr>)}</tbody></table></div>
   </aside>;
 }
 
-function SubjectTable({ client, scope, rows, studentCache, pickerCache, editable, closed, pickCounts, onDecide }: { client: CoordinatorClient; scope: ForecastScope; rows: SubjectRow[]; studentCache: StudentListCache; pickerCache: PickerListCache; editable: boolean; closed: boolean; pickCounts: Map<number, number>; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void }) {
+function SubjectTable({ client, scope, rows, studentCache, pickerCache, editable, closed, pickCounts, onDecide, search }: { search?: { q: string; seq: number } | null; client: CoordinatorClient; scope: ForecastScope; rows: SubjectRow[]; studentCache: StudentListCache; pickerCache: PickerListCache; editable: boolean; closed: boolean; pickCounts: Map<number, number>; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void }) {
   const [studentsFor, setStudentsFor] = useState<SubjectRow | null>(null), [pickersFor, setPickersFor] = useState<SubjectRow | null>(null);
   // Removed subjects leave the main table and are listed beside it, where they can be added back.
   const subjects = rows.filter(row => row.status !== 'REMOVED'), removed = sortRows(rows.filter(row => row.status === 'REMOVED'), 'name');
@@ -145,6 +146,20 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, editable
   const pages = Math.max(1, Math.ceil(matching.length / SUBJECT_PAGE_SIZE)), page = Math.min(requested, pages);
   const change = (patch: Partial<SubjectFilters>) => { setFilters(current => ({ ...current, ...patch })); setPage(1); };
   const clear = () => { setFilters(current => ({ ...NO_FILTERS, sort: current.sort })); setPage(1); };
+  const [picked, setPicked] = useState<string | null>(null), removedCodes = removed.map(row => row.subjectCode);
+  // A subject picked in the AI advice (S4-P004-001) becomes the table search, whatever page or filter was showing.
+  useEffect(() => {
+    if (!search) return;
+    // A Removed subject is not in the main table: highlight it in the Removed list instead (review).
+    if (removedCodes.includes(search.q)) {
+      setPicked(search.q);
+      document.querySelector(`.coordinator-removed tr[data-subject="${CSS.escape(search.q)}"]`)?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    setPicked(null);
+    setFilters(current => ({ ...NO_FILTERS, sort: current.sort, q: search.q })); setPage(1);
+    document.getElementById('coordinator-subjects-heading')?.scrollIntoView({ block: 'start' });
+  }, [search]); // runs once per pick
   const toolbar = <TableToolbar label="Filter and sort subjects">
     <SegmentedFilter label="Status" value={filters.status} onChange={status => change({ status })} options={[{ value: '', label: 'All' }, { value: 'PENDING', label: 'Pending' }, { value: 'APPROVED', label: 'Approved' }]}/>
     <FilterMenu groups={[
@@ -154,7 +169,7 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, editable
     <SearchField label="Search subjects" value={filters.q} placeholder="Search subject code or name" onChange={q => change({ q })}/>
     {filtering && <ClearFilters onClear={clear}/>}
   </TableToolbar>;
-  const side = removed.length > 0 && <RemovedSubjects rows={removed} editable={editable} onRestore={row => onDecide(row, 'PENDING')}/>;
+  const side = removed.length > 0 && <RemovedSubjects rows={removed} editable={editable} onRestore={row => onDecide(row, 'PENDING')} picked={picked}/>;
   const pickersDialog = pickersFor && <SubjectPickersDialog client={client} scope={scope} subjectId={pickersFor.subjectId} subjectCode={pickersFor.subjectCode} cache={pickerCache} onClose={() => setPickersFor(null)}/>;
   const studentsDialog = studentsFor && <SubjectStudentsDialog load={signal => client.getLiveSubjectStudents(scope, studentsFor.subjectId, signal)} cacheKey={String(studentsFor.subjectId)} subjectCode={studentsFor.subjectCode} expectedCounted={studentsFor.eligible ?? 0} cache={studentCache} onClose={() => setStudentsFor(null)}/>;
   if (matching.length === 0) return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}<div className="admin-empty" role="status"><p>{subjects.length === 0 ? 'Every subject has been removed.' : 'No subjects match these filters.'}</p>{filtering && <button type="button" onClick={clear}>Clear filters</button>}</div></div>{side}{studentsDialog}{pickersDialog}</div>;
@@ -209,6 +224,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   const decisions = useRead(signal => client.getDecisions(scope, signal), 'decisions|' + scopeKey);
   const audit = usePagedList<OfferingDecisionAuditEntry>(signal => client.listDecisionAudit(scope, { limit: 20 }, signal), cursor => client.listDecisionAudit(scope, { limit: 20, cursor }), 'decision-audit|' + scopeKey);
   const studentCache = useRef<StudentListCache>(new Map()), pickerCache = useRef<PickerListCache>(new Map()), busy = useRef(false);
+  const [adviceSearch, setAdviceSearch] = useState<{ q: string; seq: number } | null>(null);
   const live = forecast.data, set = decisions.data;
   // Student and picker lists hold personal data: memory only, dropped when the scope changes or the page is left (Refresh clears them too).
   useEffect(() => { const students = studentCache.current, pickers = pickerCache.current; students.clear(); pickers.clear(); return () => { students.clear(); pickers.clear(); }; }, [scopeKey]);
@@ -245,6 +261,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
         {set.phase === 'PLANNING' && pending > 0 && <p className="coordinator-warning" role="status">{pending === 1 ? "1 subject still pending; it won't be shown to students unless approved." : `${pending} subjects still pending; they won't be shown to students unless approved.`}</p>}
       </div>}
     </section>
+    {set && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}/>}
     <section className="admin-card" aria-labelledby="coordinator-subjects-heading">
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Subjects</h2><p className="admin-muted">Eligible students are a forecast, not registration.{set?.editable === false ? " Decisions are locked." : " Choose an action for each subject; it applies at once."}</p></div>
         <IconButton icon="refresh" label="Refresh" onClick={refresh}/></div>
@@ -252,7 +269,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       <Panel error={forecast.error ?? decisions.error} retry={() => { forecast.retry(); decisions.retry(); }} label="forecast">{rows && live && set && <>
         {live.studentsInScope === 0 && <p className="admin-empty">No students in this programme and learning centre yet.</p>}
         {rows.length === 0 ? live.studentsInScope > 0 && <p className="admin-empty">No subjects are forecast for this scope.</p>
-        : <SubjectTable client={client} scope={scope} rows={rows} studentCache={studentCache.current} pickerCache={pickerCache.current} editable={set.editable} closed={set.phase === 'CLOSED'} pickCounts={new Map(set.pickCounts.map(item => [item.subjectId, item.pickCount]))} onDecide={(row, status) => void decide(row, status)}/>}</>}
+        : <SubjectTable client={client} scope={scope} rows={rows} studentCache={studentCache.current} pickerCache={pickerCache.current} editable={set.editable} closed={set.phase === 'CLOSED'} pickCounts={new Map(set.pickCounts.map(item => [item.subjectId, item.pickCount]))} onDecide={(row, status) => void decide(row, status)} search={adviceSearch}/>}</>}
       </Panel>
     </section>
     <AuditTable audit={audit}/>

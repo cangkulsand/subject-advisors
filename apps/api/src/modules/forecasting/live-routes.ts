@@ -8,13 +8,15 @@ import { runForecastEngine, subjectStudentOutcomes } from '../../../../../packag
 import type { ForecastEngineInput } from '../../../../../packages/shared/src/forecasting/engine/types';
 import type { LiveForecast, LiveSubject, LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
 import type { ForecastingDependencies } from './contracts';
+import { offeringAdvice, type AdviceSubject, type OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
+import { mergeAdvice, type AdviceAiInput, type AdviceWriterResult } from './ai-advice';
 import { ForecastingError } from './errors';
 import { methodNotAllowed, onlyParameters, positive } from './http';
 import { engineStudentsOf } from './live-input';
 import { withContacts } from './runs-routes';
 import { buildSystemSnapshot } from './system-snapshot';
 
-export const LIVE_ROUTE = /^forecast-live(?:\/subjects\/([1-9]\d*)\/students)?$/;
+export const LIVE_ROUTE = /^forecast-live(?:\/subjects\/([1-9]\d*)\/students|\/(advice))?$/;
 type ResolveTarget = (deps: ForecastingDependencies) => Promise<{ target: SemesterOption | null }>;
 
 /** The engine input for the scope's students right now. `null` when the scope has no students (nothing to calculate). */
@@ -36,18 +38,20 @@ async function liveEngineRequest(deps: ForecastingDependencies, actor: string, u
   return { scope, request: { scope, target: inputs.target, curricula: inputs.curricula, capacityRules: inputs.capacityRules, snapshot: { students, rejectedRowsByStudent: {} } } };
 }
 
+/** The live forecast subjects for an engine request (shared by the forecast and the advice). */
+function liveSubjectsOf(request: ForecastEngineInput): LiveSubject[] {
+  const credits = new Map(request.curricula.flatMap((curriculum) => curriculum.subjects).map((subject) => [subject.subjectId, subject.creditHours]));
+  return runForecastEngine(request).demands.map((demand) => ({
+    subjectId: demand.subjectId, subjectCode: demand.subjectCode, subjectName: demand.subjectName, creditHours: credits.get(demand.subjectId) ?? 0, classType: demand.classType,
+    excluded: demand.excluded, semesterTypeExcluded: demand.semesterTypeExcluded, supportedEligibleCount: demand.supportedDemand, uncertainStudentCount: demand.uncertainCount,
+    nearGraduationCount: demand.nearGraduationCount, breakdown: demand.breakdown,
+  }));
+}
+
 async function forecast(deps: ForecastingDependencies, actor: string, url: URL, resolveTarget: ResolveTarget): Promise<Response> {
   const { scope, request } = await liveEngineRequest(deps, actor, url, resolveTarget);
   const calculatedAt = (deps.now ?? (() => new Date()))().toISOString();
-  let subjects: LiveSubject[] = [];
-  if (request) {
-    const credits = new Map(request.curricula.flatMap((curriculum) => curriculum.subjects).map((subject) => [subject.subjectId, subject.creditHours]));
-    subjects = runForecastEngine(request).demands.map((demand) => ({
-      subjectId: demand.subjectId, subjectCode: demand.subjectCode, subjectName: demand.subjectName, creditHours: credits.get(demand.subjectId) ?? 0, classType: demand.classType,
-      excluded: demand.excluded, semesterTypeExcluded: demand.semesterTypeExcluded, supportedEligibleCount: demand.supportedDemand, uncertainStudentCount: demand.uncertainCount,
-      nearGraduationCount: demand.nearGraduationCount, breakdown: demand.breakdown,
-    }));
-  }
+  const subjects: LiveSubject[] = request ? liveSubjectsOf(request) : [];
   const data: LiveForecast = { ...scope, calculatedAt, studentsInScope: request?.snapshot.students.length ?? 0, subjects };
   return authJson({ data });
 }
@@ -69,11 +73,42 @@ async function subjectStudents(subjectId: number, deps: ForecastingDependencies,
   return authJson({ data });
 }
 
+/**
+ * Coordinator AI advice (S4-P004-001): the rules rank the live forecast; the AI writer only words it. Nothing is stored and
+ * no student identity leaves the system. Any writer failure still answers 200 with the rules-written notes.
+ */
+async function advice(deps: ForecastingDependencies, actor: string, url: URL, resolveTarget: ResolveTarget): Promise<Response> {
+  const { scope, request } = await liveEngineRequest(deps, actor, url, resolveTarget);
+  const calculatedAt = (deps.now ?? (() => new Date()))().toISOString();
+  if (!request) {
+    const data: OfferingAdvice = { ...scope, calculatedAt, ranking: { subjects: [], counts: { NEAR_GRADUATION: 0, FILLS_CLASS: 0, COULD_WAIT: 0 } },
+      summary: 'No students in this scope yet.', summaryAi: false, notes: {}, ai: { status: 'UNAVAILABLE', reason: 'NO_STUDENTS' } };
+    return authJson({ data });
+  }
+  const statuses = new Map((await deps.decisions.get(scope)).map((row) => [row.subjectId, row.status]));
+  const ranking = offeringAdvice(liveSubjectsOf(request), request.capacityRules, scope.learningCentreId, statuses);
+  const { target } = await resolveTarget(deps);
+  const programme = (await deps.scopes.listScopes(actor)).find((option) => option.programme.programmeId === scope.programmeId)?.programme;
+  const input: AdviceAiInput = {
+    programmeCode: programme?.programmeCode ?? String(scope.programmeId),
+    semesterLabel: target ? `${target.academicYear} – Semester ${target.semesterNumber}` : '',
+    subjects: ranking.subjects.map((subject) => { const rest: Partial<AdviceSubject> = { ...subject }; delete rest.subjectId; return rest as Omit<AdviceSubject, 'subjectId'>; }),
+  };
+  const result: AdviceWriterResult = deps.adviceWriter ? await deps.adviceWriter(input) : { ok: false, reason: 'NO_KEY' };
+  const merged = mergeAdvice(ranking, result, { semesterLabel: input.semesterLabel });
+  const ai: OfferingAdvice['ai'] = result.ok ? { status: 'OK', model: result.model } : { status: 'UNAVAILABLE', reason: result.reason };
+  console.info(JSON.stringify({ event: 'offering_advice', actor, programmeId: scope.programmeId, learningCentreId: scope.learningCentreId, ...ai }));
+  const data: OfferingAdvice = { ...scope, calculatedAt, ranking, summary: merged.summary, summaryAi: merged.summaryAi, notes: merged.notes, ai };
+  return authJson({ data });
+}
+
 /** Handles `forecast-live...` routes. The caller already authenticated a COORDINATOR and passes the verified actor. */
 export async function handleLiveRoute(route: string, request: Request, url: URL, deps: ForecastingDependencies, actor: string, resolveTarget: ResolveTarget): Promise<Response | null> {
   const match = LIVE_ROUTE.exec(route);
   if (!match) return null;
-  if (request.method !== 'GET') return methodNotAllowed(['GET']);
+  const isAdvice = match[2] === 'advice';
+  if (request.method !== (isAdvice ? 'POST' : 'GET')) return methodNotAllowed([isAdvice ? 'POST' : 'GET']);
   onlyParameters(url, ['programmeId', 'learningCentreId']);
+  if (isAdvice) return await advice(deps, actor, url, resolveTarget);
   return match[1] ? await subjectStudents(Number(match[1]), deps, actor, url, resolveTarget) : await forecast(deps, actor, url, resolveTarget);
 }

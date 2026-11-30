@@ -230,6 +230,12 @@ export function handle(state, request) {
   }
   const decisionResult = handleDecisions(state, route, method, url, headers, body);
   if (decisionResult) return decisionResult;
+  // Coordinator AI advice (S4-P004-001): POST only; `state.advice` overrides the default answer; hits are counted.
+  if (route === 'forecast-live/advice') {
+    if (method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED', 'Use POST.');
+    state.adviceHits = (state.adviceHits ?? 0) + 1;
+    return ok(state.advice ?? adviceOf(true));
+  }
   const liveMatch = /^forecast-live(?:\/subjects\/(\d+)\/students)?$/.exec(route);
   if (liveMatch) {
     if (method !== 'GET') return failure(405, 'METHOD_NOT_ALLOWED', 'Use GET.');
@@ -246,6 +252,27 @@ export function handle(state, request) {
     return row ? subjectStudents(state, run, row) : failure(404, 'RUN_SUBJECT_NOT_FOUND', 'The subject is not part of this forecast.');
   }
   return ok(view(state, run), 200, { ETag: `"${revisionOf(run)}"` });
+}
+/** A fictional advice answer: one subject per group; the first note is AI-written, the others rules-written. */
+export function adviceOf(aiOk) {
+  const base = { subjectName: '', creditHours: 3, classType: 'LECTURE', status: 'PENDING', uncertain: 0, reachesBreakEven: false, capacityMissing: false };
+  const subjects = [
+    { ...base, subjectId: 101, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', group: 'NEAR_GRADUATION', eligible: 18, nearGraduation: 4, classes: 1, fillPercent: 40, minimum: 15, shortBy: null },
+    { ...base, subjectId: 103, subjectCode: 'SCSJ1013', subjectName: 'Discrete Structure', group: 'FILLS_CLASS', eligible: 30, nearGraduation: 0, classes: 1, fillPercent: 67, minimum: 15, shortBy: null },
+    { ...base, subjectId: 104, subjectCode: 'SECD2523', subjectName: 'Database', group: 'COULD_WAIT', eligible: 9, nearGraduation: 0, classes: 1, fillPercent: 20, minimum: 15, shortBy: 6 },
+  ];
+  return {
+    programmeId: 5, learningCentreId: 1, targetSemesterId: 2, calculatedAt: generatedAt,
+    ranking: { subjects, counts: { NEAR_GRADUATION: 1, FILLS_CLASS: 1, COULD_WAIT: 1 } },
+    summaryAi: aiOk,
+    summary: aiOk ? 'Approve Programming Technique I first: four students close to graduating need it.' : '1 subject for near-graduation students, 1 fills a class, 1 could wait.',
+    notes: {
+      SECJ1013: aiOk ? { text: 'Approve: 4 students close to graduating need it.', ai: true } : { text: '4 near-graduation students need this subject; 18 eligible in total.', ai: false },
+      SCSJ1013: { text: '30 eligible students fill 1 class at 67% of the normal size.', ai: false },
+      SECD2523: { text: '9 eligible students, 6 short of the minimum of 15.', ai: false },
+    },
+    ai: aiOk ? { status: 'OK', model: 'anthropic/claude-haiku-5.5' } : { status: 'UNAVAILABLE', reason: 'NO_CREDIT' },
+  };
 }
 function safeJson(text) { try { return text ? JSON.parse(text) : {}; } catch { return {}; } }
 

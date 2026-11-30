@@ -249,3 +249,14 @@ it('reads the live students of one subject and rejects a malformed reply', async
   vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ calculatedAt: 'x' })));
   await expect(client().getLiveForecast(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
+
+it('getOfferingAdvice posts to forecast-live/advice (S4-P004-001)', async () => {
+  const advice = { programmeId: 5, learningCentreId: 1, targetSemesterId: 2, calculatedAt: '2026-11-30T10:00:00.000Z', summary: 'S', notes: {},
+    ranking: { subjects: [], counts: { NEAR_GRADUATION: 0, FILLS_CLASS: 0, COULD_WAIT: 0 } }, ai: { status: 'OK', model: 'm' } };
+  const fetcher = vi.fn<Fetch>(async () => reply(advice)); vi.stubGlobal('fetch', fetcher);
+  expect(await client().getOfferingAdvice(scope)).toEqual(advice);
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/forecast-live/advice?programmeId=5&learningCentreId=1');
+  expect(fetcher.mock.calls[0]![1]!.method).toBe('POST');
+  vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ ...advice, ranking: undefined })));
+  await expect(client().getOfferingAdvice(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});

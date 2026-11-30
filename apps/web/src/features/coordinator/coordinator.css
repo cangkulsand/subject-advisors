@@ -234,3 +234,18 @@
 .coordinator-uncertain { color: #92400e; font-weight: 650; }
 .coordinator-zero { color: var(--color-muted-text); }
 .coordinator-decisions td { vertical-align: middle; }
+
+/* Coordinator AI advice (S4-P004-001). */
+.coordinator-advice .admin-card-title { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.coordinator-advice-summary { margin: 12px 0 4px; font-size: var(--font-size-body); }
+.coordinator-advice-group h3 { margin: 18px 0 8px; font-size: var(--font-size-body); }
+.coordinator-advice-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.coordinator-advice-group li { padding: 10px 12px; border: 1px solid var(--color-outline); border-radius: 10px; }
+.coordinator-advice .coordinator-advice-subject { background: none; border: 0; box-shadow: none; min-height: 0; padding: 0; cursor: pointer; text-align: left; color: var(--color-brand); font: inherit; }
+.coordinator-advice-subject:hover .coordinator-advice-name, .coordinator-advice-subject:focus-visible .coordinator-advice-name { text-decoration: underline; }
+.coordinator-advice-code { font-size: var(--font-size-subject-code); font-weight: 600; }
+.coordinator-advice-name { font-size: var(--font-size-subject-name); font-weight: 600; }
+.coordinator-advice-numbers { margin: 4px 0 0; font-size: var(--font-size-control); color: var(--color-muted-text); }
+.coordinator-advice-note { margin: 6px 0 0; font-size: var(--font-size-body); overflow-wrap: anywhere; }
+.coordinator-advice-ai { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px; background: var(--color-brand); color: #fff; font-size: var(--font-size-small); font-weight: 700; vertical-align: 1px; }
+.coordinator-removed tr.coordinator-removed-picked > * { background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface)); }

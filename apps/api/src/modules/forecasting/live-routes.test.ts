@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EngineCapacityRule, EngineCurriculum } from '../../../../../packages/shared/src/forecasting/engine/types';
 import type { LiveForecast, LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
+import type { OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
+import type { AdviceAiInput, AdviceWriterResult } from './ai-advice';
 import type { ForecastingDependencies, ForecastingRepository, PortalStudentSelection, ProgrammeCatalogue } from './contracts';
 import { handleForecastingRequest } from './routes';
 import type { EngineInputRows } from './runs-contracts';
@@ -132,5 +134,66 @@ describe('live forecast (S3-P004-032)', () => {
   it('rejects unknown query parameters', async () => {
     const { deps } = fixture();
     expect((await call(deps, 'forecast-live' + QUERY + '&snapshot=2')).status).toBe(400);
+  });
+});
+
+describe('coordinator AI advice (S4-P004-001)', () => {
+  const okWriter = () => vi.fn(async (input: AdviceAiInput): Promise<AdviceWriterResult> => ({ ok: true, model: 'm', summary: input ? 'S' : '', notes: [] }));
+  const withAdvice = (deps: ForecastingDependencies, writer?: ForecastingDependencies['adviceWriter'], rows: Array<{ subjectId: number; status: string }> = []) => {
+    deps.decisions = { get: vi.fn(async () => rows) } as unknown as ForecastingDependencies['decisions'];
+    if (writer) deps.adviceWriter = writer;
+    return deps;
+  };
+  const advise = (deps: ForecastingDependencies, init: RequestInit = { method: 'POST' }) => call(deps, 'forecast-live/advice' + QUERY, init);
+
+  it('POST advice ranks the live forecast and returns AI notes with rules fallbacks', async () => {
+    const writer = okWriter();
+    const response = await advise(withAdvice(fixture().deps, writer));
+    expect(response.status).toBe(200);
+    const data = await dataOf<OfferingAdvice>(response);
+    expect(data).toMatchObject({ programmeId: 5, learningCentreId: 1, targetSemesterId: 2, summary: 'S', ai: { status: 'OK', model: 'm' } });
+    expect(data.ranking.subjects.length).toBeGreaterThan(0);
+    for (const s of data.ranking.subjects) expect(data.notes[s.subjectCode]).toMatchObject({ ai: false });
+    expect(writer).toHaveBeenCalledTimes(1);
+    for (const s of writer.mock.calls[0]![0].subjects) expect(s).not.toHaveProperty('subjectId');
+  });
+
+  it('advice carries the stored decision status', async () => {
+    const data = await dataOf<OfferingAdvice>(await advise(withAdvice(fixture().deps, okWriter(), [{ subjectId: A, status: 'REMOVED' }])));
+    expect(data.ranking.subjects.find((s) => s.subjectId === A)!.status).toBe('REMOVED');
+  });
+
+  it('writer failure still returns advice', async () => {
+    const response = await advise(withAdvice(fixture().deps, vi.fn(async (): Promise<AdviceWriterResult> => ({ ok: false, reason: 'NO_CREDIT' }))));
+    expect(response.status).toBe(200);
+    const data = await dataOf<OfferingAdvice>(response);
+    expect(data.ai).toEqual({ status: 'UNAVAILABLE', reason: 'NO_CREDIT' });
+    expect(Object.values(data.notes).every((n) => !n.ai)).toBe(true);
+  });
+
+  it('no writer configured means NO_KEY', async () => {
+    expect((await dataOf<OfferingAdvice>(await advise(withAdvice(fixture().deps)))).ai).toEqual({ status: 'UNAVAILABLE', reason: 'NO_KEY' });
+  });
+
+  it('advice for an unassigned scope is refused', async () => {
+    const writer = okWriter();
+    const response = await advise(withAdvice(fixture({ scopes: assignedTo([7, 1]) }).deps, writer));
+    expect(response.status).toBe(403);
+    expect((await errorOf(response)).code).toBe('SCOPE_NOT_ASSIGNED');
+    expect(writer).not.toHaveBeenCalled();
+  });
+
+  it('GET advice is not allowed', async () => {
+    const response = await advise(withAdvice(fixture().deps, okWriter()), { method: 'GET' });
+    expect(response.status).toBe(405);
+    expect(response.headers.get('Allow')).toBe('POST');
+  });
+
+  it('a scope without students gets an empty ranking and no AI call', async () => {
+    const writer = okWriter();
+    const data = await dataOf<OfferingAdvice>(await advise(withAdvice(fixture({ selection: { students: [], records: [], otherProgrammeStudents: 0 } }).deps, writer)));
+    expect(data).toMatchObject({ summary: 'No students in this scope yet.', notes: {}, ai: { status: 'UNAVAILABLE', reason: 'NO_STUDENTS' } });
+    expect(data.ranking.subjects).toEqual([]);
+    expect(writer).not.toHaveBeenCalled();
   });
 });

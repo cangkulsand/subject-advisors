@@ -12,6 +12,9 @@ export interface AuthBindings {
   CLERK_PUBLISHABLE_KEY: string;
   CLERK_AUTHORIZED_PARTIES: string;
   DATABASE_URL: string;
+  /** Coordinator AI advice (S4-P004-001), optional: OpenRouter key and comma-separated model list. */
+  OPENROUTER_API_KEY?: string;
+  AI_ADVICE_MODELS?: string;
 }
 /** Construct per request; no global user state or cross-request auth cache. */
 export function createAuthDependencies(env: AuthBindings, profiles?: ProfileReader): AuthDependencies {
