@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { AcademicSetupClient } from './academic-client';
 import type * as C from '../../../../../packages/shared/src/admin/academic-setup';
 import { AppLink, navigateApp } from '../../app/navigation';
-import { SetupCard, SetupTable, StatusPill, useSetupRead } from './academic-ui';
+import { SetupSearch, searchMatch, SetupCard, SetupTable, StatusPill, useSetupRead } from './academic-ui';
 import { curriculumIntakeLines } from './intake-labels';
 import {
   countLabel, curriculumCount, departmentCount, orphanProgrammes, parseStructurePath, programmeCount, resolveStructure, structurePath,
@@ -56,6 +56,7 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
     const [faculties, departments, programmes, curricula] = await Promise.all([client.faculties(signal), client.departments(signal), client.programmes(signal), client.curricula(signal)]);
     return { faculties, departments, programmes, curricula };
   }, 'academic-structure');
+  const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<StructureDialog | null>(null), [success, setSuccess] = useState('');
   const data = state.data, resolved = data ? resolveStructure(address, data) : null;
   const onSaved = ({ message, next }: { message?: string; next?: string }) => {
@@ -65,6 +66,7 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
   };
 
   let description = descriptions.faculties(), action: ReactNode = null, body: ReactNode = null;
+  const search = (shown: number, total: number, one: string, many: string) => <SetupSearch value={query} onChange={setQuery} shown={shown} total={total} one={one} many={many}/>;
   if (data && resolved) {
     const link = (target: StructureAddress, label: string) => <AppLink href={structurePath(target)}>{label}</AppLink>;
     const addButton = (label: string, open: StructureDialog, parentActive = true) => <button className="admin-primary" disabled={!parentActive} onClick={() => setDialog(open)}>{label}</button>;
@@ -76,9 +78,9 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
         break;
       case 'faculties':
         action = addButton('Add faculty', { kind: 'add-faculty' });
-        body = <><Orphans programmes={orphanProgrammes(data)} open={setDialog}/>{!data.faculties.length ? <p>No faculties configured.</p> : <SetupTable label="Faculties" headings={['Code', 'Name', 'Departments', 'Status', 'Actions']}>{data.faculties.map(row => <tr key={row.facultyId}>
+        body = <><Orphans programmes={orphanProgrammes(data)} open={setDialog}/>{!data.faculties.length ? <p>No faculties configured.</p> : <>{search(data.faculties.filter(row => searchMatch(query, row.facultyCode, row.facultyName)).length, data.faculties.length, 'faculty', 'faculties')}<SetupTable numbered label="Faculties" headings={['Code', 'Name', 'Departments', 'Status', 'Actions']}>{data.faculties.filter(row => searchMatch(query, row.facultyCode, row.facultyName)).map(row => <tr key={row.facultyId}>
           <td>{link({ level: 'faculty', facultyId: row.facultyId }, row.facultyCode)}</td><td>{row.facultyName}</td><td>{countLabel(departmentCount(row.facultyId, data), 'department', 'departments')}</td><td><StatusPill active={row.isActive}/></td>
-          <td><RowActions code={row.facultyCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-faculty', row })} onToggle={() => setDialog({ kind: 'toggle-faculty', row })}/></td></tr>)}</SetupTable>}</>;
+          <td><RowActions code={row.facultyCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-faculty', row })} onToggle={() => setDialog({ kind: 'toggle-faculty', row })}/></td></tr>)}</SetupTable></>}</>;
         break;
       case 'faculty': {
         const { faculty, departments } = resolved;
@@ -87,9 +89,9 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
         body = <>
           <Summary code={faculty.facultyCode} name={faculty.facultyName} active={faculty.isActive} onEdit={() => setDialog({ kind: 'edit-faculty', row: faculty })} onToggle={() => setDialog({ kind: 'toggle-faculty', row: faculty })}/>
           {inactiveNote('faculty', 'departments', faculty.isActive)}
-          {!departments.length ? <p>No departments in this faculty yet.</p> : <SetupTable label="Departments" headings={['Code', 'Name', 'Programmes', 'Status', 'Actions']}>{departments.map(row => <tr key={row.departmentId}>
+          {!departments.length ? <p>No departments in this faculty yet.</p> : <>{search(departments.filter(row => searchMatch(query, row.departmentCode, row.departmentName)).length, departments.length, 'department', 'departments')}<SetupTable numbered label="Departments" headings={['Code', 'Name', 'Programmes', 'Status', 'Actions']}>{departments.filter(row => searchMatch(query, row.departmentCode, row.departmentName)).map(row => <tr key={row.departmentId}>
             <td>{link({ level: 'department', facultyId: faculty.facultyId, departmentId: row.departmentId }, row.departmentCode)}</td><td>{row.departmentName}</td><td>{countLabel(programmeCount(row.departmentId, data), 'programme', 'programmes')}</td><td><StatusPill active={row.isActive}/></td>
-            <td><RowActions code={row.departmentCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-department', row })} onToggle={() => setDialog({ kind: 'toggle-department', row })}/></td></tr>)}</SetupTable>}
+            <td><RowActions code={row.departmentCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-department', row })} onToggle={() => setDialog({ kind: 'toggle-department', row })}/></td></tr>)}</SetupTable></>}
         </>;
         break;
       }
@@ -102,9 +104,9 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
           <Summary code={department.departmentCode} name={department.departmentName} active={department.isActive} onEdit={() => setDialog({ kind: 'edit-department', row: department })} onToggle={() => setDialog({ kind: 'toggle-department', row: department })}/>
           {inactiveNote('department', 'programmes', department.isActive)}
           {department.isActive && !faculty.isActive && <p role="note" className="admin-muted">Reactivate faculty {faculty.facultyCode} to add programmes.</p>}
-          {!programmes.length ? <p>No programmes in this department yet.</p> : <SetupTable label="Programmes" headings={['Code', 'Name', 'Curricula', 'Status', 'Actions']}>{programmes.map(row => <tr key={row.programmeId}>
+          {!programmes.length ? <p>No programmes in this department yet.</p> : <>{search(programmes.filter(row => searchMatch(query, row.programmeCode, row.programmeName)).length, programmes.length, 'programme', 'programmes')}<SetupTable numbered label="Programmes" headings={['Code', 'Name', 'Curricula', 'Status', 'Actions']}>{programmes.filter(row => searchMatch(query, row.programmeCode, row.programmeName)).map(row => <tr key={row.programmeId}>
             <td>{link({ level: 'programme', facultyId: faculty.facultyId, departmentId: department.departmentId, programmeId: row.programmeId }, row.programmeCode)}</td><td>{row.programmeName}</td><td>{countLabel(curriculumCount(row.programmeId, data), 'curriculum', 'curricula')}</td><td><StatusPill active={row.isActive}/></td>
-            <td><RowActions code={row.programmeCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-programme', row })} onToggle={() => setDialog({ kind: 'toggle-programme', row })}><MoveButton code={row.programmeCode} onClick={() => setDialog({ kind: 'move-programme', row })}/></RowActions></td></tr>)}</SetupTable>}
+            <td><RowActions code={row.programmeCode} active={row.isActive} onEdit={() => setDialog({ kind: 'edit-programme', row })} onToggle={() => setDialog({ kind: 'toggle-programme', row })}><MoveButton code={row.programmeCode} onClick={() => setDialog({ kind: 'move-programme', row })}/></RowActions></td></tr>)}</SetupTable></>}
         </>;
         break;
       }
@@ -115,14 +117,14 @@ export function AcademicStructurePage({ client, pathname }: { client: AcademicSe
         body = <>
           <Summary code={programme.programmeCode} name={programme.programmeName} active={programme.isActive} onEdit={() => setDialog({ kind: 'edit-programme', row: programme })} onToggle={() => setDialog({ kind: 'toggle-programme', row: programme })}><MoveButton code={programme.programmeCode} onClick={() => setDialog({ kind: 'move-programme', row: programme })}/></Summary>
           {inactiveNote('programme', 'curricula', programme.isActive)}
-          {!curricula.length ? <p>No curricula for this programme yet.</p> : <CurriculaTable code={programme.programmeCode} curricula={curricula} open={setDialog}/>}
+          {!curricula.length ? <p>No curricula for this programme yet.</p> : <>{search(curricula.filter(row => searchMatch(query, row.curriculumVersion, row.effectiveYear)).length, curricula.length, 'curriculum', 'curricula')}<CurriculaTable code={programme.programmeCode} curricula={curricula.filter(row => searchMatch(query, row.curriculumVersion, row.effectiveYear))} open={setDialog}/></>}
         </>;
         break;
       }
     }
   } else action = <button className="admin-primary" disabled>{address.level === 'faculties' ? 'Add faculty' : address.level === 'faculty' ? 'Add department' : address.level === 'department' ? 'Add programme' : 'Add curriculum'}</button>;
 
-  return <SetupCard title="Academic Structure" description={description} data={data} error={state.error} refresh={state.refresh} success={success} action={action}>
+  return <SetupCard title="Faculties & Programmes" description={description} data={data} error={state.error} refresh={state.refresh} success={success} action={action}>
     {resolved && <Breadcrumb crumbs={crumbsFor(resolved)}/>}
     {body}
     {dialog && data && <StructureDialogs dialog={dialog} client={client} data={data} address={address} onClose={() => setDialog(null)} onSaved={onSaved}/>}
@@ -141,7 +143,7 @@ function Orphans({ programmes, open }: { programmes: C.ProgrammeFaculty[]; open:
 }
 
 function CurriculaTable({ code, curricula, open }: { code: string; curricula: C.Curriculum[]; open: (dialog: StructureDialog) => void }) {
-  return <SetupTable label="Curriculums" headings={['Version', 'Total credits', 'Effective year', 'Status', 'Subjects', 'Students by intake', 'Actions']}>{curricula.map(row => <tr key={row.curriculumId}>
+  return <SetupTable numbered label="Curriculums" headings={['Version', 'Total credits', 'Effective year', 'Status', 'Subjects', 'Students by intake', 'Actions']}>{curricula.map(row => <tr key={row.curriculumId}>
     <td>{row.curriculumVersion}</td><td>{row.totalCreditRequired}</td><td>{row.effectiveYear ?? ''}</td><td><StatusPill active={row.isActive}/></td>
     <td><a href={'/admin/curriculum?curriculum=' + row.curriculumId}>{row.subjectCount} subjects</a></td>
     <td><ul className="admin-intakes">{curriculumIntakeLines(row.intakes).map(line => <li key={line.label}><span>{line.students === null ? line.label : line.label + ':'}</span>{line.students !== null && <> {line.students}</>}</li>)}</ul></td>

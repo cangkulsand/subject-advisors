@@ -550,3 +550,6 @@
 .admin-credit-lines div { display: flex; justify-content: space-between; gap: 16px; max-width: 28rem; }
 .admin-credit-lines dt { font-size: var(--font-size-label); }
 .admin-credit-lines dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* Numbered setup tables (S3-P004-045): the No. column takes only the width of its number. */
+.admin-table-numbered th:first-child, .admin-table-numbered td:first-child { width: 1%; white-space: nowrap; padding-inline: 8px; text-align: right; }

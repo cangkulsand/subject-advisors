@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { academicStore } from './academic-fixtures.mjs';
 const reasonLabel = 'Reason (recorded in the audit log)';
 const reason = 'Fictional browser verification.';
-const routes = [['learning-centres', 'Learning Centres', 'Add learning centre'], ['faculties', 'Academic Structure', 'Add faculty'], ['semesters', 'Academic Semesters', 'Add semester'], ['coordinator-assignments', 'Coordinators', 'Add coordinator']];
+const routes = [['learning-centres', 'Learning Centres', 'Add learning centre'], ['faculties', 'Faculties & Programmes', 'Add faculty'], ['semesters', 'Semesters', 'Add semester'], ['coordinator-assignments', 'Coordinators', 'Add coordinator']];
 // S3-P004-038: the drill-down levels below the Faculties root, checked for layout with the pages above.
-const levels = [['faculties/1', 'Academic Structure', 'Add department'], ['faculties/1/departments/1', 'Academic Structure', 'Add programme'], ['faculties/1/departments/1/programmes/1', 'Academic Structure', 'Add curriculum']];
+const levels = [['faculties/1', 'Faculties & Programmes', 'Add department'], ['faculties/1/departments/1', 'Faculties & Programmes', 'Add programme'], ['faculties/1/departments/1/programmes/1', 'Faculties & Programmes', 'Add curriculum']];
 async function save(dialog) { await dialog.getByLabel(reasonLabel).fill(reason); await dialog.getByRole('button', { name: 'Save', exact: true }).click(); }
 async function confirm(page, title, action) {
   const dialog = page.getByRole('dialog', { name: title, exact: true }); await dialog.waitFor();
@@ -13,6 +13,26 @@ async function confirm(page, title, action) {
   await dialog.getByLabel(reasonLabel).fill(reason); await dialog.getByRole('button', { name: action, exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
 }
 export async function academicUiChecks({ check, mock, base }) {
+  await check('menu names: Faculties & Programmes, Semesters, Curriculum & Subjects (S3-P004-045)', async page => {
+    await mock(page); await page.goto(base + '/admin/faculties');
+    const nav = page.getByRole('navigation').first();
+    for (const name of ['Learning Centres', 'Faculties & Programmes', 'Coordinators', 'Semesters', 'Curriculum & Subjects']) await nav.getByRole('link', { name, exact: true }).waitFor();
+    for (const old of ['Academic Structure', 'Academic Semesters', 'Subjects & Prerequisites']) assert.equal(await nav.getByRole('link', { name: old, exact: true }).count(), 0, old);
+    await page.getByRole('heading', { name: 'Faculties & Programmes', exact: true }).first().waitFor();
+  });
+  await check('setup tables are numbered and searchable (S3-P004-045)', async page => {
+    await mock(page);
+    for (const [path, label, query, shown] of [['faculties', 'Faculties', 'other', '1 of 2 faculties'], ['semesters', 'Academic semesters', 'short', '1 of 3 semesters'], ['learning-centres', 'Learning centres', 'zzz', '0 of 1 learning centre'], ['coordinator-assignments', 'Coordinator assignments', 'TEST', '1 of 1 assignment']]) {
+      await page.goto(base + '/admin/' + path);
+      const table = page.getByRole('region', { name: label, exact: true }); await table.waitFor();
+      assert.equal((await table.locator('thead th').first().innerText()).trim(), 'No.', path);
+      assert.equal((await table.locator('tbody tr').first().locator('td').first().innerText()).trim(), '1', path);
+      await page.getByLabel('Search', { exact: true }).fill(query);
+      await page.getByText(shown, { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+      assert.equal(await page.getByLabel('Search', { exact: true }).inputValue(), '');
+    }
+  });
   for (const [path, title, opener] of routes) {
     await check(title + ': loading, failure/retry, empty and forbidden', async page => {
       const state = await mock(page, { delay: 250, fail: true }); await page.goto(base + '/admin/' + path);
@@ -143,15 +163,15 @@ export async function academicUiChecks({ check, mock, base }) {
     }
     await page.getByRole('link', { name: 'Back to Faculties', exact: true }).click(); await page.waitForURL(base + '/admin/faculties');
   });
-  await check('academic structure: old addresses redirect and the menu has one Academic Structure link (S3-P004-038)', async page => {
+  await check('academic structure: old addresses redirect and the menu has one Faculties & Programmes link (S3-P004-038)', async page => {
     await mock(page); const { region } = structure(page);
     for (const old of ['departments', 'programmes']) { await page.goto(base + '/admin/' + old); await page.waitForURL(base + '/admin/faculties'); await region('Faculties').waitFor(); }
     const nav = page.getByRole('navigation', { name: 'Administration navigation' });
-    await nav.getByRole('link', { name: 'Academic Structure', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Faculties & Programmes', exact: true }).waitFor();
     for (const gone of ['Faculties', 'Departments', 'Programmes']) assert.equal(await nav.getByRole('link', { name: gone, exact: true }).count(), 0);
     await page.goto(base + '/admin/faculties/1/departments/1'); await region('Programmes').waitFor();
-    assert.equal(await nav.getByRole('link', { name: 'Academic Structure', exact: true }).getAttribute('aria-current'), 'page');
-    assert.equal(await page.getByRole('heading', { name: 'Academic Structure', exact: true, level: 1 }).count(), 1);
+    assert.equal(await nav.getByRole('link', { name: 'Faculties & Programmes', exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await page.getByRole('heading', { name: 'Faculties & Programmes', exact: true, level: 1 }).count(), 1);
   });
   await check('academic structure: move a programme between departments, plain message when a coordinator assignment blocks it (S3-P004-038)', async page => {
     const state = await mock(page), data = academicStore(state); const { region } = structure(page);
