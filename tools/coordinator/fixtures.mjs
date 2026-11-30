@@ -255,11 +255,11 @@ export function handle(state, request) {
 }
 /** A fictional advice answer: one subject per group; the first note is AI-written, the others rules-written. */
 export function adviceOf(aiOk) {
-  const base = { subjectName: '', creditHours: 3, classType: 'LECTURE', status: 'PENDING', uncertain: 0, reachesBreakEven: false, capacityMissing: false };
+  const base = { subjectName: '', creditHours: 3, classType: 'LECTURE', status: 'PENDING', uncertain: 0, reachesBreakEven: false, capacityMissing: false, normalMaximum: 45, belowMinimum: false };
   const subjects = [
     { ...base, subjectId: 101, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', group: 'NEAR_GRADUATION', eligible: 18, nearGraduation: 4, classes: 1, fillPercent: 40, minimum: 15, shortBy: null },
     { ...base, subjectId: 103, subjectCode: 'SCSJ1013', subjectName: 'Discrete Structure', group: 'FILLS_CLASS', eligible: 30, nearGraduation: 0, classes: 1, fillPercent: 67, minimum: 15, shortBy: null },
-    { ...base, subjectId: 104, subjectCode: 'SECD2523', subjectName: 'Database', group: 'COULD_WAIT', eligible: 9, nearGraduation: 0, classes: 1, fillPercent: 20, minimum: 15, shortBy: 6 },
+    { ...base, subjectId: 104, subjectCode: 'SECD2523', subjectName: 'Database', group: 'COULD_WAIT', eligible: 9, nearGraduation: 0, classes: 1, fillPercent: 20, minimum: 15, shortBy: 6, belowMinimum: true },
   ];
   return {
     programmeId: 5, learningCentreId: 1, targetSemesterId: 2, calculatedAt: generatedAt,

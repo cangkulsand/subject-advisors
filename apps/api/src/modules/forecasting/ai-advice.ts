@@ -20,6 +20,8 @@ export const ADVICE_SYSTEM_PROMPT = [
   'You write short advice for a university coordinator deciding which subjects to offer next semester.',
   'Each subject\'s group and every number are already decided by the system: never change a group and never write a number that is not in the input.',
   'Subjects in the NEAR_GRADUATION group come first: students close to graduating need them.',
+  'Never write the group codes (NEAR_GRADUATION, FILLS_CLASS, COULD_WAIT); call them subjects for near-graduation students, subjects that fill a class, and subjects that could wait.',
+  'In the summary, refer to subjects by name rather than code, and keep it to two or three short sentences.',
   'Write one or two plain sentences per subject, and a summary of two or three sentences.',
   'Mention uncertain students when there are any.',
   'If a subject\'s status is REMOVED but its group says it should run, or APPROVED but its group is COULD_WAIT, say so.',

@@ -78,3 +78,13 @@ A scope with no students shows "No students in this scope yet." and makes no AI 
 - The "1 eligible students" wording in the Could wait sentence.
 - `AI_ADVICE_MODELS` is not listed in the `wrangler.jsonc` vars, so the code default is used.
 - After a decision changes, the status sentences stay as they were until the next press.
+
+## Panel redesign (2026-11-30, owner request)
+
+- **Disclaimer removed:** the "AI advice only…" line is gone. Before the first press, one hint line explains the order.
+- **Three columns:** "Run first", "Run: fills a class" and "Could wait". Each column has an icon, a one-line meaning and a count. They stack on a phone.
+- **Fill bar per subject:** eligible students against the class size, with a tick at the minimum of 15. Near-graduation subjects below the minimum get a "Below minimum" flag and sort first in their column (`belowMinimum` and `normalMaximum` were added to the ranking).
+- **"Why" toggle:** each subject's sentence sits behind it.
+- **Decision badges:** a Removed or Approved badge appears only where the decision differs from the advice.
+- **Motion:** the bars grow in, staggered. A spinner and shimmer show while loading, and the "Why" text fades in. All motion is off under reduced-motion settings.
+- **AI instructions:** the AI is told never to write the internal group codes, and to name subjects in the summary.

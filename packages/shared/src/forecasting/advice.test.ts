@@ -27,6 +27,13 @@ describe('coordinator advice ranking (S4-P004-001)', () => {
     expect(find(list, 'E')).toMatchObject({ group: 'COULD_WAIT', shortBy: 15, uncertain: 12 });
     expect(counts).toEqual({ NEAR_GRADUATION: 1, FILLS_CLASS: 2, COULD_WAIT: 3 });
   });
+  it('near-graduation subjects below the minimum come first and every subject carries the class size (UX)', () => {
+    const list = offeringAdvice([live('A', 18, 4, 0), live('B', 10, 2, 0), live('C', 30, 0, 0)], [rule], 1, new Map()).subjects;
+    expect(list.map(s => s.subjectCode)).toEqual(['B', 'A', 'C']);
+    expect(list[0]).toMatchObject({ belowMinimum: true, normalMaximum: 45 });
+    expect(list[1]).toMatchObject({ belowMinimum: false, normalMaximum: 45 });
+    expect(offeringAdvice([live('G', 20, 0, 0, { classType: null })], [rule], 1, new Map()).subjects[0]).toMatchObject({ belowMinimum: false, normalMaximum: null });
+  });
   it('carries the stored decision status', () => {
     const list = rank(new Map([[idOf('B'), 'REMOVED'], [idOf('D'), 'APPROVED']])).subjects;
     expect(find(list, 'B').status).toBe('REMOVED');
