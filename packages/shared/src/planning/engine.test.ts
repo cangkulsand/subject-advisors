@@ -100,6 +100,15 @@ describe('planBaseline', () => {
     expect(notes).toContain('Semester Offerings');
     expect(notes).not.toContain('has not approved');
   });
+  it('starts the next semester from the subjects the student picked in Semester Offerings (S3-P004-047)', () => {
+    const plan = planBaseline(input({ picked: [6] }));
+    expect(codesBySemester(plan)[0]).toContain('SECE2013');
+    expect(codesBySemester(plan).flat()).not.toContain('SECE1013'); // the pick fills the Elective E1 slot
+    expect(plan.semesters[0]!.subjects.find(s => s.subjectCode === 'SECE2013')?.pinned).toBe(true);
+  });
+  it('ignores a pick that is already passed or not in the curriculum', () => {
+    expect(codesBySemester(planBaseline(input({ picked: [6, 999], passed: [6] }))).flat()).not.toContain('SECE2013');
+  });
   it('respects subject and credit limits', () => {
     const plan = planBaseline(input({ limits: [{ semesterId: 21, academicYear: '2026/2027', semesterNo: 2, maxSubjects: 1, maxCredits: 10 }] }));
     expect(plan.semesters[0]!.subjects).toHaveLength(1);

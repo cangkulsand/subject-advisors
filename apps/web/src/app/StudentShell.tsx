@@ -11,7 +11,7 @@ const links = [
   { area: 'profile', href: '/student/profile', label: 'Academic profile', icon: 'user' },
   { area: 'records', href: '/student/records', label: 'Subject records', icon: 'records' },
   { area: 'graduation', href: '/student/graduation', label: 'Graduation check', icon: 'records' },
-  { area: 'plan', href: '/student/plan', label: 'Graduation plan', icon: 'plan' },
+  { area: 'plan', href: '/student/plan', label: 'Study Plan', icon: 'plan' },
   { area: 'offerings', href: '/student/offerings', label: 'Semester offerings', icon: 'calendar' },
   { area: 'pathway', href: '/student/pathway', label: 'Academic pathway', icon: 'pathway' },
 ] as const;

@@ -121,7 +121,7 @@ try{
  },1440);
  for(const path of ['/student/profile','/student/records','/student/progress','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('shared route and navigation '+path,async page=>{
   await mock(page);await page.goto(base+path);const nav=page.getByRole('navigation',{name:'Student navigation',includeHidden:true});await nav.waitFor({state:'attached'});
-  for(const [name,href]of [['Academic profile','/student/profile'],['Subject records','/student/records'],['Graduation check','/student/graduation'],['Graduation plan','/student/plan'],['Semester offerings','/student/offerings'],['Academic pathway','/student/pathway']])assert.equal(await nav.getByRole('link',{name,exact:true,includeHidden:true}).getAttribute('href'),href);
+  for(const [name,href]of [['Academic profile','/student/profile'],['Subject records','/student/records'],['Graduation check','/student/graduation'],['Study Plan','/student/plan'],['Semester offerings','/student/offerings'],['Academic pathway','/student/pathway']])assert.equal(await nav.getByRole('link',{name,exact:true,includeHidden:true}).getAttribute('href'),href);
   assert.equal(await page.getByRole('heading',{name:'Page not found',exact:true}).count(),0);
   if(installed)assert.equal(await page.getByText('This page is not available yet. Please try again when the service is enabled.',{exact:true}).count(),0);
  });
@@ -215,7 +215,7 @@ try{
  });
  await check('Graduation check needs a completed profile',async page=>{await mock(page,{setup:true});await page.goto(base+'/student/graduation');await page.waitForURL('**/student/setup');});
  for(const width of [1440,375])await check('Graduation plan shows completion, semesters, bottlenecks and assumptions at '+width,async page=>{
-  const state=await mock(page);await page.goto(base+'/student/records');await clickStudentLink(page,'Graduation plan');await page.waitForURL('**/student/plan');
+  const state=await mock(page);await page.goto(base+'/student/records');await clickStudentLink(page,'Study Plan');await page.waitForURL('**/student/plan');
   await page.getByRole('group',{name:'Plan view'}).waitFor();assert.equal(await page.getByRole('region',{name:'Plan summary'}).count(),0,'no summary card');
   assert.ok(state.requests.some(r=>r.path==='/api/planning/input'&&r.method==='GET'));
   const semesters=page.locator('.planning-semester');assert.equal(await semesters.count(),8);
@@ -233,7 +233,7 @@ try{
   await dialog.getByRole('group',{name:'What if…'}).getByRole('button',{name:option,exact:true}).click();await dialog.waitFor({state:'hidden'});
  }
  async function dragToPostpone(page,code){
-  const grip=page.locator('[data-subject="'+code+'"]:not(.planning-failed) .planning-grip').first();await grip.scrollIntoViewIfNeeded();
+  const grip=page.locator('[data-subject="'+code+'"]:not(.planning-failed) .planning-subject-name').first(); // the whole card drags (S3-P004-047)await grip.scrollIntoViewIfNeeded();
   const g=await grip.boundingBox();
   await page.mouse.move(g.x+g.width/2,g.y+g.height/2);await page.mouse.down();await page.mouse.move(g.x+g.width/2+6,g.y+g.height/2+6,{steps:4});
   const t=await page.locator('.planning-postpone-zone').boundingBox();
@@ -249,7 +249,7 @@ try{
   assert.equal(await page.getByRole('region',{name:'Plan summary'}).count(),0,'no summary card');
   assert.ok(await page.evaluate(()=>document.querySelector('.planning-board').getBoundingClientRect().top<500),'the board starts near the top of the page');
   await dragToPostpone(page,'DEML1112');
-  const changes=page.getByRole('region',{name:'Your changes',exact:true});await changes.getByText('Postpone DEML1112 one semester',{exact:true}).waitFor();
+  const changes=page.getByRole('region',{name:'Your changes',exact:true});const postponed=page.getByRole('list',{name:'Postponed subjects',exact:true});await postponed.getByText('Fictional DEML1112',{exact:true}).waitFor(); // shown inside the postpone area (S3-P004-047)
   const compare=page.getByRole('region',{name:'Compare with your plan'});await compare.getByText('3 semesters later',{exact:true}).waitFor();
   await compare.getByRole('definition').getByText('2029/2030 – Semester 3 (Short Semester)',{exact:true}).waitFor();
   await compare.locator('tbody tr[data-subject="DEML1112"]').waitFor();
@@ -267,8 +267,8 @@ try{
   assert.deepEqual(replaceOptions.filter(text=>text.startsWith('Replace')),['Replace with Fictional DEME2013 (DEME2013)','Replace with Fictional DEME3013 (DEME3013)']);
   await replaceDialog.getByRole('group',{name:'What if…'}).getByRole('button',{name:'Replace with Fictional DEME2013 (DEME2013)',exact:true}).click();
   await page.locator('.planning-semester [data-subject="DEME2013"]').first().waitFor();
-  assert.equal(await changes.getByRole('listitem').count(),3);
-  await changes.getByRole('button',{name:'Remove: Postpone DEML1112 one semester',exact:true}).click();assert.equal(await changes.getByRole('listitem').count(),2);
+  assert.equal(await changes.getByRole('listitem').count(),2); // the postpone is listed in the postpone area, not here
+  await postponed.getByRole('button',{name:'Undo postpone: Fictional DEML1112',exact:true}).click();await postponed.waitFor({state:'detached'});assert.equal(await changes.getByRole('listitem').count(),2);
   await assertReadable(page,'plan what-if');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await changes.getByRole('button',{name:'Reset to my plan',exact:true}).click();
   const resetDialog=page.getByRole('dialog',{name:'Reset to your plan?'});await resetDialog.waitFor();
@@ -284,7 +284,7 @@ try{
  });
  const panel=(page,key)=>page.locator('.planning-semester[data-semester="'+key+'"]');
  async function dragCard(page,code,key){
-  const grip=page.locator('[data-subject="'+code+'"]:not(.planning-failed) .planning-grip').first();await grip.scrollIntoViewIfNeeded();
+  const grip=page.locator('[data-subject="'+code+'"]:not(.planning-failed) .planning-subject-name').first(); // the whole card drags (S3-P004-047)await grip.scrollIntoViewIfNeeded();
   const g=await grip.boundingBox(),t=await panel(page,key).locator('.planning-cards').boundingBox();
   await page.mouse.move(g.x+g.width/2,g.y+g.height/2);await page.mouse.down();await page.mouse.move(g.x+g.width/2+6,g.y+g.height/2+6,{steps:4});
   await page.mouse.move(t.x+t.width/2,t.y+Math.min(t.height/2,24),{steps:20});await page.waitForTimeout(120);await page.mouse.move(t.x+t.width/2+2,t.y+Math.min(t.height/2,24)+2,{steps:2});await page.waitForTimeout(120);await page.mouse.up();
@@ -338,7 +338,7 @@ try{
   await page.locator('.planning-save').getByText('Saved',{exact:true}).waitFor();
   await page.waitForFunction(()=>document.activeElement?.closest('[data-subject]')?.closest('.planning-semester')?.dataset.semester==='2027/2028-2',null,{timeout:3000});
   assert.deepEqual(state.scenarioWrites.at(-1),{method:'PUT',body:{changes:[{kind:'PLACE',curriculumSubjectId:4,semesterId:24}],baselineVersion:PLAN_TOKEN}});
-  await page.getByRole('region',{name:'Your changes',exact:true}).getByText('Move DEMB1013 to 2027/2028 – Semester 2',{exact:true}).waitFor();
+  await page.getByRole('region',{name:'Your changes',exact:true}).getByText('Move Fictional DEMB1013 to 2027/2028 – Semester 2',{exact:true}).waitFor();
   await page.reload();await panel(page,'2027/2028-2').locator('[data-subject="DEMB1013"]').waitFor();
   assert.equal(state.scenarioWrites.length,1);
  });
@@ -398,6 +398,14 @@ try{
   await page.locator('.planning-semester-head').getByText('Plan semester 1',{exact:true}).first().waitFor();
   assert.equal(await page.locator('.planning-grip').count(),0);assert.equal(await page.getByRole('button',{name:/^Move /}).count(),0);assert.equal(await page.locator('.planning-postpone-zone').count(),0);
  });
+ await check('Study Plan dims the next semester until offerings are out (S3-P004-047)',async page=>{
+  await mock(page,{plan:{...planFixture,offeringsReady:false}});await page.goto(base+'/student/plan');
+  const first=page.locator('.planning-semester').first();await first.getByRole('note').filter({hasText:'aren’t out yet. This semester is an estimate.'}).or(first.getByText(/aren.t out yet\. This semester is an estimate\./)).first().waitFor();
+  assert.ok(await first.evaluate(el=>el.classList.contains('planning-semester--estimate')));
+  assert.equal(await page.locator('.planning-semester--estimate').count(),1,'only the next semester is dimmed');
+  await page.unroute(/\/api\//);await mock(page,{plan:{...planFixture,offeringsReady:true}});await page.reload();await page.locator('.planning-semester').first().waitFor();
+  assert.equal(await page.locator('.planning-semester--estimate').count(),0);
+ });
  await check('Graduation plan shows done, unplanned and load-failure states',async page=>{
   await mock(page,{plan:{...planFixture,passed:[1,2,3,4,5,8,9,10]}});await page.goto(base+'/student/plan');
   await page.getByText('No subjects left to plan',{exact:true}).waitFor();assert.equal(await page.locator('.planning-postpone-zone').count(),0);
@@ -419,7 +427,7 @@ try{
   await page.getByRole('heading',{name:'Option 2',exact:true}).waitFor();
   assert.equal(await page.getByText('Same completion as the recommendation',{exact:false}).count(),3);
   assert.equal(await page.getByRole('link',{name:'Save your picks on Semester offerings',exact:true}).getAttribute('href'),'/student/offerings');
-  assert.equal(await page.getByRole('link',{name:'Try what-ifs in your Graduation plan',exact:true}).getAttribute('href'),'/student/plan');
+  assert.equal(await page.getByRole('link',{name:'Try what-ifs in your Study Plan',exact:true}).getAttribute('href'),'/student/plan');
   assert.ok(state.requests.every(r=>r.method==='GET'));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await shot(page,'recommend-'+width);await assertReadable(page,'recommendations '+width);

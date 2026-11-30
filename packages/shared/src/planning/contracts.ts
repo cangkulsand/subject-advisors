@@ -44,6 +44,10 @@ export interface PlanningInput {
   limits: SemesterLimit[];
   /** Subjects the coordinator approved for the first planned semester; null when none were decided. */
   approvedFirst: number[] | null;
+  /** Subjects the student saved in Semester Offerings for the first planned semester; the plan starts from them (S3-P004-047). */
+  picked?: number[];
+  /** True when the coordinator has approved at least one subject for the first planned semester (S3-P004-047). */
+  offeringsReady?: boolean;
   curriculumId?: number;
   recorded?: Record<number, { status: 'COMPLETED' | 'EXEMPTED'; recognizedCredits: number }>;
   baselineVersion?: string;

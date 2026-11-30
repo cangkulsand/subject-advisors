@@ -104,7 +104,21 @@ describe('createPlanningRepository', () => {
     const input = await createPlanningRepository({ query, transaction: vi.fn() }).load('student_a');
     // Hotfix 2026-11-28 (owner): the plan no longer depends on the coordinator's offering decisions; any subject may be planned.
     expect(input).toMatchObject({ start: { academicYear: '2026/2027', semesterNo: 2 }, approvedFirst: null, subjects: [{ subjectCode: 'SECJ1013', compulsory: true }, { subjectCode: 'SECJ4118' }] });
-    expect(query).not.toHaveBeenCalledWith(expect.stringContaining('FROM public.offering_decision'), expect.anything());
+    expect(query).not.toHaveBeenCalledWith(expect.stringContaining('SELECT subject_id, status FROM public.offering_decision'), expect.anything()); // only the approved count is read now (S3-P004-047)
+  });
+  it("reads the student's picks for the next semester and whether offerings are out (S3-P004-047)", async () => {
+    const query = vi.fn(async (text: string, _values?: unknown[]) => {
+      void _values;
+      if (text.includes('FROM public.student_profile sp')) return [{ student_id: 77, curriculum_id: 1, learning_centre_id: 2, programme_id: 5, curriculum_version: '2024', total_credit_required: 120, programme_name: 'SE' }];
+      if (text.includes('FROM public.academic_semester')) return [{ semester_id: 3, academic_year: '2026/2027', semester_no: 1, max_subjects: 3, max_credits: 10, is_current: true }, { semester_id: 4, academic_year: '2026/2027', semester_no: 2, max_subjects: 3, max_credits: 10, is_current: false }];
+      if (text.includes('FROM public.semester_offering')) return [{ curriculum_subject_id: 11 }];
+      if (text.includes('AS "approved"')) return [{ approved: 3 }];
+      if (text.includes('FROM public.curriculum_subject cs JOIN public.subject')) return [{ curriculum_subject_id: 11, subject_id: 101, subject_code: 'SECJ1013', subject_name: 'PT1', credit_hours: 3, subject_category: 'Core', is_compulsory: 1, include_in_offering_forecast: true }];
+      return [];
+    });
+    const input = await createPlanningRepository({ query, transaction: vi.fn() }).load('student_a');
+    expect(input).toMatchObject({ picked: [11], offeringsReady: true });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM public.semester_offering'), [77, 4]);
   });
   it('reads mandatory and co-requisite links with one parameterized query', async () => {
     const query = vi.fn(async (text: string) => {
