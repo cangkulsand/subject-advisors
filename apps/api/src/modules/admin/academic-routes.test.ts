@@ -87,7 +87,8 @@ describe.each(operations)('$method $path', operation => {
     expect(response.headers.get('vary')).toBe('Authorization');
     expect(await response.json()).toEqual({ data: operation.data });
     expect(deps.repository[operation.repo]).toHaveBeenCalledExactlyOnceWith(...operation.args);
-    for (const [name, fn] of Object.entries(deps.repository)) if (name !== operation.repo) expect(fn).not.toHaveBeenCalled();
+    // Semester writes also read the semester list for the date rules (S3-P004-051).
+    for (const [name, fn] of Object.entries(deps.repository)) if (name !== operation.repo && !(name === 'listAcademicSemesters' && operation.path.startsWith('/semesters'))) expect(fn).not.toHaveBeenCalled();
   });
   it.each(['missing', 'expired', 'unassigned', 'suspended', 'student', 'coordinator'] as const)('rejects %s access before repository work', async state => {
     const deps = fixture();
@@ -166,7 +167,18 @@ describe('academic API boundaries', () => {
     const deps = fixture();
     await send(deps, '/semesters/10', 'PATCH', { endDate: '2026-12-01', reason: '  Reviewed correction  ' });
     expect(deps.repository.updateAcademicSemester).toHaveBeenCalledExactlyOnceWith(10, { endDate: '2026-12-01', reason }, ACTOR);
-    expect(deps.repository.listAcademicSemesters).not.toHaveBeenCalled();
+    expect(deps.repository.listAcademicSemesters).toHaveBeenCalledTimes(1); // the date rules read the other semesters (S3-P004-051)
+  });
+  it('refuses semester dates that break the date rules, before any write (S3-P004-051)', async () => {
+    const deps = fixture();
+    vi.mocked(deps.repository.listAcademicSemesters).mockResolvedValue([semester, { ...semester, semesterId: 11, semesterNo: 2, startDate: '2027-03-01', endDate: '2027-08-01' }]);
+    const created = await send(deps, '/semesters', 'POST', { ...semesterInput, semesterNo: 3, semesterType: 'SHORT', startDate: '2027-07-15', endDate: '2027-08-30' });
+    expect(created.status).toBe(400);
+    expect((await created.json()).error.message).toBe('These dates overlap 2026/2027 – Semester 2 (1 Mar 2027 to 1 Aug 2027).');
+    const patched = await send(deps, '/semesters/10', 'PATCH', { startDate: '2027-02-01', endDate: '2027-04-01', reason });
+    expect(patched.status).toBe(400);
+    expect((await send(deps, '/semesters', 'POST', { ...semesterInput, academicYear: '2026/2028' })).status).toBe(400);
+    expect(deps.repository.createAcademicSemester).not.toHaveBeenCalled(); expect(deps.repository.updateAcademicSemester).not.toHaveBeenCalled();
   });
   it('rejects a semester selection window whose closing time is not after the opening time', async () => {
     const deps = fixture();

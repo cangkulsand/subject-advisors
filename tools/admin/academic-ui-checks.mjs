@@ -279,6 +279,21 @@ export async function academicUiChecks({ check, mock, base }) {
     await table.scrollIntoViewIfNeeded();
     await page.screenshot({ path: '.wrangler/admin-review/academic-programmes-intakes-' + width + '.png', fullPage: true });
   }, width);
+  await check('semesters: overlapping dates are refused in the dialog; an unusual length only warns and still saves (S3-P004-051)', async page => {
+    const state = await mock(page); await page.goto(base + '/admin/semesters');
+    await page.getByRole('button', { name: 'Edit 2026/2027 · Semester 2', exact: true }).click(); const second = page.getByRole('dialog', { name: 'Edit semester', exact: true });
+    await second.getByLabel('Start date', { exact: true }).fill('2027-03-01'); await second.getByLabel('End date', { exact: true }).fill('2027-08-01');
+    await second.getByText('A normal semester usually runs 14 to 20 weeks; this one runs 22 weeks.', { exact: true }).waitFor();
+    await save(second); await second.waitFor({ state: 'hidden' });
+    assert.equal(state.bodies.at(-1).body.endDate, '2027-08-01', 'a warning does not block saving');
+    const sent = state.bodies.length;
+    await page.getByRole('button', { name: 'Edit 2026/2027 · Semester 3', exact: true }).click(); const third = page.getByRole('dialog', { name: 'Edit semester', exact: true });
+    await third.getByLabel('Start date', { exact: true }).fill('2027-07-15'); await third.getByLabel('End date', { exact: true }).fill('2027-08-30');
+    await save(third); await third.getByRole('alert').filter({ hasText: 'These dates overlap 2026/2027 – Semester 2 (1 Mar 2027 to 1 Aug 2027).' }).waitFor();
+    assert.equal(state.bodies.length, sent, 'nothing is sent');
+    await third.getByLabel('Start date', { exact: true }).fill('2027-08-02'); await third.getByLabel('End date', { exact: true }).fill('2027-08-31');
+    await save(third); await third.waitFor({ state: 'hidden' });
+  });
   await check('semesters: nullable current, validated create/edit dates, set/switch/advance current and inline error', async page => {
     const state = await mock(page); await page.goto(base + '/admin/semesters');
     await page.getByRole('group', { name: 'Current semester', exact: true }).getByText('Not configured', { exact: true }).waitFor(); assert.equal(await page.getByRole('group', { name: 'Current semester' }).getByText('Not configured', { exact: true }).count(), 1); assert.equal(await page.getByRole('group', { name: 'Next semester' }).getByText('Not configured', { exact: true }).count(), 1); assert.equal(await page.getByRole('button', { name: 'Advance to next semester' }).count(), 0);
