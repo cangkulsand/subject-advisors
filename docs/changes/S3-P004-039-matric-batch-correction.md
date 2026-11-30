@@ -138,6 +138,10 @@
 
 **Button hidden (2026-11-30, owner):** the **Batch correction** button was removed from the Users & Access header. The page still works at `/admin/users/batch`. Individual corrections stay on each student's account page (Student programme card).
 
+**Programme code ECJH (2026-11-30):** the owner renamed SECJ to ECJH on purpose.
+- **Batch preview:** the matric programme warning now also accepts a matric code equal to the programme code itself, so ECJH matric numbers on the ECJH programme no longer warn.
+- **Known gap:** the hidden CSV import still maps SECJH to SECJ (`apps/api/src/config/import-aliases.ts`). Update that alias to ECJH, and its test fixtures, when the import is re-enabled.
+
 ## 4. Changelog
 
 - **Date:** 2026-11-27 · **Type:** Added · **Owner:** P004 (for P001)
