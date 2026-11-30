@@ -7,7 +7,10 @@ async function paste(page, text) { await page.getByLabel('Matric numbers', { exa
 export async function batchUiChecks({ check, mock, base }) {
   await check('batch correction: paste, check, remove problems, from matric, apply (S3-P004-039)', async page => {
     const state = await mock(page); await page.goto(base + '/admin/users');
-    await page.getByRole('link', { name: 'Batch correction', exact: true }).click(); await page.waitForURL('**/admin/users/batch');
+    // Hidden from Users & Access (owner, 2026-11-30); the page stays reachable by its address.
+    await page.getByRole('heading', { name: 'Users & Access', exact: true }).first().waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Batch correction', exact: true }).count(), 0, 'no Batch correction button');
+    await page.goto(base + '/admin/users/batch');
     await page.getByRole('heading', { name: 'Batch correction', exact: true }).first().waitFor();
     await paste(page, 'SX232315ECJHF04\r\n\tSX999999ECJHF04, sx230001ecjhf04\n\nSX232315ECJHF04');
     await page.getByText('3 numbers · 1 repeated number ignored', { exact: true }).waitFor();

@@ -136,6 +136,8 @@
   - **SECRH:** 2020: 10, 2021: 20, 2022: 67, 2023: 22, 2024: 52, 2025: 55.
   - The 51 `DUMMY-…` test students keep the backfilled year. They are 2 of the SECJ 2020 count and 49 of the SECRH 2022 count.
 
+**Button hidden (2026-11-30, owner):** the **Batch correction** button was removed from the Users & Access header. The page still works at `/admin/users/batch`. Individual corrections stay on each student's account page (Student programme card).
+
 ## 4. Changelog
 
 - **Date:** 2026-11-27 · **Type:** Added · **Owner:** P004 (for P001)
