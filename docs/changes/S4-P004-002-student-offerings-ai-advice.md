@@ -1,6 +1,6 @@
 # S4-P004-002: Student AI advice on Semester offerings
 
-- **Status:** READY_FOR_REVIEW on branch `feature/student-offerings-advice`. Not merged or deployed yet. No migration; the `OPENROUTER_API_KEY` secret is already on the prod Worker (S4-P004-001).
+- **Status:** MERGED to `main` on 2026-12-01 (merge 2fccae2); human peer review pending. No migration; the `OPENROUTER_API_KEY` secret is already on the prod Worker (S4-P004-001).
 - **Requirement owner:** P002 (Idham), FR-C6, Sprint 4. **Built by:** P004, for handover to Idham.
 - **Design:** `docs/superpowers/specs/2026-11-30-student-offerings-ai-advice-design.md`.
 - **Plan:** `docs/superpowers/plans/2026-12-01-student-offerings-ai-advice.md`.
@@ -72,7 +72,7 @@ The answer is still `200` with the engine's reasons, a rules summary such as "Ta
 
 ## Follow-ups
 
-- Human peer review, then merge and deploy.
+- Human peer review (merged on the owner's go-ahead, 2026-12-01).
 - Handover to Idham (P002) as the FR-C6 owner.
 - A per-student press limit if spending grows (needs storage).
 - Apply FR-C6's status to the SRS as v2.9.
