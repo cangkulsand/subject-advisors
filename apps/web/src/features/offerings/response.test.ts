@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoContext } from '../../../../../tools/offerings/demo/fixtures';
-import { readPageData } from './response';
+import { readOfferingsAdvice, readPageData } from './response';
+import { noneAdvice, readyAdvice } from './testing/advice-fixtures';
 
 describe('UC08 offering response compatibility', () => {
   it('accepts older contexts without optional category or subject metadata as unknown', () => {
@@ -117,5 +118,12 @@ describe('UC08 offering response compatibility', () => {
     // Without the catalogue the same edge points outside the list and degrades to unavailable.
     expect(readPageData({ ...demoContext, subjects: [offered], selection: null }).subjects[0]?.prerequisites).toEqual({ status: 'unavailable' });
     expect(() => readPageData({ ...demoContext, subjects: [offered], prerequisiteCatalogue: [hidden], selection: null })).toThrow('Invalid offerings response');
+  });
+  it('readOfferingsAdvice accepts a READY answer and rejects a bad ai field (S4-P004-002)', () => {
+    expect(readOfferingsAdvice(JSON.parse(JSON.stringify(readyAdvice)))).toEqual(readyAdvice);
+    expect(readOfferingsAdvice(JSON.parse(JSON.stringify(noneAdvice)))).toEqual(noneAdvice);
+    expect(() => readOfferingsAdvice({ ...readyAdvice, ai: { status: 'MAYBE' } })).toThrow('Invalid offerings response');
+    expect(() => readOfferingsAdvice({ ...readyAdvice, notes: { DEMO101: { text: 1, ai: true } } })).toThrow('Invalid offerings response');
+    expect(() => readOfferingsAdvice({ ...readyAdvice, best: { ...readyAdvice.best, subjects: 'x' } })).toThrow('Invalid offerings response');
   });
 });

@@ -4,6 +4,9 @@ import { AuthError } from '../auth/errors';
 import { demoContext } from '../../../../../tools/offerings/demo/fixtures';
 import type { OfferingDependencies, StudentOfferingContext } from './contracts';
 import { handleOfferingRequest } from './routes';
+import type { OfferingsAdviceWriter } from './ai-advice';
+import type { PlanningInput } from '../../../../../packages/shared/src/planning/contracts';
+import type { OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
 
 function fixture() {
   const identity: VerifiedIdentity = { clerkUserId: 'fictional_a', sessionId: 'fictional_session',
@@ -253,5 +256,94 @@ describe('authenticated UC08 offering routes', () => {
     const response = await f.get(new Request('https://test.invalid/api/semester-offerings', { method: 'POST' }));
     expect(response.status).toBe(405);
     expect(response.headers.get('allow')).toBe('GET, PUT');
+  });
+});
+
+describe('POST /api/semester-offerings/advice (S4-P004-002)', () => {
+  const planningInput = (f: ReturnType<typeof fixture>): PlanningInput => ({
+    programmeName: 'Demo', curriculumVersion: '2024', totalCredits: 31, earnedCredits: 0,
+    subjects: f.context.subjects.map(s => ({ curriculumSubjectId: Number(s.curriculumSubjectId), subjectCode: s.code, subjectName: s.name,
+      creditHours: s.creditHours, category: 'Core', compulsory: true, semesterTypes: [], prerequisites: [] })),
+    requirements: [{ requirementType: 'CORE', requiredSubjects: f.context.subjects.length, requiredCredits: null }],
+    passed: [], start: { academicYear: '2026/2027', semesterNo: 1 },
+    limits: [{ semesterId: 201, academicYear: '2026/2027', semesterNo: 1, maxSubjects: 3, maxCredits: 9 }], approvedFirst: null, picked: [],
+  });
+  function adviceFixture(writer: OfferingsAdviceWriter = vi.fn(async () => ({ ok: true as const, model: 'm', summary: 'S', notes: [] }))) {
+    const f = fixture();
+    f.deps.planning = { load: vi.fn(async () => planningInput(f)) };
+    f.deps.adviceWriter = writer;
+    const post = (query = '', method = 'POST') => f.get(new Request('https://test.invalid/api/semester-offerings/advice' + query, { method }));
+    return { ...f, writer, post };
+  }
+  it('returns the best Eligible set with AI and rules notes', async () => {
+    const f = adviceFixture();
+    const response = await f.post();
+    expect(response.status).toBe(200);
+    const { data } = await response.json() as { data: OfferingsAdvice };
+    expect(data.status).toBe('READY');
+    expect(data.targetSemesterId).toBe('201');
+    expect(data.ai).toEqual({ status: 'OK', model: 'm' });
+    expect(data.summary).toBe('S');
+    expect(data.summaryAi).toBe(true);
+    const offered = new Set(f.context.subjects.map(s => s.code));
+    expect(data.best!.subjects.length).toBeGreaterThan(0);
+    for (const s of data.best!.subjects) { expect(offered.has(s.subjectCode)).toBe(true); expect(data.notes[s.subjectCode]).toMatchObject({ ai: false }); }
+    expect(f.writer).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(vi.mocked(f.writer).mock.calls[0]![0])).not.toMatch(/curriculumSubjectId|fictional_a|301/);
+    expect(f.deps.planning!.load).toHaveBeenCalledWith('fictional_a');
+  });
+  it('advice is refused while selection is closed or not open', async () => {
+    for (const [status, code] of [['CLOSED', 'PICKS_CLOSED'], ['NOT_OPEN', 'PICKS_NOT_OPEN']] as const) {
+      const f = adviceFixture(); f.context.window.status = status;
+      const response = await f.post();
+      expect(response.status).toBe(409);
+      expect((await response.json()).error.code).toBe(code);
+      expect(f.writer).not.toHaveBeenCalled();
+    }
+  });
+  it('no eligible subject gives NO_ELIGIBLE without an AI call', async () => {
+    const f = adviceFixture();
+    f.context.subjects = f.context.subjects.map(s => ({ ...s, prerequisites: { status: 'available' as const, items: [{ requiredCurriculumSubjectId: '999', requirementType: 'MANDATORY' as const }] } }));
+    f.context.history = { status: 'available', records: [] };
+    const { data } = await (await f.post()).json() as { data: OfferingsAdvice };
+    expect(data).toMatchObject({ status: 'NO_ELIGIBLE', best: null, summary: 'No approved subjects to advise on yet.', summaryAi: false, notes: {}, ai: { status: 'UNAVAILABLE', reason: 'NOT_NEEDED' } });
+    expect(f.writer).not.toHaveBeenCalled();
+  });
+  it('writer failure still answers with rules advice', async () => {
+    const f = adviceFixture(vi.fn(async () => ({ ok: false as const, reason: 'NO_CREDIT' as const })));
+    const response = await f.post();
+    expect(response.status).toBe(200);
+    const { data } = await response.json() as { data: OfferingsAdvice };
+    expect(data.ai).toEqual({ status: 'UNAVAILABLE', reason: 'NO_CREDIT' });
+    expect(data.summary).toMatch(/^Take these \d+ subjects/);
+    expect(Object.values(data.notes).every(n => !n.ai)).toBe(true);
+  });
+  it('no writer configured means NO_KEY', async () => {
+    const f = adviceFixture(); delete f.deps.adviceWriter;
+    expect(((await (await f.post()).json()) as { data: OfferingsAdvice }).data.ai).toEqual({ status: 'UNAVAILABLE', reason: 'NO_KEY' });
+  });
+  it('GET advice is not allowed', async () => {
+    const response = await adviceFixture().post('', 'GET');
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('POST');
+  });
+  it('advice rejects a query string', async () => {
+    const response = await adviceFixture().post('?semesterId=201');
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe('INVALID_QUERY');
+  });
+  it('a missing planning dependency is ADVICE_UNAVAILABLE', async () => {
+    const f = adviceFixture(); delete f.deps.planning;
+    const response = await f.post();
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe('ADVICE_UNAVAILABLE');
+  });
+  it('an unexpected error is a safe ADVICE_UNAVAILABLE', async () => {
+    const f = adviceFixture(); vi.mocked(f.deps.planning!.load).mockRejectedValue(new Error('secret database connection'));
+    const response = await f.post();
+    expect(response.status).toBe(503);
+    const text = await response.text();
+    expect(text).toContain('ADVICE_UNAVAILABLE');
+    expect(text).not.toContain('secret');
   });
 });

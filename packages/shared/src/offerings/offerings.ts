@@ -98,6 +98,8 @@ export interface OfferingsClient {
   save(input: SaveOfferings): Promise<OfferingSelection>;
   /** Clear private academic snapshots before a user-requested reload. */
   refresh?(): void;
+  /** Student AI advice for the target semester (S4-P004-002); changes nothing. */
+  advise?(signal?: AbortSignal): Promise<import('../recommendations/offerings-advice').OfferingsAdvice>;
 }
 /** @deprecated Student-reported wording is withdrawn. Use CONFIRMED_OFFERING_NOTICE (../forecasting/confirmed-offerings). Kept because the legacy page text is hard-coded until the P002 package. */
 export const OFFERING_NOTICE = 'Student-reported offerings — not verified by UTMSPACE';

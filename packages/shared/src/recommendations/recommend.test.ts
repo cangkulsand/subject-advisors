@@ -56,6 +56,14 @@ describe('recommend', () => {
     expect(recommend(input({ approvedFirst: [] }))).toMatchObject({ status: 'NO_CANDIDATES', best: null, alternatives: [] });
     expect(recommend(input({ passed: [1, 2, 3, 4, 5, 8, 9, 10] }))).toMatchObject({ status: 'DONE', best: null });
   });
+  it('accept filters sets before ranking (S4-P004-002)', () => {
+    const result = recommend(input(), { accept: ids => !ids.includes(1) });
+    for (const option of [result.best!, ...result.alternatives]) expect(codes(option)).not.toContain('SECA1013');
+    expect(codes(result.best)).not.toEqual(['SECA1013', 'SECB1013', 'SECE1013']);
+  });
+  it('accept rejecting everything gives NO_CANDIDATES (S4-P004-002)', () => {
+    expect(recommend(input(), { accept: () => false })).toMatchObject({ status: 'NO_CANDIDATES', best: null, alternatives: [], warnings: [] });
+  });
   it('keeps every option within the subject and credit limits', () => {
     const result = recommend(input({ limits: [{ semesterId: 21, academicYear: '2026/2027', semesterNo: 2, maxSubjects: 2, maxCredits: 6 }] }));
     for (const option of [result.best!, ...result.alternatives]) {

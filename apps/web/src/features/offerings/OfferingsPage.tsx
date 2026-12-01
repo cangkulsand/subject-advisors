@@ -6,9 +6,10 @@ import { evaluateOfferingEligibility, OFFERING_ELIGIBILITY_LABELS, type Offering
 import { selectionPhase } from '../../../../../packages/shared/src/forecasting/selection-window';
 import { OfferingApiError } from './client';
 import { offeringHistoryState } from './academic-history';
-import { matchesOfferingSemesterDisplay, offeringCategoryLabel } from './display-filter';
+import { offeringCategoryLabel, shownInOfferingSemester } from './display-filter';
 import { offeringCategoryGroup, offeringCategoryPillLabel, sortOfferingSubjectsByCategory, summarizeOfferingCategories } from './category-history-summary';
 import { PrerequisiteDisplay } from './PrerequisiteDisplay';
+import { OfferingsAdvicePanel } from './OfferingsAdvicePanel';
 import { ToastStack } from '../../components/feedback/ToastStack';
 import { useToastNotifications } from '../../components/feedback/useToastNotifications';
 import { registerUnsavedChanges } from '../../app/navigation';
@@ -73,6 +74,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   const { toasts, notify, dismissToast, onToastAnimationEnd } = useToastNotifications();
   const heading = useRef<HTMLHeadingElement>(null);
   const errorPanel = useRef<HTMLDivElement>(null);
+  const summaryPanel = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -130,6 +132,11 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     setDraft(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
     setSaveError(''); setConfirmed(false);
   }
+  /** AI advice Select these (S4-P004-002): replace the draft and return to choosing; never saves. */
+  function selectAdvised(ids: string[]) {
+    setDraft(ids); setMode('select'); setConfirmed(false); setLimitMessage(''); setSaveError('');
+    requestAnimationFrame(() => summaryPanel.current?.scrollIntoView({ block: 'nearest' }));
+  }
   async function save() {
     if (!confirmed || saving) return;
     setSaving(true); setSaveError('');
@@ -169,12 +176,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     status === 'NOT_OPEN' ? { title: 'Offerings are not open', text: `Offerings open on ${selectionWindow?.selectionOpensAt ? formatWhen(selectionWindow.selectionOpensAt) : 'a date to be announced'}.` } : null;
   const closesLabel = selectionWindow?.selectionClosesAt ? formatWhen(selectionWindow.selectionClosesAt) : null;
   const searched = (data?.subjects ?? []).filter(subject => `${subject.code} ${subject.name}`.toLowerCase().includes(query.trim().toLowerCase()));
-  const displayEligible = searched.filter(subject => {
-    const semesterNo = semester?.semesterNo ?? 1;
-    if (subject.subjectCategory?.trim()) return matchesOfferingSemesterDisplay(subject, semesterNo);
-    if (subject.code.trim().toUpperCase() === 'SECJ3032' || subject.creditHours === 2) return matchesOfferingSemesterDisplay(subject, semesterNo);
-    return true;
-  });
+  const displayEligible = searched.filter(subject => shownInOfferingSemester(subject, semester?.semesterNo ?? 1));
   const remaining = sortOfferingSubjectsByCategory(displayEligible.filter(subject => {
     const state = offeringHistoryState(subject, data?.academicHistory);
     return state !== 'taken' && state !== 'exempted';
@@ -210,6 +212,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
           })}
         </ol>}
 
+        {status === 'OPEN' && client.advise && <OfferingsAdvicePanel client={{ advise: client.advise.bind(client) }} draft={draft} onSelect={selectAdvised} />}
         <div className="offerings-grid">
           <section className="offerings-card offerings-catalogue" aria-label={mode === 'select' ? 'Curriculum subjects' : 'Review offerings'}>
             <div className="offerings-section-heading">
@@ -281,7 +284,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                 <p>Your draft is still here. Retry, or return to edit it.</p></div>}
             </>}
           </section>
-          <aside className="offerings-summary">
+          <aside className="offerings-summary" ref={summaryPanel}>
             <section className="offerings-card">
               <h2>Semester {semester.semesterNo} <span className="offerings-summary-year">{semester.academicYear}</span></h2>
               <div className="offerings-metrics"><div><strong>{selected.length}</strong><span>subjects selected</span></div><div><strong>{totalCredits}</strong><span>credits represented</span></div></div>

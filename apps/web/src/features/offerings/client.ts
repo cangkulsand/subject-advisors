@@ -4,7 +4,7 @@ import { ACADEMIC_CACHE_TTL, cachedAcademicRead, clearAcademicCache } from '../p
 import { AcademicApiError, createAcademicClient } from '../profile/client';
 import { accountSessionStamp, clearAccountCache } from '../auth/account-cache';
 import { readOfferingAcademicHistory } from './academic-history';
-import { readPageData, readSelection } from './response';
+import { readOfferingsAdvice, readPageData, readSelection } from './response';
 
 export class OfferingApiError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) { super(message); }
@@ -102,5 +102,9 @@ export function createOfferingClient(getToken: () => Promise<string | null>, api
       }, readSelection, sessionStamp);
     },
     refresh() { clearAcademicCache(); },
+    advise(signal) {
+      // Not cached: each press asks again (S4-P004-002).
+      return request('/api/semester-offerings/advice', { method: 'POST', ...(signal ? { signal } : {}) }, readOfferingsAdvice, accountSessionStamp());
+    },
   };
 }

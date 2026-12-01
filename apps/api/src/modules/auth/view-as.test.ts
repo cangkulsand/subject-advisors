@@ -70,6 +70,12 @@ describe('authorize with a view-as context (S3-P004-033)', () => {
     await expect(authorize(request('STUDENT;student=42', method), f.deps, { roles: ['STUDENT'] })).rejects.toMatchObject({ status: 403, code: 'VIEW_AS_READ_ONLY' });
     expect(f.deps.access.studentClerkUserId).not.toHaveBeenCalled();
   });
+  it('lets a student-view POST through when the route changes nothing (S4-P004-002)', async () => {
+    const f = fixture();
+    const me = await authorize(request('STUDENT;student=42', 'POST'), f.deps, { roles: ['STUDENT'], requireProfile: true, changesNothing: true });
+    expect(me).toMatchObject({ clerkUserId: STUDENT, appRole: 'STUDENT', viewAs: { role: 'STUDENT', studentId: 42 } });
+    await expect(authorize(request('STUDENT;student=42', 'POST'), f.deps, { roles: ['STUDENT'] })).rejects.toMatchObject({ code: 'VIEW_AS_READ_ONLY' });
+  });
   it('refuses account initialization with any view-as context', async () => {
     const f = fixture();
     await expect(authorize(request('COORDINATOR;programme=3;centre=7', 'POST'), f.deps, { initialize: true })).rejects.toMatchObject({ code: 'VIEW_AS_READ_ONLY' });
