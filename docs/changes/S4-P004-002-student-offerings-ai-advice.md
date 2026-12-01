@@ -1,6 +1,6 @@
 # S4-P004-002: Student AI advice on Semester offerings
 
-- **Status:** MERGED to `main` on 2026-12-01 (merge 2fccae2); human peer review pending. No migration; the `OPENROUTER_API_KEY` secret is already on the prod Worker (S4-P004-001).
+- **Status:** MERGED to `main` on 2026-12-01 (merge 2fccae2) and deployed to prod the same day (Workers Builds success on 5f6549d; bundle contains the panel, the route answers 401 without sign-in); human peer review pending. No migration; the `OPENROUTER_API_KEY` secret is already on the prod Worker (S4-P004-001).
 - **Requirement owner:** P002 (Idham), FR-C6, Sprint 4. **Built by:** P004, for handover to Idham.
 - **Design:** `docs/superpowers/specs/2026-11-30-student-offerings-ai-advice-design.md`.
 - **Plan:** `docs/superpowers/plans/2026-12-01-student-offerings-ai-advice.md`.
