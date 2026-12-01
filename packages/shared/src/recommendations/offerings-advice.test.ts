@@ -58,6 +58,23 @@ describe('offeringsAdviceRules (S4-P004-002)', () => {
     }));
     expect(result.recommendations.semester).toEqual({ label: '2027/2028 – Semester 1', semesterType: 'NORMAL', maxSubjects: 2, maxCredits: 6 });
   });
+  it('never advises a subject the page hides for the target semester (review)', () => {
+    // A 2-credit subject without a category is shown only in Short semesters; the planner also treats it as Short-only.
+    const withShort = planning({ subjects: [...planningSubjects, plan(6, 'ULAB1022', { creditHours: 2, semesterTypes: [] })],
+      requirements: [{ requirementType: 'CORE', requiredSubjects: 6, requiredCredits: null }] });
+    const result = offeringsAdviceRules(rulesInput({ planning: withShort, subjects: [...pageSubjects, { ...page(6, 'ULAB1022'), creditHours: 2 }] }));
+    const advised = [result.recommendations.best!, ...result.recommendations.alternatives].flatMap(codes);
+    expect(advised).not.toContain('ULAB1022');
+    expect(result.alsoPossible.map(s => s.subjectCode)).not.toContain('ULAB1022');
+  });
+  it('never advises a subject the page shows as taken or exempted (review)', () => {
+    // A COMPLETED record with partial credits: the planner still needs it, but the page lists it as taken and hides it.
+    const taken: EligibilityHistory = { status: 'available', records: [{ subjectId: '101', status: 'COMPLETED', recognizedCredits: 1 }, { subjectId: '104', status: 'EXEMPTED', recognizedCredits: 0 }] };
+    const result = offeringsAdviceRules(rulesInput({ history: taken }));
+    const advised = [result.recommendations.best!, ...result.recommendations.alternatives].flatMap(codes);
+    expect(advised).not.toContain('SECA1013');
+    expect(advised).not.toContain('SECD1013');
+  });
   it('ignores current picks', () => {
     const picked = offeringsAdviceRules(rulesInput({ planning: planning({ picked: [4] }) }));
     const none = offeringsAdviceRules(rulesInput());

@@ -6,7 +6,7 @@ import { evaluateOfferingEligibility, OFFERING_ELIGIBILITY_LABELS, type Offering
 import { selectionPhase } from '../../../../../packages/shared/src/forecasting/selection-window';
 import { OfferingApiError } from './client';
 import { offeringHistoryState } from './academic-history';
-import { matchesOfferingSemesterDisplay, offeringCategoryLabel } from './display-filter';
+import { offeringCategoryLabel, shownInOfferingSemester } from './display-filter';
 import { offeringCategoryGroup, offeringCategoryPillLabel, sortOfferingSubjectsByCategory, summarizeOfferingCategories } from './category-history-summary';
 import { PrerequisiteDisplay } from './PrerequisiteDisplay';
 import { OfferingsAdvicePanel } from './OfferingsAdvicePanel';
@@ -176,12 +176,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     status === 'NOT_OPEN' ? { title: 'Offerings are not open', text: `Offerings open on ${selectionWindow?.selectionOpensAt ? formatWhen(selectionWindow.selectionOpensAt) : 'a date to be announced'}.` } : null;
   const closesLabel = selectionWindow?.selectionClosesAt ? formatWhen(selectionWindow.selectionClosesAt) : null;
   const searched = (data?.subjects ?? []).filter(subject => `${subject.code} ${subject.name}`.toLowerCase().includes(query.trim().toLowerCase()));
-  const displayEligible = searched.filter(subject => {
-    const semesterNo = semester?.semesterNo ?? 1;
-    if (subject.subjectCategory?.trim()) return matchesOfferingSemesterDisplay(subject, semesterNo);
-    if (subject.code.trim().toUpperCase() === 'SECJ3032' || subject.creditHours === 2) return matchesOfferingSemesterDisplay(subject, semesterNo);
-    return true;
-  });
+  const displayEligible = searched.filter(subject => shownInOfferingSemester(subject, semester?.semesterNo ?? 1));
   const remaining = sortOfferingSubjectsByCategory(displayEligible.filter(subject => {
     const state = offeringHistoryState(subject, data?.academicHistory);
     return state !== 'taken' && state !== 'exempted';

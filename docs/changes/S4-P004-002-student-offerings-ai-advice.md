@@ -53,10 +53,22 @@ The answer is still `200` with the engine's reasons, a rules summary such as "Ta
 | --- | --- |
 | `npm run typecheck`, `npm run lint`, `npm run typecheck:offerings`, `npm run check:cloudflare` | PASS |
 | `npm run lint:offerings` | 2 errors, both pre-existing on `main` in `packages/shared/src/offerings/eligibility.test.ts` (untouched) |
-| `npm test` | 2229 passed, 67 skipped (30 new) |
+| `npm test` | 2231 passed, 67 skipped (32 new) |
 | `npm run test:ui:offerings` | 59 PASS (2 new) |
 | `npm run test:ui:integration` | 82 PASS |
 | `npm run test:ui:coordinator` | 73 PASS (coordinator advice unchanged) |
+| Final review (opus) | no Critical. 1 Important fixed: the advice could include a subject the page hides (a 2-credit subject in a Normal semester, or one listed as taken/exempted), so Select these would tick an invisible subject. The page's semester display rule moved to `packages/shared/src/offerings/display.ts` and the advice uses it. Confirmed safe: the View as Student exception and the coordinator refactor. Minors deferred below. |
+
+## Deferred minors (final review)
+
+- `changesNothing` would also let PUT/PATCH/DELETE through in student view if another route ever set it; restrict it to POST.
+- The spec said Select these is disabled in View as Student; it stays enabled (only the draft changes). Owner to confirm.
+- A 409 from the advice (selection closed meanwhile) shows the message but does not reload the page the way Save does.
+- After a failed second press, the earlier advice stays on screen with Select these active.
+- Accessibility: the whole result is one live region (the match line re-announces on each tick); the collapse button changes both its label and `aria-expanded`.
+- The per-note number check rejects an AI note quoting the later finish from that subject's own warning, so it falls back to rules text.
+- Wording: "Take these 1 subject"; the NO_CANDIDATES text does not mention corequisites or a non-calendar target.
+- Running `recommend()` on the Worker took up to about 0.4 s in a 15-subject, 7-subject-limit probe; fine on paid Workers.
 
 ## Follow-ups
 
