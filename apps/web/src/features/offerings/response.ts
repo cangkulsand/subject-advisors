@@ -1,6 +1,8 @@
 import type { OfferingPageData, OfferingPickLimits, OfferingRequirementType, OfferingSelection, OfferingSemester, OfferingSubject, OfferingWindow, WithdrawnOffering } from '../../../../../packages/shared/src/offerings/offerings';
 import { offeringId } from '../../../../../packages/shared/src/offerings/identifiers';
 import { readCurriculumPrerequisiteSummary } from '../../../../../packages/shared/src/curriculum-reference';
+import type { OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
+import type { RecommendationOption } from '../../../../../packages/shared/src/recommendations/recommend';
 
 function id(value: unknown): string {
   try { return offeringId(value); } catch { throw new Error('Invalid offerings response'); }
@@ -146,5 +148,54 @@ export function readPageData(value: unknown): OfferingPageData {
     ...(data.limits === undefined ? {} : { limits: readLimits(data.limits) }),
     ...(data.prerequisiteCatalogue === undefined ? {} : { prerequisiteCatalogue: catalogue }),
     ...(data.withdrawnSubjects === undefined ? {} : { withdrawnSubjects: readWithdrawn(data.withdrawnSubjects) }),
+  };
+}
+
+const ADVICE_STATUSES = ['READY', 'NO_ELIGIBLE', 'NO_CANDIDATES', 'DONE'] as const;
+const ADVICE_REASONS = ['NO_KEY', 'TIMEOUT', 'NO_CREDIT', 'REFUSED', 'INVALID', 'ERROR', 'NOT_NEEDED'] as const;
+function bad(): never { throw new Error('Invalid offerings response'); }
+const str = (value: unknown): string => typeof value === 'string' ? value : bad();
+const num = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? value : bad();
+const bool = (value: unknown): boolean => typeof value === 'boolean' ? value : bad();
+const list = (value: unknown): unknown[] => Array.isArray(value) ? value : bad();
+function readOption(value: unknown): RecommendationOption {
+  const option = object(value);
+  const completion = option.completion === null ? null : object(option.completion);
+  return {
+    subjects: list(option.subjects).map(row => {
+      const s = object(row);
+      return { curriculumSubjectId: num(s.curriculumSubjectId), subjectCode: text(s.subjectCode), subjectName: text(s.subjectName),
+        creditHours: num(s.creditHours), compulsory: bool(s.compulsory), reasons: list(s.reasons).map(str) };
+    }),
+    credits: num(option.credits),
+    completion: completion && { academicYear: str(completion.academicYear), semesterNo: num(completion.semesterNo), index: num(completion.index), label: text(completion.label) },
+    differenceFromBest: option.differenceFromBest === null ? null : num(option.differenceFromBest),
+  };
+}
+/** Student AI advice (S4-P004-002). */
+export function readOfferingsAdvice(value: unknown): OfferingsAdvice {
+  const advice = object(value);
+  const status = ADVICE_STATUSES.find(s => s === advice.status) ?? bad();
+  const semester = advice.semester === null ? null : object(advice.semester);
+  const ai = object(advice.ai);
+  const notes: OfferingsAdvice['notes'] = {};
+  for (const [code, note] of Object.entries(object(advice.notes))) { const n = object(note); notes[code] = { text: str(n.text), ai: bool(n.ai) }; }
+  return {
+    targetSemesterId: id(advice.targetSemesterId), calculatedAt: str(advice.calculatedAt), status,
+    semester: semester && { label: text(semester.label), semesterType: semester.semesterType === 'SHORT' ? 'SHORT' : semester.semesterType === 'NORMAL' ? 'NORMAL' : bad(),
+      maxSubjects: num(semester.maxSubjects), maxCredits: num(semester.maxCredits) },
+    best: advice.best === null ? null : readOption(advice.best),
+    alternatives: list(advice.alternatives).map(readOption),
+    warnings: list(advice.warnings).map(row => {
+      const w = object(row);
+      return { curriculumSubjectId: num(w.curriculumSubjectId), subjectCode: text(w.subjectCode), subjectName: text(w.subjectName), message: text(w.message) };
+    }),
+    alsoPossible: list(advice.alsoPossible).map(row => {
+      const a = object(row);
+      return { curriculumSubjectId: id(a.curriculumSubjectId), subjectCode: text(a.subjectCode), subjectName: text(a.subjectName) };
+    }),
+    summary: text(advice.summary), summaryAi: bool(advice.summaryAi), notes,
+    ai: ai.status === 'OK' ? { status: 'OK', model: str(ai.model) }
+      : ai.status === 'UNAVAILABLE' ? { status: 'UNAVAILABLE', reason: ADVICE_REASONS.find(r => r === ai.reason) ?? bad() } : bad(),
   };
 }

@@ -6,12 +6,21 @@ import { demoContext } from '../../../../../../tools/offerings/demo/fixtures';
 import type { OfferingPageData, OfferingWindow, OfferingsClient } from '../../../../../../packages/shared/src/offerings/offerings';
 import { richOfferingFixture } from './rich-fixtures';
 import { eligibilityFixture } from './eligibility-fixtures';
+import { noneAdvice, readyAdvice, unavailableAdvice } from './advice-fixtures';
 
 const scenario = new URLSearchParams(location.search).get('scenario');
 let failSave = scenario === 'rich-save-fail';
 let rejectSave = scenario === 'reject-save';
 const saveCalls: Array<{ semesterId: string; curriculumSubjectIds: string[] }> = [];
-Object.assign(window, { __offeringSaveCalls: saveCalls });
+const adviceCalls: number[] = [];
+Object.assign(window, { __offeringSaveCalls: saveCalls, __offeringAdviceCalls: adviceCalls });
+/** AI advice (S4-P004-002): only these scenarios offer it; the answer arrives after a short delay. */
+const adviceScenario = scenario?.startsWith('advice') || scenario === 'closed';
+async function advise() {
+  adviceCalls.push(Date.now());
+  await new Promise(resolve => setTimeout(resolve, 400));
+  return scenario === 'advice-unavailable' ? unavailableAdvice : scenario === 'advice-none' ? noneAdvice : readyAdvice;
+}
 const farFuture = '2099-01-01T00:00:00.000Z';
 const longAgo = '2020-01-01T00:00:00.000Z';
 const openWindow: OfferingWindow = { status: 'OPEN', targetSemesterId: '201', selectionOpensAt: longAgo, selectionClosesAt: '2099-02-01T00:00:00.000Z', learningCentreName: 'Kuala Lumpur' };
@@ -66,5 +75,6 @@ const client: OfferingsClient = {
     saveCalls.push(input);
     return input;
   },
+  ...(adviceScenario ? { advise } : {}),
 };
 createRoot(document.getElementById('root')!).render(<OfferingsPage client={client} demonstration />);

@@ -3,6 +3,7 @@ import { accountSessionStamp, keepAccountSession } from '../auth/account-cache';
 import { ACADEMIC_CACHE_TTL, cachedAcademicRead, clearAcademicCache } from '../profile/data-cache';
 import { demoContext } from '../../../../../tools/offerings/demo/fixtures';
 import { createOfferingClient, OfferingApiError } from './client';
+import { readyAdvice } from './testing/advice-fixtures';
 
 const session = { userId: 'offering-student-a', sessionId: 'offering-session-a' };
 function successfulResponse(path: string, init?: RequestInit): Response {
@@ -169,5 +170,15 @@ describe('offerings browser API transport', () => {
     await expect(client.load()).rejects.toThrow('Invalid offerings response');
     await expect(client.load()).rejects.toThrow('Invalid offerings response');
     await expect(client.save({ semesterId: 'fixture', curriculumSubjectIds: [] })).rejects.toThrow('Invalid offerings response');
+  });
+  it('advise posts to semester-offerings/advice (S4-P004-002)', async () => {
+    const fetcher = vi.fn(async () => Response.json({ data: readyAdvice })); vi.stubGlobal('fetch', fetcher);
+    const advice = await createOfferingClient(async () => 'fictional-token').advise!();
+    expect(advice.status).toBe('READY');
+    expect(fetcher).toHaveBeenCalledWith('/api/semester-offerings/advice', expect.objectContaining({
+      method: 'POST', credentials: 'omit', cache: 'no-store', headers: { Authorization: 'Bearer fictional-token' },
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { ...readyAdvice, status: undefined } })));
+    await expect(createOfferingClient(async () => 'fictional-token').advise!()).rejects.toThrow();
   });
 });
