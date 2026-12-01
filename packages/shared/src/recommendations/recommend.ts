@@ -48,7 +48,12 @@ function combinations<T extends { creditHours: number }>(items: T[], maxSubjects
   return out;
 }
 
-export function recommend(input: PlanningInput): Recommendations {
+export interface RecommendOptions {
+  /** Only sets this returns true for are ranked (ids are curriculumSubjectIds), e.g. corequisite-safe sets (S4-P004-002). */
+  accept?: (curriculumSubjectIds: number[]) => boolean;
+}
+
+export function recommend(input: PlanningInput, options: RecommendOptions = {}): Recommendations {
   const analysis = planningAnalysis(input);
   const calendar = input.start !== null;
   const ref = semesterAt(input.start, 0);
@@ -91,7 +96,11 @@ export function recommend(input: PlanningInput): Recommendations {
       key: set.map(s => s.subjectCode).join('+'),
     };
   };
-  const ranked = combinations(candidates, limits.maxSubjects, limits.maxCredits).map(evaluate).sort((left, right) =>
+  const accept = options.accept;
+  const sets = combinations(candidates, limits.maxSubjects, limits.maxCredits)
+    .filter(set => !accept || accept(set.map(s => s.curriculumSubjectId)));
+  if (sets.length === 0) return { status: 'NO_CANDIDATES', semester, best: null, alternatives: [], warnings: [], assumptions };
+  const ranked = sets.map(evaluate).sort((left, right) =>
     left.rank - right.rank || right.chain - left.chain || right.compulsory - left.compulsory || right.credits - left.credits || left.key.localeCompare(right.key));
   const nothing = evaluate([]);
   const best = ranked[0]!;
