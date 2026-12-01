@@ -5,10 +5,67 @@ import { readSave, requireId } from './validation';
 import { pickLimitMessage } from '../../../../../packages/shared/src/offerings/offerings';
 import { evaluateOfferingEligibility } from '../../../../../packages/shared/src/offerings/eligibility';
 import { OFFERING_NOT_APPROVED_MESSAGE, PICKS_CLOSED_MESSAGE, PICKS_NOT_OPEN_MESSAGE, SEMESTER_NOT_TARGET_MESSAGE } from './messages';
+import { offeringsAdviceRules, OFFERINGS_ADVICE_STATUS_TEXT, type OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
+import { mergeOfferingsAdvice, offeringsAdviceAiInput, type OfferingsAdviceWriterResult } from './ai-advice';
+
+export const OFFERINGS_ADVICE_PATH = '/api/semester-offerings/advice';
+const ADVICE_UNAVAILABLE = { code: 'ADVICE_UNAVAILABLE', message: 'AI advice could not be loaded. Please retry.' };
+
+/**
+ * Student AI advice (S4-P004-002, FR-C6). The engine picks the set from the page's Eligible approved subjects for the target
+ * semester; the AI only words it. Nothing is saved, so View as Student may ask too. Allowed only while selection is open.
+ */
+async function advice(request: Request, url: URL, deps: OfferingDependencies): Promise<Response> {
+  try {
+    if (request.method !== 'POST') {
+      const response = authJson({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Use POST for offerings advice.' } }, 405);
+      response.headers.set('Allow', 'POST');
+      return response;
+    }
+    const account = await authorize(request, deps.auth, { roles: ['STUDENT'], requireProfile: true, changesNothing: true });
+    if (url.search) throw new AuthError(400, 'INVALID_QUERY', 'Offerings advice takes no query parameters.');
+    const context = await deps.contextFor(account.clerkUserId, { includePrerequisites: true });
+    if (!context) throw new AuthError(403, 'PROFILE_SETUP_REQUIRED', 'Complete your academic profile before entering offerings.');
+    const { window } = context;
+    if (window.status === 'CLOSED') throw new AuthError(409, 'PICKS_CLOSED', PICKS_CLOSED_MESSAGE);
+    if (window.status !== 'OPEN') throw new AuthError(409, 'PICKS_NOT_OPEN', PICKS_NOT_OPEN_MESSAGE);
+    const target = context.semesters.find(semester => semester.semesterId === window.targetSemesterId);
+    if (!deps.planning || !target) return authJson({ error: ADVICE_UNAVAILABLE }, 503);
+    const planning = await deps.planning.load(account.clerkUserId);
+    if (!planning) throw new AuthError(403, 'PROFILE_SETUP_REQUIRED', 'Complete your academic profile before entering offerings.');
+    const rules = offeringsAdviceRules({
+      planning, target: { academicYear: target.academicYear, semesterNo: target.semesterNo },
+      subjects: context.subjects, catalogue: context.prerequisiteCatalogue ?? context.subjects, history: context.history ?? { status: 'unavailable' },
+    });
+    const { recommendations } = rules;
+    const base = {
+      targetSemesterId: target.semesterId, calculatedAt: (deps.now ?? (() => new Date()))().toISOString(), status: rules.status,
+      semester: recommendations.semester, best: recommendations.best, alternatives: recommendations.alternatives,
+      warnings: recommendations.warnings, alsoPossible: rules.alsoPossible,
+    };
+    let data: OfferingsAdvice;
+    if (rules.status !== 'READY' || !recommendations.best) {
+      data = { ...base, summary: OFFERINGS_ADVICE_STATUS_TEXT[rules.status === 'READY' ? 'NO_CANDIDATES' : rules.status], summaryAi: false, notes: {},
+        ai: { status: 'UNAVAILABLE', reason: 'NOT_NEEDED' } };
+    } else {
+      const input = offeringsAdviceAiInput(recommendations);
+      const result: OfferingsAdviceWriterResult = deps.adviceWriter ? await deps.adviceWriter(input) : { ok: false, reason: 'NO_KEY' };
+      data = { ...base, ...mergeOfferingsAdvice(input, recommendations.best, result),
+        ai: result.ok ? { status: 'OK', model: result.model } : { status: 'UNAVAILABLE', reason: result.reason } };
+    }
+    const ai = data.ai.status === 'OK' ? { ai: 'OK', model: data.ai.model } : { ai: 'UNAVAILABLE', reason: data.ai.reason };
+    console.info(JSON.stringify({ event: 'offerings_advice', clerkUserId: account.clerkUserId, status: rules.status, ...ai }));
+    return authJson({ data });
+  } catch (error) {
+    if (error instanceof AuthError) return authErrorResponse(error);
+    return authJson({ error: ADVICE_UNAVAILABLE }, 503);
+  }
+}
 
 /** FOUNDATION registers this handler; unmatched routes return null. */
 export async function handleOfferingRequest(request: Request, deps: OfferingDependencies): Promise<Response | null> {
   const url = new URL(request.url);
+  if (url.pathname === OFFERINGS_ADVICE_PATH) return await advice(request, url, deps);
   if (url.pathname !== '/api/semester-offerings') return null;
   try {
     if (request.method !== 'GET' && request.method !== 'PUT') {

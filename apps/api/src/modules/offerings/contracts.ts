@@ -1,6 +1,8 @@
 import type { AuthDependencies } from '../auth/contracts';
 import type { OfferingContext, OfferingSelection, OfferingWindow, WithdrawnOffering } from '../../../../../packages/shared/src/offerings/offerings';
 import type { EligibilityHistory } from '../../../../../packages/shared/src/offerings/eligibility';
+import type { PlanningRepository } from '../planning/repository';
+import type { OfferingsAdviceWriter } from './ai-advice';
 
 export interface StudentOfferingContext extends OfferingContext {
   /** Resolved by P001 from the verified Clerk ID, never from request parameters. */
@@ -30,4 +32,8 @@ export interface OfferingDependencies {
   /** FOUNDATION/P001 supply this reader; null means profile setup is required. */
   contextFor(clerkUserId: string, options?: { includePrerequisites?: boolean }): Promise<StudentOfferingContext | null>;
   repository: OfferingRepository;
+  /** Student AI advice (S4-P004-002): the planning input the engine runs on, and the AI wording. */
+  planning?: PlanningRepository;
+  adviceWriter?: OfferingsAdviceWriter;
+  now?: () => Date;
 }

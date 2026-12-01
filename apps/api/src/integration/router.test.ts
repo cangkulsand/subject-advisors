@@ -98,3 +98,8 @@ it('planning fails closed with student authorization when the feature is absent'
   const deps=services();deps.auth.verify=vi.fn(async()=>({clerkUserId:'test_student',sessionId:'test',primaryEmail:{address:'test@gmail.com',verified:true}}));deps.auth.access.find=vi.fn(async()=>({clerkUserId:'test_student',appRole:'SYSTEM_ADMIN' as const,roles:['SYSTEM_ADMIN' as const],accessStatus:'ACTIVE' as const}));
   await expect(dispatchIntegratedRequest(new Request('https://example.test/api/planning/input'),deps)).rejects.toMatchObject({status:403});
 });
+it('dispatches the offerings advice route to P002 (S4-P004-002)',async()=>{
+  const deps=services();deps.offerings=vi.fn(async()=>Response.json({owner:'P002'}));
+  const request=new Request('https://example.test/api/semester-offerings/advice',{method:'POST'});
+  expect(await (await dispatchIntegratedRequest(request,deps)).json()).toEqual({owner:'P002'});expect(deps.offerings).toHaveBeenCalledWith(request);
+});

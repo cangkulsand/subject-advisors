@@ -4,7 +4,10 @@ import type { AuthBindings, ProfileReader } from '../auth';
 import type { OfferingDependencies } from './contracts';
 import { createOfferingContextReader } from './context';
 import { createNeonOfferingRepository } from './neon';
-import { handleOfferingRequest } from './routes';
+import { handleOfferingRequest, OFFERINGS_ADVICE_PATH } from './routes';
+import { createOpenRouterOfferingsWriter } from './ai-advice';
+import { createPlanningRepository } from '../planning/repository';
+import { neonDatabase } from '../p001-sprint2/repository';
 
 export interface OfferingServices {
   /** Required real P001 reader. Missing service denies access; never use demo setup state. */
@@ -16,7 +19,8 @@ export interface OfferingServices {
 /** Mount in the existing Worker; this factory does not scaffold a router or auth service. */
 export function createOfferingHandler(env: AuthBindings, services: OfferingServices) {
   return async (request: Request): Promise<Response | null> => {
-    if (new URL(request.url).pathname !== '/api/semester-offerings') return null;
+    const path = new URL(request.url).pathname;
+    if (path !== '/api/semester-offerings' && path !== OFFERINGS_ADVICE_PATH) return null;
     if (!services?.profiles) return authJson({ error: { code: 'PROFILE_UNAVAILABLE', message: 'Academic profile integration is unavailable. Please retry later.' } }, 503);
     try {
       const sql = neon(env.DATABASE_URL);
@@ -25,6 +29,8 @@ export function createOfferingHandler(env: AuthBindings, services: OfferingServi
         contextFor: services.contextFor ?? createOfferingContextReader(async (text, parameters) =>
           await sql.query(text, parameters) as Record<string, unknown>[]),
         repository: createNeonOfferingRepository(env.DATABASE_URL),
+        planning: createPlanningRepository(neonDatabase(env.DATABASE_URL)),
+        adviceWriter: createOpenRouterOfferingsWriter({ apiKey: env.OPENROUTER_API_KEY, models: env.AI_ADVICE_MODELS }),
       });
     } catch (error) { return authErrorResponse(error); }
   };

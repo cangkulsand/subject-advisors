@@ -6,7 +6,7 @@ import { isReadMethod, parseViewAs, VIEW_AS_HEADER, type ViewAs } from '../modul
 export async function authorize(
   request: Request,
   deps: AuthDependencies,
-  options: { roles?: readonly AppRole[]; requireProfile?: boolean; initialize?: boolean } = {},
+  options: { roles?: readonly AppRole[]; requireProfile?: boolean; initialize?: boolean; /** A POST that writes nothing (S4-P004-002) stays allowed in student view. */ changesNothing?: boolean } = {},
 ): Promise<Me> {
   const identity = await deps.verify(request);
   const viewAs = parseViewAs(request.headers.get(VIEW_AS_HEADER));
@@ -66,7 +66,7 @@ export async function authorize(
  * Coordinator: the admin's own identity, pinned to the chosen scope by the coordinator routes. Student: the chosen
  * student's identity, read-only. `roles` lists SYSTEM_ADMIN plus the viewed role so the web account shape stays valid.
  */
-async function viewAsMe(request: Request, deps: AuthDependencies, options: { roles?: readonly AppRole[] },
+async function viewAsMe(request: Request, deps: AuthDependencies, options: { roles?: readonly AppRole[]; changesNothing?: boolean },
   admin: { clerkUserId: string; accessStatus: Me['accessStatus']; availableRoles: AppRole[] }, viewAs: ViewAs): Promise<Me> {
   if (!admin.availableRoles.includes('SYSTEM_ADMIN')) throw new AuthError(403, 'VIEW_AS_DENIED', 'Only a System Administrator can view as another role.');
   if (options.roles && !options.roles.includes(viewAs.role)) throw new AuthError(403, 'ROLE_DENIED', 'Your account does not have access to this resource.');
@@ -76,7 +76,7 @@ async function viewAsMe(request: Request, deps: AuthDependencies, options: { rol
     return { clerkUserId: admin.clerkUserId, appRole: 'COORDINATOR', accessStatus: 'ACTIVE', roles: ['SYSTEM_ADMIN', 'COORDINATOR'], availableRoles: ['SYSTEM_ADMIN', 'COORDINATOR'],
       studentProfileState: 'NOT_APPLICABLE', profileState: 'NOT_APPLICABLE', landingPath: '/coordinator', viewAs: { ...viewAs, adminClerkUserId: admin.clerkUserId } };
   }
-  if (!isReadMethod(request.method)) throw new AuthError(403, 'VIEW_AS_READ_ONLY', 'Read only while viewing as a student.');
+  if (!isReadMethod(request.method) && !options.changesNothing) throw new AuthError(403, 'VIEW_AS_READ_ONLY', 'Read only while viewing as a student.');
   const student = deps.access.studentClerkUserId ? await deps.access.studentClerkUserId(viewAs.studentId) : null;
   if (!student) throw new AuthError(404, 'VIEW_AS_STUDENT_NOT_FOUND', 'This student was not found.');
   const state = deps.profiles ? await deps.profiles.stateFor(student.clerkUserId) : 'UNAVAILABLE';
