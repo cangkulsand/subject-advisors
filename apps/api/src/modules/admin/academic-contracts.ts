@@ -48,4 +48,5 @@ export interface AcademicSetupRepository {
   createCoordinatorAssignment(input: C.CreateCoordinatorAssignmentRequest, actor: string): Promise<C.AdminCoordinatorAssignment[]>;
   endCoordinatorAssignment(id: number, input: C.EndCoordinatorAssignmentRequest, actor: string): Promise<C.AdminCoordinatorAssignment>;
 }
-export interface AcademicSetupDependencies { auth: AuthDependencies; repository: AcademicSetupRepository }
+/** `now` is the clock for the no-past-dates rule (tests fix it). */
+export interface AcademicSetupDependencies { auth: AuthDependencies; repository: AcademicSetupRepository; now?: () => Date }

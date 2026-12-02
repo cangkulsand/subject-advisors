@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { semesterDateProblems, semesterWarnings } from './semester-rules';
+import { malaysiaToday, semesterDateProblems, semesterPastProblems, semesterWarnings } from './semester-rules';
 import type { AcademicSemester } from './academic-setup';
 
 const sem = (semesterId: number, academicYear: string, semesterNo: 1 | 2 | 3, startDate: string | null, endDate: string | null, extra: Partial<AcademicSemester> = {}): AcademicSemester => ({
@@ -41,5 +41,39 @@ describe('semester warnings, saving still allowed (S3-P004-051)', () => {
     expect(semesterWarnings(sem(3, '2026/2027', 3, '2027-08-02', '2027-08-20', { maxSubjects: 4, maxCredits: 12 })))
       .toEqual(['A short semester usually runs 6 to 10 weeks; this one runs 3 weeks.', 'A short semester usually allows at most 3 subjects and 10 credits.']);
     expect(semesterWarnings(sem(1, '2026/2027', 1, null, null, { maxSubjects: 8, maxCredits: 21 }))).toEqual(['A normal semester usually allows at most 7 subjects and 20 credits.']);
+  });
+});
+
+describe('semester dates may not be set in the past', () => {
+  const now = new Date('2026-12-02T03:00:00Z'); // 2 Dec 2026, 11:00 in Malaysia
+  const current = sem(1, '2026/2027', 1, '2026-10-01', '2027-02-06', { selectionOpensAt: '2026-09-01T00:00:00.000Z', selectionClosesAt: '2026-09-20T00:00:00.000Z' });
+  it('uses the Malaysian date for today', () => {
+    expect(malaysiaToday(new Date('2026-12-01T16:30:00Z'))).toBe('2026-12-02');
+    expect(malaysiaToday(new Date('2026-12-01T15:30:00Z'))).toBe('2026-12-01');
+  });
+  it('blocks a new semester in an academic year that has ended', () => {
+    expect(semesterPastProblems(sem(9, '2023/2024', 2, null, null), undefined, now)).toEqual(['2023/2024 has already ended. Choose a current or later academic year.']);
+  });
+  it('blocks past dates on a new semester', () => {
+    expect(semesterPastProblems(sem(9, '2026/2027', 2, '2026-11-01', '2027-03-01', { selectionOpensAt: '2026-12-01T16:00:00.000Z', selectionClosesAt: '2026-12-10T00:00:00.000Z' }), undefined, now))
+      .toEqual(['The start date (1 Nov 2026) is in the past. Choose today or a later date.']);
+    expect(semesterPastProblems(sem(9, '2026/2027', 2, '2027-03-01', '2027-07-01', { selectionOpensAt: '2026-11-30T00:00:00.000Z', selectionClosesAt: '2026-12-01T00:00:00.000Z' }), undefined, now))
+      .toEqual(['The selection opening date (30 Nov 2026) is in the past. Choose today or a later date.', 'The selection closing date (1 Dec 2026) is in the past. Choose today or a later date.']);
+  });
+  it('lets past dates stay when they are not changed, so the current semester stays editable', () => {
+    expect(semesterPastProblems({ ...current, maxSubjects: 5 }, current, now)).toEqual([]);
+  });
+  it('blocks moving a date into the past, and moving a semester into an ended year', () => {
+    expect(semesterPastProblems({ ...current, endDate: '2026-12-01' }, current, now)).toEqual(['The end date (1 Dec 2026) is in the past. Choose today or a later date.']);
+    expect(semesterPastProblems({ ...current, startDate: '2026-09-30' }, current, now)).toEqual(['The start date (30 Sep 2026) is in the past. Choose today or a later date.']);
+    const future = sem(2, '2026/2027', 2, null, null);
+    expect(semesterPastProblems({ ...future, academicYear: '2023/2024' }, future, now)).toEqual(['2023/2024 has already ended. Choose a current or later academic year.']);
+  });
+  it('treats a selection time re-sent by the form (minute precision) as unchanged', () => {
+    const saved = { ...current, selectionOpensAt: '2026-09-01T00:00:42.500Z' };
+    expect(semesterPastProblems({ ...saved, selectionOpensAt: '2026-09-01T00:00:00.000Z' }, saved, now)).toEqual([]);
+  });
+  it('allows today and later', () => {
+    expect(semesterPastProblems(sem(9, '2026/2027', 2, '2026-12-02', '2027-03-01', { selectionOpensAt: '2026-12-01T16:00:00.000Z', selectionClosesAt: '2026-12-01T17:00:00.000Z' }), undefined, now)).toEqual([]);
   });
 });

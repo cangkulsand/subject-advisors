@@ -39,6 +39,34 @@ export function semesterDateProblems(candidate: SemesterLike, others: SemesterLi
   return problems;
 }
 
+/** Today's date (YYYY-MM-DD) in Malaysia (UTC+8, no daylight saving). */
+export function malaysiaToday(now: Date): string {
+  return new Date(now.getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
+}
+const PAST_FIELDS = [
+  ['startDate', 'start date', false], ['endDate', 'end date', false],
+  ['selectionOpensAt', 'selection opening date', true], ['selectionClosesAt', 'selection closing date', true],
+] as const;
+/**
+ * Dates may not be set in the past. Only dates the admin adds or changes are checked (`previous` is the saved semester,
+ * undefined for a new one), so a semester that has already started can still have its limits edited.
+ */
+export function semesterPastProblems(candidate: SemesterLike, previous: SemesterLike | undefined, now: Date): string[] {
+  const today = malaysiaToday(now), problems: string[] = [];
+  const years = /^(\d{4})\/(\d{4})$/.exec(candidate.academicYear);
+  if (years && (!previous || previous.academicYear !== candidate.academicYear) && `${years[2]}-08-31` < today)
+    problems.push(`${candidate.academicYear} has already ended. Choose a current or later academic year.`);
+  for (const [key, name, stamp] of PAST_FIELDS) {
+    const value = candidate[key], before = previous?.[key];
+    if (!value) continue;
+    const minute = (iso: string) => Math.floor(Date.parse(iso) / 60_000); // the form sends minutes only
+    const same = before != null && (stamp ? minute(before) === minute(value) : before === value);
+    const date = stamp ? malaysiaToday(new Date(value)) : value.slice(0, 10);
+    if (!same && date < today) problems.push(`The ${name} (${show(date)}) is in the past. Choose today or a later date.`);
+  }
+  return problems;
+}
+
 /** Unusual length or limits: shown to the admin, saving still allowed. */
 export function semesterWarnings(candidate: SemesterLike): string[] {
   const guide = SEMESTER_GUIDE[candidate.semesterType], kind = candidate.semesterType === 'SHORT' ? 'short' : 'normal';

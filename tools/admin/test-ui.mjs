@@ -61,7 +61,7 @@ else {
   const chooseFilter = async (page, group, option) => { await page.getByRole('search', { name: 'Search and filter users' }).locator('button[aria-haspopup="menu"]').click(); await page.getByRole('group', { name: group, exact: true }).getByRole('menuitemradio', { name: option, exact: true }).click(); };
   async function check(name, body, width = 1440) {
     if (process.env.ADMIN_CHECK && !name.includes(process.env.ADMIN_CHECK)) return;
-    const page = await browser.newPage({ viewport: { width, height: 960 } }); const errors = []; page.setDefaultTimeout(10000);
+    const page = await browser.newPage({ viewport: { width, height: 960 } }); const errors = []; page.setDefaultTimeout(10000); await page.clock.setFixedTime(new Date('2026-11-01T00:00:00+08:00')); // fixed 'today' for the no-past-dates rule
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => { for (const name of ['alert', 'confirm', 'prompt']) window[name] = () => { throw new Error('window.' + name + ' must not be used'); }; });
     page.on('dialog', async dialog => { errors.push('Unexpected window dialog: ' + dialog.type() + ' ' + dialog.message()); await dialog.dismiss(); });
