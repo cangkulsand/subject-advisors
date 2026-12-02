@@ -7,7 +7,7 @@ import { ADMIN_REASON_MAX_LENGTH, normaliseReason, type AdminValidation } from '
 import { DialogHead } from '../../components/dialog/DialogHead';
 
 export type Values = Record<string, string>;
-export type Field = { key: string; label: string; type?: string; maxLength?: number; optional?: boolean; options?: { value: string; label: string }[] };
+export type Field = { key: string; label: string; type?: string; maxLength?: number; optional?: boolean; options?: { value: string; label: string }[]; min?: string };
 /** `datetime-local` values are local wall-clock time without a zone. */
 /** Date and time in the same style as the rest of the admin pages, for example "28 Oct 2026, 18:00" (S3-P004-025). */
 export function formatDateTime(iso: string): string { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
@@ -56,7 +56,7 @@ export function SetupForm({ title, fields, initial, onSave, onClose, children, c
     flight.current = true; setBusy(true); setError('');
     try { await onSave(values, clean); } catch (failure) { if (alive.current) setError(errorText(failure)); } finally { flight.current = false; if (alive.current) setBusy(false); }
   }}><DialogHead onClose={onClose} disabled={busy}><h2 id={id}>{title}</h2></DialogHead><fieldset disabled={busy} className="admin-setup-fields">
-    {fields.map(f => <div className="admin-field" key={f.key}><label htmlFor={id + f.key}>{f.label}</label>{f.options ? <select id={id + f.key} required={!f.optional} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}><option value="">{f.optional ? 'None' : 'Choose…'}</option>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select> : <input id={id + f.key} type={f.type ?? 'text'} required={!f.optional} maxLength={f.maxLength} min={f.type === 'number' ? 0 : undefined} max={f.type === 'number' ? 32767 : undefined} step={f.type === 'number' ? 1 : undefined} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}/>}</div>)}
+    {fields.map(f => <div className="admin-field" key={f.key}><label htmlFor={id + f.key}>{f.label}</label>{f.options ? <select id={id + f.key} required={!f.optional} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}><option value="">{f.optional ? 'None' : 'Choose…'}</option>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select> : <input id={id + f.key} type={f.type ?? 'text'} required={!f.optional} maxLength={f.maxLength} min={f.type === 'number' ? 0 : f.min} max={f.type === 'number' ? 32767 : undefined} step={f.type === 'number' ? 1 : undefined} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}/>}</div>)}
     {children?.(values, set)}
     <div className="admin-field"><label htmlFor={id + 'reason'}>Reason (recorded in the audit log)</label><textarea id={id + 'reason'} required maxLength={ADMIN_REASON_MAX_LENGTH} value={reason} onChange={e => setReason(e.target.value)}/><small>{reason.trim().length} / {ADMIN_REASON_MAX_LENGTH} characters · required</small></div></fieldset>
     {error && <p role="alert" className="admin-form-error">{error}</p>}<div className="admin-dialog-actions"><button type="button" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="admin-primary" disabled={busy || !normaliseReason(reason) || (canSave ? !canSave(values) : false)} aria-busy={busy}>{busy ? 'Working…' : 'Save'}</button></div></form></dialog>;

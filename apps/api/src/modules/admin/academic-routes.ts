@@ -1,4 +1,4 @@
-import { semesterDateProblems } from '../../../../../packages/shared/src/admin/semester-rules';
+import { semesterDateProblems, semesterPastProblems } from '../../../../../packages/shared/src/admin/semester-rules';
 import * as C from '../../../../../packages/shared/src/admin/academic-setup';
 import type { AdminValidation } from '../../../../../packages/shared/src/admin/admin';
 import { authorize, AuthError, authErrorResponse, authJson } from '../auth';
@@ -62,12 +62,12 @@ async function input<T>(request: Request, url: URL, validate: (body: unknown) =>
   return result.value;
 }
 /** Semester date rules (S3-P004-051) block a create or edit before any write; warnings are shown by the page only. */
-async function checkSemesterDates(repo: AcademicSetupDependencies['repository'], body: Partial<C.AcademicSemester>, semesterId?: number): Promise<void> {
+async function checkSemesterDates(repo: AcademicSetupDependencies['repository'], body: Partial<C.AcademicSemester>, now: Date, semesterId?: number): Promise<void> {
   const all = await repo.listAcademicSemesters();
   const existing = semesterId === undefined ? undefined : all.find(s => s.semesterId === semesterId);
   if (semesterId !== undefined && !existing) return; // the repository reports the missing semester
   const candidate = { ...(existing ?? {}), ...body, ...(semesterId === undefined ? {} : { semesterId }) } as C.AcademicSemester;
-  const problems = semesterDateProblems(candidate, all);
+  const problems = [...semesterDateProblems(candidate, all), ...semesterPastProblems(candidate, existing, now)];
   if (problems.length) invalid(problems.join(' '));
 }
 /** SYSTEM_ADMIN management endpoints; consuming forecast adapters use the separate scope reader. */
@@ -100,7 +100,7 @@ export async function handleAcademicSetupRequest(request: Request, deps: Academi
       },
       '/semesters': {
         GET: () => { query(url, []); return repo.listAcademicSemesters(); },
-        POST: async () => { const body = await input(request, url, C.validateCreateSemesterRequest); await checkSemesterDates(repo, body); return repo.createAcademicSemester(body, actor); },
+        POST: async () => { const body = await input(request, url, C.validateCreateSemesterRequest); await checkSemesterDates(repo, body, (deps.now ?? (() => new Date()))()); return repo.createAcademicSemester(body, actor); },
       },
       '/current-semester': {
         GET: () => { query(url, []); return repo.getCurrentAcademicSemester(); },
@@ -119,7 +119,7 @@ export async function handleAcademicSetupRequest(request: Request, deps: Academi
       if (match[1] === 'learning-centres' && !match[3]) route = { PATCH: async () => repo.updateLearningCentre(id(rawId), await input(request, url, C.validateUpdateLearningCentreRequest), actor) };
       if (match[1] === 'faculties' && !match[3]) route = { PATCH: async () => repo.updateFaculty(id(rawId), await input(request, url, C.validateUpdateFacultyRequest), actor) };
       if (match[1] === 'departments' && !match[3]) route = { PATCH: async () => repo.updateDepartment(id(rawId), await input(request, url, C.validateUpdateDepartmentRequest), actor) };
-      if (match[1] === 'semesters' && !match[3]) route = { PATCH: async () => { const semesterId = id(rawId), body = await input(request, url, C.validateUpdateSemesterRequest); await checkSemesterDates(repo, body, semesterId); return repo.updateAcademicSemester(semesterId, body, actor); } };
+      if (match[1] === 'semesters' && !match[3]) route = { PATCH: async () => { const semesterId = id(rawId), body = await input(request, url, C.validateUpdateSemesterRequest); await checkSemesterDates(repo, body, (deps.now ?? (() => new Date()))(), semesterId); return repo.updateAcademicSemester(semesterId, body, actor); } };
       if (match[1] === 'programmes' && !match[3]) route = { PATCH: async () => repo.updateProgramme(id(rawId), await input(request, url, C.validateUpdateProgrammeRequest), actor) };
       if (match[1] === 'curricula' && !match[3]) route = { PATCH: async () => repo.updateCurriculum(id(rawId), await input(request, url, C.validateUpdateCurriculumRequest), actor) };
       if (match[1] === 'programmes' && match[3] === '/department') route = { PATCH: async () => repo.setProgrammeDepartment(id(rawId), await input(request, url, C.validateSetProgrammeDepartmentRequest), actor) };

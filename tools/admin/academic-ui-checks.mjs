@@ -294,6 +294,17 @@ export async function academicUiChecks({ check, mock, base }) {
     await third.getByLabel('Start date', { exact: true }).fill('2027-08-02'); await third.getByLabel('End date', { exact: true }).fill('2027-08-31');
     await save(third); await third.waitFor({ state: 'hidden' });
   });
+  await check('semesters: dates in the past are refused in the dialog; the pickers start at today', async page => {
+    const state = await mock(page); await page.goto(base + '/admin/semesters');
+    await page.getByRole('button', { name: 'Add semester', exact: true }).click(); const dialog = page.getByRole('dialog', { name: 'Add semester', exact: true });
+    assert.equal(await dialog.getByLabel('Start date', { exact: true }).getAttribute('min'), '2026-11-01');
+    assert.equal(await dialog.getByLabel('Selection opens', { exact: true }).getAttribute('min'), '2026-11-01T00:00');
+    await dialog.getByLabel('Academic year (YYYY/YYYY)', { exact: true }).fill('2023/2024'); await dialog.getByLabel('Semester number', { exact: true }).selectOption('2');
+    await dialog.getByLabel('Maximum subjects', { exact: true }).fill('3'); await dialog.getByLabel('Maximum credits', { exact: true }).fill('12');
+    await save(dialog); await dialog.getByRole('alert').filter({ hasText: '2023/2024 has already ended. Choose a current or later academic year.' }).waitFor();
+    assert.equal((state.bodies ?? []).length, 0, 'nothing is sent');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
+  });
   await check('semesters: nullable current, validated create/edit dates, set/switch/advance current and inline error', async page => {
     const state = await mock(page); await page.goto(base + '/admin/semesters');
     await page.getByRole('group', { name: 'Current semester', exact: true }).getByText('Not configured', { exact: true }).waitFor(); assert.equal(await page.getByRole('group', { name: 'Current semester' }).getByText('Not configured', { exact: true }).count(), 1); assert.equal(await page.getByRole('group', { name: 'Next semester' }).getByText('Not configured', { exact: true }).count(), 1); assert.equal(await page.getByRole('button', { name: 'Advance to next semester' }).count(), 0);

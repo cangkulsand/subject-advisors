@@ -38,6 +38,7 @@ function fixture(): AcademicSetupDependencies {
       getCurrentAcademicSemester: vi.fn(async () => null), setCurrentAcademicSemester: vi.fn(async () => ({ ...semester, isCurrent: true })),
       listCoordinatorAssignments: vi.fn(async () => [assignment]), createCoordinatorAssignment: vi.fn(async () => [assignment]), endCoordinatorAssignment: vi.fn(async () => ({ ...assignment, endedAt: '2026-11-02T01:00:00Z' })),
     },
+    now: () => new Date('2026-11-01T00:00:00Z'),
   };
 }
 function request(path: string, method = 'GET', body?: unknown, headers: Record<string, string> = { 'Content-Type': 'application/json' }) {
@@ -179,6 +180,17 @@ describe('academic API boundaries', () => {
     expect(patched.status).toBe(400);
     expect((await send(deps, '/semesters', 'POST', { ...semesterInput, academicYear: '2026/2028' })).status).toBe(400);
     expect(deps.repository.createAcademicSemester).not.toHaveBeenCalled(); expect(deps.repository.updateAcademicSemester).not.toHaveBeenCalled();
+  });
+  it('refuses dates set in the past, but keeps unchanged past dates editable', async () => {
+    const deps = fixture();
+    const started = { ...semester, startDate: '2026-10-01', endDate: '2027-02-06' };
+    vi.mocked(deps.repository.listAcademicSemesters).mockResolvedValue([started]);
+    const created = await send(deps, '/semesters', 'POST', { ...semesterInput, academicYear: '2023/2024', semesterNo: 2, startDate: '2024-01-01', endDate: '2024-04-06' });
+    expect(created.status).toBe(400);
+    expect((await created.json()).error.message).toBe('2023/2024 has already ended. Choose a current or later academic year. The start date (1 Jan 2024) is in the past. Choose today or a later date. The end date (6 Apr 2024) is in the past. Choose today or a later date.');
+    expect((await send(deps, '/semesters/10', 'PATCH', { startDate: '2026-09-30', reason })).status).toBe(400);
+    expect(deps.repository.createAcademicSemester).not.toHaveBeenCalled(); expect(deps.repository.updateAcademicSemester).not.toHaveBeenCalled();
+    expect((await send(deps, '/semesters/10', 'PATCH', { startDate: '2026-10-01', endDate: '2027-02-06', maxSubjects: 5, reason })).status).toBe(200);
   });
   it('rejects a semester selection window whose closing time is not after the opening time', async () => {
     const deps = fixture();
