@@ -1,6 +1,6 @@
 # S4-P004-003: Semester dates may not be set in the past
 
-- **Status:** on branch `fix/semester-past-dates`, not merged yet.
+- **Status:** MERGED to `main` on 2026-12-02 (merge 9c7c0c9) and deployed to prod the same day (Workers Builds success; the live bundle contains the new message, the API answers 401 without sign-in). No migration.
 - **Reported by:** the product owner, 2026-12-02. The Semesters page accepted 2023/2024 Semester 2, dated 1 Jan to 6 Apr 2024, with a selection window in December 2023.
 - **Root cause:** the semester date rules (S3-P004-051) check the academic year, overlaps and semester order. Nothing compared the dates with today, either in the shared rule or in the form's date pickers.
 
