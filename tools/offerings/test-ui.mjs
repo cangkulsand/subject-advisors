@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const artifacts = resolve(root, 'dist-offerings/review');
 await mkdir(artifacts, { recursive: true });
 const result = await build({
-  entryPoints: { demo: resolve(root, 'tools/offerings/demo/main.tsx'), test: resolve(root, 'apps/web/src/features/offerings/testing/ui-harness.tsx'), auth: resolve(root, 'apps/web/src/features/offerings/testing/integration-harness.tsx') },
+  entryPoints: { demo: resolve(root, 'tools/offerings/demo/main.tsx'), test: resolve(root, 'apps/web/src/features/offerings/testing/ui-harness.tsx'), auth: resolve(root, 'apps/web/src/features/offerings/testing/integration-harness.tsx'), requests: resolve(root, 'apps/web/src/features/subject-requests/testing/ui-harness.tsx') },
   outdir: resolve(root, 'dist-offerings/ui-test'), bundle: true, write: false, jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"development"' },
   alias: { '@clerk/react': resolve(root, 'apps/web/src/features/offerings/testing/clerk-mock.tsx') },
@@ -20,8 +20,8 @@ function asset(name) {
   return result.outputFiles.find(file => file.path.endsWith(name))?.text ?? '';
 }
 const server = createServer((req, res) => {
-  if (['/demo.js', '/test.js', '/auth.js'].includes(req.url)) { res.setHeader('Content-Type', 'text/javascript'); res.end(asset(req.url.slice(1))); return; }
-  const entry = req.url?.startsWith('/auth-test?') ? 'auth' : req.url?.startsWith('/test?') ? 'test' : 'demo';
+  if (['/demo.js', '/test.js', '/auth.js', '/requests.js'].includes(req.url)) { res.setHeader('Content-Type', 'text/javascript'); res.end(asset(req.url.slice(1))); return; }
+  const entry = req.url?.startsWith('/auth-test?') ? 'auth' : req.url?.startsWith('/test?') ? 'test' : req.url?.startsWith('/requests?') ? 'requests' : 'demo';
   res.setHeader('Content-Type', 'text/html');
   res.end('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>UC08 browser test</title><style>' + asset(entry + '.css') +
     '</style></head><body><div id="root"></div><script type="module" src="/' + entry + '.js"></script></body></html>');
@@ -44,7 +44,7 @@ try {
     page.on('pageerror', error => consoleErrors.push(name + ': ' + error.message));
     try { await body(page);
       // The prototype shell around the demo page is not product UI; guard the real page harnesses.
-      if (/^\/(test|auth-test)$/.test(new URL(page.url()).pathname)) await assertReadable(page, name);
+      if (/^\/(test|auth-test|requests)$/.test(new URL(page.url()).pathname)) await assertReadable(page, name);
       passed++; console.log('PASS ' + name); }
     catch (error) { await page.screenshot({ path: resolve(artifacts, 'failure.png'), fullPage: true }); throw error; }
     finally { await context.close(); }
@@ -54,6 +54,89 @@ try {
     await page.goto(base + path);
     await subject(page).waitFor();
   }
+
+  // ---- Subject requests (S4-P004-005, FR-C7) ----
+  const requestsPage = async (page, scenario = 'open') => { await page.goto(base + '/requests?scenario=' + scenario); await page.getByRole('heading', { name: 'Subject requests', level: 1 }).waitFor(); };
+  const sentBodies = page => page.evaluate(() => window.__subjectRequestBodies);
+  await check('subject requests: search a subject, see demand, pick a reason and send (S4-P004-005)', async page => {
+    await requestsPage(page);
+    await page.getByText('2027/2028 · Semester 1').first().waitFor();
+    await page.getByRole('combobox', { name: 'Subject' }).fill('data');
+    await page.getByRole('option', { name: /SECJ2013/ }).click();
+    await page.getByText('3 other students asked for this.').waitFor();
+    await page.getByRole('radio', { name: /Required for graduation this semester/ }).check();
+    await page.getByRole('textbox', { name: 'Notes' }).fill('Evening class please');
+    await page.screenshot({ path: resolve(artifacts, 'subject-requests-form-desktop.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Send request' }).click();
+    await page.getByRole('status').filter({ hasText: 'Request sent.' }).waitFor();
+    assert.deepEqual(await sentBodies(page), [{ subjectId: '101', reason: 'GRADUATION', notes: 'Evening class please' }]);
+    const list = page.getByRole('list', { name: 'My requests' });
+    await list.getByRole('listitem').filter({ hasText: 'SECJ2013' }).filter({ hasText: 'Waiting' }).waitFor();
+    assert.equal(await page.getByRole('combobox', { name: 'Subject' }).inputValue(), '', 'the form resets');
+    await page.getByRole('combobox', { name: 'Subject' }).fill('SECJ2013');
+    assert.equal(await page.getByRole('option', { name: /SECJ2013/ }).count(), 0, 'a requested subject is not offered again');
+  });
+  await check('subject requests: nothing is sent without a subject and a reason (S4-P004-005)', async page => {
+    await requestsPage(page);
+    await page.getByRole('button', { name: 'Send request' }).click();
+    await page.getByText('Choose a subject.').waitFor(); await page.getByText('Choose a reason.').waitFor();
+    assert.deepEqual(await sentBodies(page), []);
+  });
+  await check('subject requests: a prerequisite notice warns but still sends; keyboard picks an option (S4-P004-005)', async page => {
+    await requestsPage(page);
+    const box = page.getByRole('combobox', { name: 'Subject' });
+    await box.fill('network'); await box.press('ArrowDown'); await box.press('Enter');
+    await page.getByText('SECR2043 Operating Systems must be completed first').waitFor();
+    assert.equal(await page.getByText(/other students? asked for this/).count(), 0, 'no demand line at 0');
+    await page.getByRole('radio', { name: /Elective \/ personal interest/ }).check();
+    await page.getByRole('button', { name: 'Send request' }).click();
+    await page.getByRole('status').filter({ hasText: 'Request sent.' }).waitFor();
+    assert.deepEqual(await sentBodies(page), [{ subjectId: '102', reason: 'INTEREST', notes: null }]);
+  });
+  await check('subject requests: statuses, remarks and withdraw (S4-P004-005)', async page => {
+    await requestsPage(page, 'statuses');
+    const items = page.getByRole('list', { name: 'My requests' }).getByRole('listitem');
+    await items.first().waitFor(); assert.equal(await items.count(), 4);
+    for (const label of ['Waiting', 'Accepted', 'Declined', 'Not offered']) await page.getByRole('list', { name: 'My requests' }).getByText(label, { exact: true }).waitFor();
+    await items.filter({ hasText: 'SECV3213' }).getByText('No lecturer this semester').waitFor();
+    await items.filter({ hasText: 'SECJ3303' }).getByText('Now on your Semester offerings list.').waitFor();
+    await page.getByText('4 requests').waitFor();
+    assert.equal(await page.getByRole('button', { name: /^Withdraw/ }).count(), 1, 'only a waiting request can be withdrawn');
+    await page.screenshot({ path: resolve(artifacts, 'subject-requests-statuses-desktop.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Withdraw SECD3761' }).click();
+    await items.filter({ hasText: 'SECD3761' }).waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => window.__subjectRequestWithdrawals), ['1']);
+  });
+  await check('subject requests: closed shows no form but keeps my requests (S4-P004-005)', async page => {
+    await requestsPage(page, 'closed');
+    await page.getByText('Requests are closed for this semester.').waitFor();
+    assert.equal(await page.getByRole('combobox', { name: 'Subject' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /^Withdraw/ }).count(), 0);
+    await page.getByRole('list', { name: 'My requests' }).getByRole('listitem').first().waitFor();
+  });
+  await check('subject requests: not open yet says when (S4-P004-005)', async page => {
+    await requestsPage(page, 'not-open');
+    await page.getByText(/^Requests open on /).waitFor();
+    await page.getByText('No requests yet.').waitFor();
+  });
+  await check('subject requests: View as Student cannot send or withdraw (S4-P004-005)', async page => {
+    await page.addInitScript(() => sessionStorage.setItem('sa.viewAs', JSON.stringify({ role: 'STUDENT', studentId: 42, label: 'Fictional student' })));
+    await requestsPage(page, 'view-as');
+    await page.getByRole('combobox', { name: 'Subject' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Send request' }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Withdraw SECD3761' }).isDisabled(), true);
+  });
+  await check('subject requests: fits a phone (S4-P004-005)', async page => {
+    await requestsPage(page, 'statuses');
+    await page.getByRole('combobox', { name: 'Subject' }).fill('s');
+    await page.getByRole('option').first().waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
+    await page.screenshot({ path: resolve(artifacts, 'subject-requests-mobile.png'), fullPage: true });
+  }, 390);
+  await check('offerings: links to subject requests (S4-P004-005)', async page => {
+    await open(page, '/test?scenario=open-dates');
+    assert.equal(await page.getByRole('link', { name: 'Request a subject' }).getAttribute('href'), '/student/subject-requests');
+  });
   async function review(page) {
     await page.getByRole('button', { name: 'Review offerings' }).click();
     await page.getByRole('checkbox', { name: /I confirm these are my picks/ }).waitFor();

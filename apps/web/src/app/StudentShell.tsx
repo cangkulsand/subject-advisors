@@ -13,6 +13,7 @@ const links = [
   { area: 'graduation', href: '/student/graduation', label: 'Graduation check', icon: 'records' },
   { area: 'plan', href: '/student/plan', label: 'Study Plan', icon: 'plan' },
   { area: 'offerings', href: '/student/offerings', label: 'Semester offerings', icon: 'calendar' },
+  { area: 'requests', href: '/student/subject-requests', label: 'Subject requests', icon: 'request' },
   { area: 'pathway', href: '/student/pathway', label: 'Academic pathway', icon: 'pathway' },
 ] as const;
 function Icon({ name }: { name: string }) {
@@ -23,6 +24,7 @@ function Icon({ name }: { name: string }) {
     calendar: <><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16M8 14h3m2 3h3"/></>,
     plan: <><path d="M4 6h10M4 12h7M4 18h12"/><path d="m16 9 4 3-4 3"/></>,
     recommend: <><path d="m12 3 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></>,
+    request: <><path d="M5 4h14v12H9l-4 4z"/><path d="M12 7v6M9 10h6"/></>,
     pathway: <><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></>,
     menu: <path d="M4 6h16M4 12h9M4 18h16"/>, close: <path d="m6 6 12 12M6 18 18 6"/>,
     search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></>,
