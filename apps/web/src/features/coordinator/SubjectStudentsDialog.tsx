@@ -49,13 +49,13 @@ function Roster({ data, expectedCounted }: { data: LiveSubjectStudents; expected
   const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE)), page = Math.min(requested, pages);
   const clear = () => { setFilter(DEFAULT_FILTER); setSearch(''); setPage(1); };
   const s = data.summary;
-  const facts: Array<[string, number, string]> = [['Eligible to take (counted)', s.counted, HELP.counted], ['Near graduation', s.nearGraduation, HELP.nearGraduation], ['Not counted', s.notCounted + s.uncertain, HELP.notCounted]];
+  // S4-P004-012: the counts sit in the tabs instead of separate count cards.
+  const counts: Record<string, number> = { COUNTED: s.counted, NEAR: s.nearGraduation, NOT_COUNTED: s.notCounted + s.uncertain };
   return <>
     {data.summary.counted !== expectedCounted && <p className="coordinator-warning" role="status">Student data changed since this page was calculated. Refresh the page to update the numbers.</p>}
-    <dl className="coordinator-counts" aria-label="Student counts">{facts.map(([label, value, help]) => <div key={label}><dt><Help label={label} text={help}/></dt><dd>{value}</dd></div>)}</dl>
     {!data.emailsAvailable && <p className="coordinator-warning" role="status">Sign-in emails could not be loaded, so portal students without a matric number show their portal reference.</p>}
     <TableToolbar label="Filter students">
-      <SegmentedFilter label="Show" value={filter} onChange={value => { setFilter(value); setPage(1); }} options={FILTERS}/>
+      <SegmentedFilter label="Show" value={filter} onChange={value => { setFilter(value); setPage(1); }} options={FILTERS.map(option => ({ ...option, label: `${option.label} ${counts[option.value] ?? 0}` }))}/>
       <SearchField label="Search students" value={search} placeholder="Search name, matric or email" onChange={value => { setSearch(value); setPage(1); }}/>
       {filtering && <ClearFilters onClear={clear}/>}
     </TableToolbar>

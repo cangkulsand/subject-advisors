@@ -21,3 +21,10 @@
 .student-dark .view-as-banner { background: #3a2800; color: #ffe7b0; border-bottom-color: #8a6420; }
 .student-dark .view-as-banner .view-as-exit { background: #241900; color: #ffe7b0; border-color: #ffe7b0; }
 .student-dark .view-as-banner .view-as-exit:focus-visible { outline-color: #ffe7b0; }
+
+/* One compact row on phones (S4-P004-012). */
+@media (max-width: 640px) {
+  .view-as-banner { flex-wrap: nowrap; padding: 8px 12px; font-size: var(--font-size-small); line-height: 1.35; }
+  .view-as-banner span { flex: 1 1 auto; }
+  .view-as-banner .view-as-exit { min-height: 36px; padding: 4px 12px; }
+}

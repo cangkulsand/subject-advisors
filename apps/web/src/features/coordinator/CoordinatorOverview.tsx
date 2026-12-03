@@ -17,7 +17,8 @@ function ScopeCard({ client, context, scope }: { client: CoordinatorClient; cont
   const rows = forecast.data && decisions.data && !shifted ? buildRows(forecast.data, decisions.data.decisions) : null;
   return <li className="admin-card coordinator-scope-card">
     <div className="coordinator-scope-card-head"><div><h2>{name}</h2><p className="admin-muted">{programme?.programmeName}{centre ? ` · ${centre.centreName}` : ''}</p></div>
-      <AppLink className="admin-button admin-primary coordinator-decide" href={scopeHref('/coordinator/forecasts', scope)} aria-label={`Decide ${name}`}>Decide</AppLink></div>
+      {/* Decide while decisions can change; View once they are locked (S4-P004-012). */}
+      <AppLink className={'admin-button coordinator-decide' + (decisions.data?.editable === false ? ' is-view' : '')} href={scopeHref('/coordinator/forecasts', scope)} aria-label={`${decisions.data?.editable === false ? 'View' : 'Decide'} ${name}`}>{decisions.data?.editable === false ? 'View' : 'Decide'}</AppLink></div>
     <Panel error={forecast.error ?? decisions.error} retry={() => { if (forecast.error) forecast.retry(); if (decisions.error) decisions.retry(); }} label="status">
       {shifted ? <p className="admin-notice" role="status">The semester changed. Open Decide to see it.</p>
         : rows && decisions.data ? <StateBar set={decisions.data} rows={rows}/> : <p className="admin-loading" role="status">Loading…</p>}
