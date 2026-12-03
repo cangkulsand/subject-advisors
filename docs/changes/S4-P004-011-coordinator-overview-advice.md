@@ -1,6 +1,6 @@
 # S4-P004-011: Coordinator Overview status cards, decide from AI advice, History filter
 
-- **Status:** on branch `feat/coordinator-batch2`; not merged or deployed yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-03.
 - **Owner request (2026-12-03):** "next", i.e. Batch 2 of the coordinator UI review.
   - The review's suggestion to replace the Not offered list with a filter tab was not done. The owner asked to keep that list on screen (S4-P004-010).
 
