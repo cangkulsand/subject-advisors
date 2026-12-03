@@ -1,26 +1,18 @@
-# Subject Requests Implementation Plan
+# Subject Requests, Plan 1: Foundation and Coordinator (FR-H18)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Students ask their coordinator to offer a curriculum subject that is not approved for the coordinator's next regular semester. Coordinators see the requests on Forecasts and can decline them with a remark. Approving the subject accepts the requests.
+**Goal:** Shared request rules, the `offering_request` tables, and the coordinator side: request counts, a request list and decline-with-remark on Forecasts. Approving a subject accepts its requests.
 
-**Architecture:**
-- A shared rules module decides which subjects can be requested, what status each request has, and the request priority order.
-- One migration adds the `offering_request` and `offering_request_reply` tables.
-- **Student side:** `/api/subject-requests` lives in the offerings module, reusing the offering context reader pointed at the coordinator's target semester.
-- **Coordinator side:** `offering-decisions/:subjectId/requests` and `/request-reply` live in the forecasting decision routes. The decision set gains `requestCounts`.
-- **Web:** a new student page, **Subject requests**, plus a Requests column and dialog on Forecasts.
+**Architecture:** A shared rules module (reasons, statuses, priority, requestable filter, validation) used by both sides. Migration 0019 adds the tables. The coordinator API extends the forecasting decision routes (`offering-decisions/:subjectId/requests` and `/request-reply`), and the decision set gains `requestCounts`. The web adds a Requests column and dialog to Forecasts.
 
-**Tech Stack:**
-- TypeScript, a Cloudflare Worker, React and Neon Postgres.
-- Vitest: `node node_modules/vitest/vitest.mjs run <paths> --config vitest.auth.config.ts`.
-- Playwright suites run with `PLAYWRIGHT_CHANNEL=chrome`.
+**Tech Stack:** TypeScript, Cloudflare Worker, React, Neon Postgres. Vitest (`node node_modules/vitest/vitest.mjs run <paths> --config vitest.auth.config.ts`), Playwright suites with `PLAYWRIGHT_CHANNEL=chrome`.
 
-**Spec:** `docs/superpowers/specs/2026-12-03-subject-requests-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-03-subject-requests-design.md`. This is one of two plans: Plan 1 `2026-12-03-subject-requests-1-coordinator.md` (shared rules, migration, coordinator side; FR-H18) and Plan 2 `2026-12-03-subject-requests-2-student.md` (student side; FR-C7). Plan 2 starts after Plan 1 is merged.
 
 ## Global Constraints
 
-- **Requirement IDs:** the student part is FR-C7 (P002 Idham) and the coordinator part is FR-H18 (P004). Change record: **S4-P004-004**.
+- **Requirement IDs:** the student part is FR-C7 (P002 Idham) and the coordinator part is FR-H18 (P004). Change record: **S4-P004-004** (this plan); the student part is S4-P004-005.
 - **Target semester:** requests always target `coordinatorTargetSemester(currentSemesterId, semesters)`, never `nextSemesterAfter`. Send and withdraw are allowed only when that semester's `selectionPhase` is `OPEN`.
 - **Reason codes, in priority order:** `GRADUATION`, `REPEATING`, `PREREQUISITE`, `TIMETABLE`, `INTEREST`. The labels, verbatim:
   - "Required for graduation this semester", tag "Highest priority"
@@ -47,11 +39,9 @@
 
 ## Review Focus
 
-1. **Student scope:** a student whose learning centre is null (`NO_LEARNING_CENTRE`). GET must return the window status with no requestable subjects. POST must return 409 `PICKS_NOT_OPEN`, not 500.
-2. **Coordinator scope:** a coordinator from a different scope asking for the requests or reply of another scope must get 403 `SCOPE_NOT_ASSIGNED`, through `requireScope` on every new route.
-3. **Duplicates:** a double-submitted POST creates one row. The second returns 409 `ALREADY_REQUESTED`, from the UNIQUE violation and not only from a pre-check.
-4. **Withdrawing:** withdrawing an Accepted or Declined request, or anyone else's, must fail (409 `REQUEST_NOT_WAITING` / 404 `REQUEST_NOT_FOUND`) and leave the row in place.
-5. **Request-only rows on Forecasts:** a requested subject that is absent from the live forecast must appear as a Forecasts row with its count. An excluded subject must never be requestable.
+1. **Coordinator scope:** a coordinator from a different scope asking for the requests or reply of another scope must get 403 `SCOPE_NOT_ASSIGNED`, through `requireScope` on every new route.
+2. **Request-only rows on Forecasts:** a requested subject that is absent from the live forecast must appear as a Forecasts row with its count. An excluded subject must never be requestable.
+3. Shared rules: the advice tests in `offerings-advice.test.ts` stay unchanged and green after moving `shownTaken` to `display.ts`.
 
 ---
 
@@ -129,90 +119,7 @@
 - [ ] **Step 4:** Run `npm test`. **Expected:** PASS, including any migration manifest tests.
 - [ ] **Step 5: Commit:** `feat(db): offering_request tables (S4-P004-004)`
 
-### Task 3: Context reader for the coordinator's semester
-
-**Files:**
-- Modify: `apps/api/src/modules/offerings/context.ts`
-- Modify: `apps/api/src/modules/offerings/contracts.ts`
-- Test: `apps/api/src/modules/offerings/context.test.ts`
-
-**Interfaces:**
-- **Produces:**
-  - `contextFor(clerkUserId, { includePrerequisites?: boolean; target?: 'student' | 'coordinator' })`. The default is `'student'`, and that behaviour is unchanged.
-  - With `'coordinator'`, the reader:
-    - reads `semester_type` and picks the target with `coordinatorTargetSemester`, mapping rows to `{ semesterId: number, academicYear, semesterNumber, semesterType }`;
-    - computes the window for that semester;
-    - always loads the full curriculum when the target exists and a learning centre is set, whatever the phase;
-    - returns `curriculumSubjects?: Array<OfferingSubject & { includeInOfferingForecast: boolean }>`, every curriculum subject with prerequisites (`s.include_in_offering_forecast` is added to the subjects query);
-    - returns `approvedSubjectIds?: string[]` for that target.
-- `StudentOfferingContext` gains those two optional fields.
-
-- [ ] **Step 1:** Add failing tests:
-  - `coordinator target skips a short semester and uses the next regular one`
-  - `coordinator target returns the whole curriculum with includeInOfferingForecast and approved ids, in PLANNING too`
-  - `student target unchanged`. The existing tests stay green.
-- [ ] **Step 2:** Run `context.test.ts`. **Expected:** the new tests FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `apps/api/src/modules/offerings/`. **Expected:** PASS.
-- [ ] **Step 5: Commit:** `feat(offerings): context for the coordinator's semester (S4-P004-004)`
-
-### Task 4: Student API
-
-**Files:**
-- Create: `apps/api/src/modules/offerings/subject-requests-repository.ts`. It holds the interface and the SQL implementation over `OfferingSql['query']`.
-- Create: `apps/api/src/modules/offerings/subject-requests-routes.ts`
-- Test: `apps/api/src/modules/offerings/subject-requests-routes.test.ts` and `subject-requests-repository.test.ts`, the latter a fake query recorder in the style of `repository.test.ts`.
-- Modify:
-  - `contracts.ts`: `requests?: SubjectRequestsRepository` on `OfferingDependencies`.
-  - `routes.ts`: delegate `SUBJECT_REQUESTS_PATH` and its `/:id` path first.
-  - `integration.ts`: the path check, and wiring the repository with the same `sql.query`.
-  - `apps/api/src/integration/router.ts`: `offeringRoute` also matches `/api/subject-requests` and `/api/subject-requests/<digits>`.
-
-**Interfaces:**
-- **Consumes:** Task 1 (rules and validation) and Task 3 (`contextFor(..., { includePrerequisites: true, target: 'coordinator' })`).
-- **Produces:**
-  - `SUBJECT_REQUESTS_PATH = '/api/subject-requests'`
-  - ```
-    interface SubjectRequestsRepository {
-      forStudent(studentId: string, semesterId: string): Promise<StoredSubjectRequest[]>;
-      otherCounts(scope: { programmeId: string; learningCentreId: string; semesterId: string }, studentId: string): Promise<Map<string, number>>;
-      create(row: { studentId; programmeId; learningCentreId; semesterId; subjectId; reason; notes }): Promise<{ requestId: string; createdAt: string } | 'DUPLICATE'>;
-      remove(studentId: string, requestId: string): Promise<boolean>;
-    }
-    ```
-  - `StoredSubjectRequest` is `{ requestId, subjectId, code, name, semesterId, reason, notes, createdAt, decision: 'PENDING' | 'APPROVED' | 'REMOVED', remark: string | null }`. The decision and remark are joined from `offering_decision` and `offering_request_reply` on the request's stored scope. `create` maps a unique violation (23505) to `'DUPLICATE'`.
-- **Behaviour:**
-  - `GET` (STUDENT, `requireProfile`) returns `SubjectRequestsPageData`. `requestable` is `[]` unless the window is OPEN.
-  - `POST` `{ subjectId, reason, notes? }` returns 201 with `StudentSubjectRequest`. Errors:
-    - 409 `PICKS_CLOSED` / `PICKS_NOT_OPEN`, with the existing messages;
-    - 400 `SUBJECT_NOT_REQUESTABLE` "This subject can't be requested.";
-    - 400 `INVALID_REQUEST` from validation;
-    - 409 `ALREADY_REQUESTED` "You have already requested this subject.".
-  - `DELETE /api/subject-requests/:id` returns 204. Errors:
-    - 404 `REQUEST_NOT_FOUND` when it isn't the student's own, or is for another semester;
-    - 409 `REQUEST_NOT_WAITING` when the status isn't WAITING or the window isn't OPEN.
-  - Other methods return 405 with `Allow`.
-  - Unexpected errors return 503 `SUBJECT_REQUESTS_UNAVAILABLE` "Subject requests could not be loaded or saved. Please retry."
-
-- [ ] **Step 1:** Write failing route tests:
-  - GET OPEN lists requestable subjects with counts, and the student's requests with statuses
-  - GET NOT_OPEN gives `requestable: []`
-  - GET with `NO_LEARNING_CENTRE` returns 200 (Review Focus 1)
-  - POST creates
-  - POST refuses an approved subject, an excluded one and a taken one with 400
-  - a duplicate returns 409 (the repository returns 'DUPLICATE'; Review Focus 3)
-  - POST while CLOSED returns 409
-  - DELETE: own Waiting returns 204; another student's returns 404; Declined returns 409 (Review Focus 4)
-  - a View as Student write returns 403 through `authorize`
-  - the response never contains another student's id or name
-
-  Add repository tests that the SQL is parameterized and that `create` maps 23505.
-- [ ] **Step 2:** Run. **Expected:** FAIL.
-- [ ] **Step 3:** Implement the repository, the routes and the wiring.
-- [ ] **Step 4:** Run `apps/api/src/modules/offerings/ apps/api/src/integration/`. **Expected:** PASS.
-- [ ] **Step 5: Commit:** `feat(api): student subject requests (FR-C7, S4-P004-004)`
-
-### Task 5: Coordinator API
+### Task 3: Coordinator API
 
 **Files:**
 - Modify:
@@ -230,7 +137,7 @@
 - **Produces (repository):** `requestCounts(scope)`, `requests(scope, subjectId)`, `reply(scope, subjectId)`, `setReply(scope, subjectId, remark, actor)` (an upsert on the unique scope and subject), and `deleteReply(scope, subjectId)`.
 - **Routes:**
   - `DECISION_ROUTE` also matches `offering-decisions/<id>/requests` (GET, query scope) and `offering-decisions/<id>/request-reply` (PUT with a `RequestReplyInput` body; DELETE with the query scope).
-  - Every route calls `requireScope` (Review Focus 2).
+  - Every route calls `requireScope` (Review Focus 1).
   - The writes call `resolveSemesterWindow`: `SEMESTER_READ_ONLY` when not next, `SELECTION_CLOSED` when closed. These reuse the existing codes in place of the spec's `DECISIONS_LOCKED` (ruling: same meaning, existing UI copy).
   - The subject must be in the programme catalogue (`DECISION_SUBJECT_NOT_FOUND`).
   - A remark that is not 1 to 300 characters after trimming returns 400.
@@ -250,74 +157,21 @@
 - [ ] **Step 4:** Run `apps/api/src/modules/forecasting/`. **Expected:** PASS.
 - [ ] **Step 5: Commit:** `feat(api): coordinator subject requests and decline (FR-H18, S4-P004-004)`
 
-### Task 6: Student page
-
-**Files:**
-- Create in `apps/web/src/features/subject-requests/`:
-  - `client.ts`: `createSubjectRequestsClient(getToken, apiBase)` with `load(signal)`, `create(input)`, `withdraw(requestId)`. Errors become the app's existing API error type, following `features/offerings/client.ts`.
-  - `SubjectRequestsPage.tsx`
-  - `subject-requests.css`
-  - `testing/ui-harness.tsx`, with scenarios `open`, `closed`, `not-open`, `warning`, `statuses` and `view-as`, plus `window.__subjectRequestBodies`.
-- Modify:
-  - `apps/web/src/app/StudentRoutes.tsx`: area `'requests'`, title "Subject requests", rendered like Graduation with its own client, with `requireProfile`.
-  - `AppRoutes.tsx`: `/student/subject-requests`.
-  - `StudentShell.tsx`: a link after Semester offerings, icon `records`.
-  - `features/offerings/OfferingsPage.tsx`: the line "Need a subject that isn't listed?" with a link "Request it" to `/student/subject-requests`.
-  - `tools/offerings/test-ui.mjs`: a `requests` esbuild entry and its checks.
-
-**Interfaces:**
-- **Consumes:** the Task 1 types and labels, and the Task 4 API shapes.
-
-**Page behaviour, from the design §4 and the owner's mockup:**
-- **New Offering Request card:**
-  1. A searchable list over `requestable` by code or name, as a combobox with listbox semantics and keyboard support.
-     - **Demand line:** "*N* other students have already requested this subject for *semester*." It is hidden at 0, and the singular is "1 other student has".
-     - **Prerequisite notice:** the heading "Prerequisite notice" followed by the `prerequisiteNotice` messages.
-  2. "For *semester label*" as text.
-  3. Five radio cards with their tags.
-  4. A notes textarea with a 500 maximum.
-- The Please note box shows the verbatim text.
-- **Buttons:** Clear and Submit request.
-- **Validation messages:** "Please select a subject from the list." and "Please select a reason for your request."
-- **Window not OPEN:** the card is replaced by a status message reusing the offerings wording for NOT_SCHEDULED, NOT_OPEN (with the opening time), CLOSED, NO_LEARNING_CENTRE and NO_NEXT_SEMESTER.
-- **My Subject Requests card:**
-  - a badge "*N* requests" ("1 request");
-  - a table with Subject, Target semester, Date requested, Status, Coordinator remark, and the action;
-  - Withdraw only on WAITING rows while OPEN;
-  - the Accepted remark is "Now on your Semester offerings list.";
-  - empty state: "You have not requested any subjects."
-- **View as Student:** Submit and Withdraw are disabled with the existing view-as hint.
-- **After a send or withdraw:** reload, keep the success message in a polite live region, and reset the form.
-
-- [ ] **Step 1:** Add failing UI checks in `tools/offerings/test-ui.mjs`:
-  - open: choose a subject by search, see the demand line, pick a reason, submit; the body is `{subjectId, reason, notes}` and the row appears as Waiting
-  - a missing subject or reason shows the two messages and nothing is sent
-  - warning: the prerequisite notice shows and submit is still allowed
-  - statuses: all four labels and the Declined remark; Withdraw only on Waiting
-  - closed: no form; the table is still shown
-  - view-as: the buttons are disabled
-  - a 390 px phone has no horizontal scroll and passes the readability guard
-  - the Offerings page has the "Request it" link
-- [ ] **Step 2:** Run `PLAYWRIGHT_CHANNEL=chrome npm run test:ui:offerings`. **Expected:** the new checks FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `test:ui:offerings`, `test:ui:integration`, `npm run typecheck:offerings`, `lint:offerings` and `npm test`. **Expected:** PASS. Only the 2 known `eligibility.test.ts` lint errors remain in `lint:offerings`.
-- [ ] **Step 5: Commit:** `feat(web): Subject requests page (FR-C7, S4-P004-004)`
-
-### Task 7: Coordinator Requests column and dialog
+### Task 4: Coordinator Requests column and dialog
 
 **Files:**
 - Create: `apps/web/src/features/coordinator/SubjectRequestsDialog.tsx`
 - Modify:
   - `apps/web/src/features/coordinator/client.ts`: `getRequests(scope, subjectId, signal)`, `setRequestReply(scope, subjectId, remark)`, `deleteRequestReply(scope, subjectId)`, plus `requestCounts` parsing in `decisionSet`.
   - `ForecastsPage.tsx`:
-    - `buildRows(forecast, decisions, requestCounts)` adds request-only subjects not already listed as `inForecast: false`, with PENDING status (Review Focus 5);
+    - `buildRows(forecast, decisions, requestCounts)` adds request-only subjects not already listed as `inForecast: false`, with PENDING status (Review Focus 2);
     - a **Requests** column in the Subjects table and in Removed subjects;
     - the count is a button that opens the dialog; 0 shows "—".
   - `coordinator-help.tsx`: `HELP.requests` = "Students who asked for this subject to be offered."
   - `tools/coordinator/fixtures.mjs` and `test-ui.mjs`: mock routes and checks.
 
 **Interfaces:**
-- **Consumes:** the Task 5 shapes.
+- **Consumes:** the Task 3 shapes.
 
 **Dialog:**
 - **Title:** "Requests for *CODE*".
@@ -340,13 +194,13 @@
 - [ ] **Step 4:** Run `test:ui:coordinator`, `npm test`, `npm run typecheck` and `npm run lint`. **Expected:** PASS.
 - [ ] **Step 5: Commit:** `feat(web): coordinator subject requests on Forecasts (FR-H18, S4-P004-004)`
 
-### Task 8: Records
+### Task 5: Records (S4-P004-004)
 
 **Files:**
-- Create: `docs/changes/S4-P004-004-subject-requests.md`, with the status, owners, design and plan links, what changed, the migration note ("0019 must be applied to the shared database by the owner before deploy"), and the rulings.
-- Create: `docs/requirements/srs-amendment-2026-12-03-subject-requests.md`, with FR-C7 and FR-H18, traceability rows and an Appendix B entry, in the format of `srs-amendment-2026-11-30-student-offerings-ai-advice.md`.
+- Create: `docs/changes/S4-P004-004-subject-requests-coordinator.md`. It covers: status; owner P004, FR-H18; the design and plan links; what changed (the shared rules, migration 0019, the coordinator API and the Forecasts UI); the migration note ("0019 must be applied to the shared database by the owner before deploy"); the rulings; and a pointer that the student page follows in S4-P004-005.
+- Create: `docs/requirements/srs-amendment-2026-12-03-subject-requests.md`, with FR-C7 (status "Planned, S4-P004-005") and FR-H18 (status "Built in Sprint 4, S4-P004-004"), the traceability rows and an Appendix B entry, in the format of `srs-amendment-2026-11-30-student-offerings-ai-advice.md`.
 - Modify: `README.md`, adding a change table row after S4-P004-003.
 
 - [ ] **Step 1:** Write the three documents.
 - [ ] **Step 2:** Run `npm test`, `npm run typecheck`, `npm run lint` and `npm run check:cloudflare`. **Expected:** PASS.
-- [ ] **Step 3: Commit:** `docs: S4-P004-004 subject requests records`
+- [ ] **Step 3: Commit:** `docs: S4-P004-004 subject requests (coordinator) records`
