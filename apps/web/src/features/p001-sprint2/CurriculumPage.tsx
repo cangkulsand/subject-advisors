@@ -23,7 +23,7 @@ const semesterLabel=(type:SemesterType)=>type==='NORMAL'?'Normal':'Short';
 /** An in-page modal (no window.confirm): focus moves in, Escape cancels, focus returns to the opener on close. */
 function PageDialog({title,onCancel,children}:{title:string;onCancel:()=>void;children:ReactNode}){
   const ref=useRef<HTMLDialogElement>(null),titleId=useRef('s2-dialog-'+Math.random().toString(36).slice(2)).current;
-  useLayoutEffect(()=>{const opener=document.activeElement as HTMLElement|null;ref.current?.showModal();ref.current?.querySelector<HTMLElement>('textarea, button.admin-primary, button.admin-danger')?.focus();
+  useLayoutEffect(()=>{const opener=document.activeElement as HTMLElement|null;ref.current?.showModal();ref.current?.querySelector<HTMLElement>('[data-autofocus], textarea, button.admin-primary, button.admin-danger')?.focus();
     // Return focus only to an opener that is still shown (a tab switch or removal may have hidden it).
     return()=>{if(ref.current?.open)ref.current.close();if(opener?.isConnected&&opener.getClientRects().length>0)opener.focus();};},[]);
   return <dialog ref={ref} className="admin-reason-dialog" aria-labelledby={titleId} aria-modal="true" onCancel={e=>{e.preventDefault();onCancel();}}><h2 id={titleId}>{title}</h2>{children}</dialog>;
@@ -128,7 +128,7 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
     {!catalogue&&!error&&<p role="status" className="admin-loading">Loading curricula…</p>}{catalogue&&!catalogue.curricula.length&&<p className="admin-muted">No curricula are configured. The programme/curriculum foundation must be supplied before managing subjects.</p>}{loading&&<p role="status" className="admin-loading">Loading curriculum…</p>}
     {review&&<PageDialog title={review.title} onCancel={()=>{if(!busy)setReview(null);}}><p className="admin-dialog-text">{review.summary}</p><label className="admin-field">Reason (recorded in the audit log)<textarea required maxLength={ADMIN_REASON_MAX_LENGTH} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label>
       <div className="admin-dialog-actions"><button type="button" disabled={busy} onClick={()=>setReview(null)}>Back</button><button type="button" className={review.confirm==='Remove'?'admin-danger':'admin-primary'} disabled={busy||!normaliseReason(reason)} onClick={()=>void confirm()}>{busy?'Saving…':review.confirm}</button></div></PageDialog>}
-    {discard&&<PageDialog title="Discard changes?" onCancel={()=>setDiscard(null)}><div className="admin-dialog-actions"><button type="button" onClick={()=>setDiscard(null)}>Keep editing</button><button type="button" className="admin-danger" onClick={()=>{const proceed=discard;setDiscard(null);proceed();}}>Discard</button></div></PageDialog>}
+    {discard&&<PageDialog title="Discard changes?" onCancel={()=>setDiscard(null)}><div className="admin-dialog-actions"><button type="button" data-autofocus onClick={()=>setDiscard(null)}>Keep editing</button><button type="button" className="admin-danger" onClick={()=>{const proceed=discard;setDiscard(null);proceed();}}>Discard</button></div></PageDialog>}
     {snapshot&&<>
       <h2 ref={workspaceHeading} tabIndex={-1}>{snapshot.data.programme} · {snapshot.data.version}</h2>
       <div className="admin-curriculum-workspace">

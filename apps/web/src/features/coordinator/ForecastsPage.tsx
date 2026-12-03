@@ -256,13 +256,15 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     // Moving between the table and the Not offered list: animate the row out now and in after the reload.
     const moves = (status === 'REMOVED') !== (row.status === 'REMOVED');
     if (moves) setMotion({ leaving: row.subjectId, arriving: null });
+    let arrived = false;
     try {
-      if (await save(row, status)) {
+      const outcome = await save(row, status);
+      if (outcome) {
         await Promise.all([decisions.reload(), audit.refresh()]);
-        if (moves) { setMotion({ leaving: null, arriving: row.subjectId }); window.clearTimeout(arrivalTimer.current); arrivalTimer.current = window.setTimeout(() => setMotion({ leaving: null, arriving: null }), 1600); }
-        else setMotion({ leaving: null, arriving: null });
-      } else setMotion({ leaving: null, arriving: null });
-    } finally { busy.current = false; setSaving(null); }
+        // Only a saved move animates in; a stale or locked answer shows the other session's state without motion (review).
+        if (moves && outcome === 'saved') { arrived = true; setMotion({ leaving: null, arriving: row.subjectId }); window.clearTimeout(arrivalTimer.current); arrivalTimer.current = window.setTimeout(() => setMotion({ leaving: null, arriving: null }), 1600); }
+      }
+    } finally { busy.current = false; setSaving(null); if (!arrived) setMotion({ leaving: null, arriving: null }); }
   }
   /** Approves the given pending subjects one by one (S4-P004-009), stopping at the first failure; one reload at the end. */
   async function approveAll(list: SubjectRow[]) {
@@ -270,17 +272,17 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     busy.current = true;
     let done = 0;
     try {
-      for (const row of list) { setSaving(`${done + 1}/${list.length}`); if (!await save(row, 'APPROVED', true)) break; done++; }
+      for (const row of list) { setSaving(`${done + 1}/${list.length}`); if (await save(row, 'APPROVED', true) !== 'saved') break; done++; }
       if (done > 0) notify(`${plural(done, 'subject')} approved.`);
       await Promise.all([decisions.reload(), audit.refresh()]);
     } finally { busy.current = false; setSaving(null); }
   }
   /** One decision; false when it failed in a way that needs no reload. `quiet` skips the success toast (bulk approval). */
-  async function save(row: SubjectRow, status: OfferingDecisionStatus, quiet = false): Promise<boolean> {
+  async function save(row: SubjectRow, status: OfferingDecisionStatus, quiet = false): Promise<'saved' | 'reload' | false> {
     try {
       const result = await client.decide({ scope, subjectId: row.subjectId, status, expectedStatus: row.status, importBatchId: null });
       // While selection is open, taking an approved subject away withdraws it from the students who picked it.
-      if (quiet) return true;
+      if (quiet) return 'saved';
       if (result.phase === 'OPEN' && result.beforeStatus === 'APPROVED' && result.afterStatus !== 'APPROVED') notify(result.affectedPicks > 0 ? `${row.subjectCode} withdrawn. ${plural(result.affectedPicks, 'student')} who picked it will see a note.` : `${row.subjectCode} withdrawn.`);
       else if (result.beforeStatus !== result.afterStatus) notify(result.afterStatus === 'APPROVED' ? `${row.subjectCode} approved.` : result.afterStatus === 'REMOVED' ? `${row.subjectCode} not offered.`
         : result.beforeStatus === 'REMOVED' ? `${row.subjectCode} added back.` : `${row.subjectCode} set back to pending.`);
@@ -288,23 +290,22 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       if (error instanceof CoordinatorApiError && error.code === 'DECISION_STALE') notify('This subject was changed by someone else; reloaded.', 'warning');
       else if (error instanceof CoordinatorApiError && ['SEMESTER_READ_ONLY', 'SELECTION_CLOSED'].includes(error.code)) notify(error.message, 'warning');
       else { notify(errorText(error), 'danger'); return false; }
-      return quiet ? false : true; // stale or locked: stop a bulk run; the caller reloads
+      return 'reload'; // stale or locked: stop a bulk run; the caller reloads
     }
-    return true;
+    return 'saved';
   }
   const refresh = () => { studentCache.current.clear(); pickerCache.current.clear(); requestCache.current.clear(); void forecast.reload(); void decisions.reload(); void audit.refresh(); };
 
   // The server forecasts the next Normal semester at the time of the read; decisions use the semester the page opened with.
   const shifted = live !== undefined && live !== null && live.targetSemesterId !== scope.targetSemesterId;
   const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_VISIBLE ? set.requestCounts : []) : null;
+  // S4-P004-012 (owner): AI advice sits above the one card (scope, state and subjects) and only once the table has subjects.
   return <>
-    <section className="admin-card coordinator-setup" aria-label="Forecast scope">
-      <div className="coordinator-setup-section">{scopeFields}</div>
-      {set && rows && live && <div className="coordinator-setup-section"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
-    </section>
-    {set?.editable && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
+    {set?.editable && rows && rows.length > 0 && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
       decide={subjectId => { const row = rows?.find(item => item.subjectId === subjectId); return row ? <DecisionToggle row={row} saving={saving !== null} onDecide={request}/> : null; }}/>}
-    <section className="admin-card" aria-labelledby="coordinator-subjects-heading">
+    <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
+      <div className="coordinator-forecast-scope">{scopeFields}</div>
+      {set && rows && live && <div className="coordinator-forecast-state"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Subjects</h2></div>
         <IconButton icon="refresh" label="Refresh" onClick={refresh}/></div>
       {shifted && <p className="admin-form-error" role="alert">The target semester changed since this page was opened. Reload the page to see the new semester.</p>}

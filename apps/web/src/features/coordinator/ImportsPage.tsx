@@ -237,7 +237,7 @@ function UploadCard({ client, scope, combined, onOutcome, onTemplateError }: { c
                 <span className="coordinator-dropzone-icon">{uploadIcon}</span>
                 <span className="coordinator-dropzone-text">Drag and drop your CSV file here, or <span className="coordinator-dropzone-browse">choose a file</span></span>
               </div>}
-          <small id={ids.help} className="admin-counter">CSV up to 5 MiB (maximum {IMPORT_LIMITS.maxCoordinatorDataRows.toLocaleString()} rows).</small>
+          <small id={ids.help} className="admin-counter">CSV up to 5 MB (maximum {IMPORT_LIMITS.maxCoordinatorDataRows.toLocaleString()} rows).</small>
         </div>{message('file')}</div>
       {failure && <p className="admin-form-error coordinator-upload-error" role="alert">{failure}</p>}
       <div className="coordinator-action-bar"><p>Validation checks for missing fields, duplicate rows and subject codes that are not in the curriculum before anything is saved.</p>

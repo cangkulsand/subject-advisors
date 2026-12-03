@@ -144,7 +144,7 @@ else {
       await page.getByRole('button', { name: 'Download template', exact: true }).click();
       assert.equal((await coordinatorDownload).suggestedFilename(), 'uc20-import-template-coordinator.csv');
       assert.ok(state.requests.some(request => request.path === '/api/coordinator/forecast-import-template' && request.search === '?format=coordinator'));
-      await page.getByText('CSV up to 5 MiB (maximum 20,000 rows).', { exact: true }).waitFor();
+      await page.getByText('CSV up to 5 MB (maximum 20,000 rows).', { exact: true }).waitFor();
     });
 
     await check('imports: client validation, valid upload is accepted and listed', async page => {
@@ -418,6 +418,17 @@ else {
       assert.deepEqual(await page.locator('tr[data-subject="SECJ1013"] th > *').evaluateAll(items => items.map(item => item.textContent.trim())), ['Programming Technique I', 'SECJ1013', 'Lab · 3 credit hours'], 'name first, then code and class type');
       assert.ok(!(await page.locator('body').innerText()).includes('Potential demand'), 'the potential demand label is gone');
       assert.equal(await decisionOf(page, 'SECJ1013'), 'Pending', 'neither button pressed');
+      // S4-P004-012 (owner): the decision buttons have a clear border even when not chosen.
+      const option = decision(page, 'SECJ1013').getByRole('button', { name: 'Approved', exact: true });
+      const border = await option.evaluate(element => { const style = getComputedStyle(element); return { width: parseFloat(style.borderTopWidth), colour: style.borderTopColor }; });
+      assert.ok(border.width >= 1.5 && !/rgba\(0, 0, 0, 0\)|transparent/.test(border.colour), JSON.stringify(border));
+      // S4-P004-012 (owner): programme and centre sit in the Subjects card; AI advice comes before it.
+      const subjectsCard = page.locator('section.admin-card:has(#coordinator-subjects-heading)');
+      await subjectsCard.getByLabel('Programme', { exact: true }).waitFor();
+      await subjectsCard.locator('.coordinator-state').waitFor();
+      assert.equal(await page.locator('section[aria-label="Forecast scope"]').count(), 0, 'no separate scope card');
+      const order = await page.evaluate(() => { const advice = document.querySelector('.coordinator-advice'), subjects = document.getElementById('coordinator-subjects-heading'); return !!advice && !!subjects && !!(advice.compareDocumentPosition(subjects) & Node.DOCUMENT_POSITION_FOLLOWING); });
+      assert.ok(order, 'AI advice is above the Subjects card');
       await page.screenshot({ path: shots + 'forecast-decisions-desktop.png', fullPage: true });
     });
 
@@ -444,6 +455,7 @@ else {
       await mock(page, { seed: 'import' }); await page.goto(base + forecastUrl); await forecastReady(page);
       await page.locator('.view-as-banner').waitFor();
       assert.ok(await noOverflow(page));
+      const bannerBox = await page.locator('.view-as-banner').boundingBox(); assert.ok(bannerBox.height <= 72, 'one compact row on phones (S4-P004-012): ' + bannerBox.height);
       await page.screenshot({ path: shots + 'view-as-coordinator-375.png' });
     }, 375);
     await check('forecast: Approved, Not offered and back to Pending take effect at once with a toast and an audit row, no dialog, no reason', async page => {
@@ -463,7 +475,7 @@ else {
       await page.getByText('SECD2523 not offered.').waitFor();
       // S4-P004-010 (owner): the subject animates into the Not offered list.
       await removed.locator('tr[data-subject="SECD2523"].is-arriving').waitFor();
-      assert.match(await removed.locator('tr[data-subject="SECD2523"]').evaluate(row => getComputedStyle(row).animationName), /coordinator-arrive/);
+      assert.match(await removed.locator('tr[data-subject="SECD2523"] > *').first().evaluate(cell => getComputedStyle(cell).animationName), /coordinator-arrive/);
       assert.equal(await subjects.locator('tr[data-subject="SECD2523"]').count(), 0, 'a removed subject leaves the main table');
       await removed.locator('tr[data-subject="SECD2523"]').waitFor();
       await auditFirst().getByText('Pending → Not offered').waitFor();
@@ -601,6 +613,9 @@ else {
       const panel = page.getByRole('region', { name: 'AI advice', exact: true });
       await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click(); await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal scroll');
+      // S4-P004-012: icons instead of text symbols, and a comfortable Why target.
+      assert.equal(await page.getByRole('button', { name: 'Open navigation' }).locator('svg').count(), 1);
+      assert.ok((await panel.locator('.coordinator-advice-why summary').first().boundingBox()).height >= 24);
       await page.screenshot({ path: shots + 'ai-advice-375.png', fullPage: true });
     }, 375);
     await check('forecast: the status line shows when selection opens', async page => {
@@ -782,6 +797,7 @@ else {
     await check('forecast: a scope with no students says so and creates nothing', async page => {
       const state = await mock(page, { seed: 'empty', liveEmpty: true }); await page.goto(base + forecastUrl);
       await page.getByText('No students in this programme and learning centre yet.').waitFor();
+      assert.equal(await page.getByRole('region', { name: 'AI advice', exact: true }).count(), 0, 'no AI advice until the table has subjects (S4-P004-012)');
       assert.equal(await page.getByRole('link', { name: 'Go to Data Imports' }).count(), 0);
       assert.equal(state.bodies.length, 0, 'nothing is written');
     });
@@ -825,11 +841,11 @@ else {
       await page.keyboard.press('Escape'); await demand.waitFor({ state: 'hidden' });
       await assertReadable(page, 'info tip');
       await page.locator('tr[data-subject="SECJ1013"]').getByRole('button', { name: 'View students for SECJ1013' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Students · SECJ1013' }); await dialog.getByLabel('Student counts').waitFor();
+      const dialog = page.getByRole('dialog', { name: 'Students · SECJ1013' }); await dialog.getByRole('group', { name: 'Show' }).waitFor();
       await dialog.getByRole('button', { name: 'About Student' }).hover();
       await page.getByRole('tooltip').filter({ hasText: 'PORTAL-' }).waitFor();
       await page.screenshot({ path: shots + 'forecast-students-info-tip-desktop.png' });
-      await dialog.getByRole('button', { name: 'About Near graduation' }).focus();
+      await dialog.getByRole('button', { name: 'About Student' }).focus(); // the count cards and their icons moved into the tabs (S4-P004-012)
       await page.keyboard.press('Escape');
       assert.ok(await dialog.isVisible(), 'the first Escape closes only the popover, not the dialog');
     });
@@ -859,9 +875,10 @@ else {
       assert.equal(await lab.getByText(/uncertain · View students/).count(), 0, 'no separate uncertain button text');
       await button.click();
       const dialog = page.getByRole('dialog', { name: 'Students · SECJ1013' }); await dialog.waitFor();
-      await dialog.getByLabel('Student counts').waitFor();
-      assert.deepEqual(await dialog.getByLabel('Student counts').locator('dt').allInnerTexts(), ['Eligible to take (counted)', 'Near graduation', 'Not counted'], 'no Uncertain count (S3-P004-030)');
-      assert.deepEqual(await dialog.getByLabel('Student counts').locator('dd').allInnerTexts(), ['46', '4', '8'], 'the 3 uncertain students are part of Not counted');
+      await dialog.getByRole('group', { name: 'Show' }).waitFor();
+      // S4-P004-012: the counts sit in the tabs; no separate count cards.
+      assert.equal(await dialog.getByLabel('Student counts').count(), 0, 'no count cards');
+      assert.deepEqual((await dialog.getByRole('group', { name: 'Show' }).getByRole('button').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Counted 46', 'Near graduation 4', 'Not counted 8'], 'the 3 uncertain students are part of Not counted');
       assert.equal(await dialog.getByText(/uncertain/i).count(), 0, 'the word uncertain is not shown');
       assert.equal(await dialog.getByText(/recomputed with the current curriculum/).count(), 0, 'no catalogue note when the catalogue is unchanged');
       assert.equal(await dialog.locator('textarea, input[type="checkbox"]').count(), 0, 'read only: no reason form');
@@ -869,28 +886,28 @@ else {
       const rows = dialog.getByRole('region', { name: 'Students table' }).locator('tbody tr');
       assert.equal(await rows.count(), 20, 'the list is paged at 20 rows');
       await dialog.getByText('46 students · Page 1 of 3').waitFor();
-      assert.equal(await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Counted', exact: true }).getAttribute('aria-pressed'), 'true', 'the list opens on Counted');
+      assert.equal(await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Counted\b/ }).getAttribute('aria-pressed'), 'true', 'the list opens on Counted');
       const first = dialog.locator('tr[data-student="A22EC001"]');
       assert.deepEqual(await first.locator('th').evaluate(cell => [...cell.children].map(child => child.textContent.trim())), ['SECJ1013 Student 001', 'A22EC001']);
       assert.equal((await first.locator('.admin-pill').innerText()).trim(), 'Counted');
-      await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Not counted' }).click(); // students 051-054 are not counted
+      await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Not counted\b/ }).click(); // students 051-054 are not counted
       await dialog.getByLabel('Search students').fill('a22ec9051');
       assert.deepEqual(await rows.locator('th').evaluateAll(cells => cells.map(cell => [...cell.children].map(child => child.textContent.trim()))), [['SECJ1013 Student 051', 'A22EC9051']], 'portal students show their profile matric number, searchable');
       await dialog.getByLabel('Search students').fill('student052@');
       assert.deepEqual(await rows.locator('th').evaluateAll(cells => cells.map(cell => [...cell.children].map(child => child.textContent.trim()))), [['SECJ1013 Student 052', 'student052@graduate.utm.my']], 'no matric number yet: the sign-in email, searchable');
       await dialog.getByLabel('Search students').fill('Student 054');
       assert.equal((await rows.first().locator('.coordinator-subject-code').innerText()).trim(), 'PORTAL-54', 'no known email: the portal reference stays');
-      await dialog.getByLabel('Search students').fill(''); await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Counted', exact: true }).click();
+      await dialog.getByLabel('Search students').fill(''); await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Counted\b/ }).click();
       assert.ok((await first.innerText()).includes('Near graduation · 12 credits left'));
       await dialog.getByRole('button', { name: 'Next' }).click(); await dialog.getByText(/Page 2 of 3/).waitFor();
       await dialog.getByRole('button', { name: 'Previous' }).click();
       const filters = dialog.getByRole('group', { name: 'Show' });
-      assert.deepEqual(await filters.getByRole('button').allInnerTexts(), ['Counted', 'Near graduation', 'Not counted'], 'no All or Uncertain option');
+      assert.deepEqual((await filters.getByRole('button').allInnerTexts()).map(text => text.replace(/\s+\d+$/, '').trim()), ['Counted', 'Near graduation', 'Not counted'], 'no All or Uncertain option');
       await filters.getByRole('button', { name: 'Near graduation' }).click(); assert.equal(await rows.count(), 4);
-      await filters.getByRole('button', { name: 'Not counted' }).click(); assert.equal(await rows.count(), 8);
+      await filters.getByRole('button', { name: /^Not counted\b/ }).click(); assert.equal(await rows.count(), 8);
       const texts = (await rows.allInnerTexts()).join('|');
       for (const label of ['Already passed', 'Prerequisite not met', 'Not offered this semester', 'Passed after a repeat attempt', 'Records incomplete', 'Academic history incomplete']) assert.ok(texts.includes(label), label);
-      await filters.getByRole('button', { name: 'Counted', exact: true }).click();
+      await filters.getByRole('button', { name: /^Counted\b/ }).click();
       const search = dialog.getByLabel('Search students');
       await search.fill('a22ec010'); assert.equal(await rows.count(), 1);
       await search.fill('SECJ1013 student 002'); assert.equal(await rows.count(), 1);
@@ -924,17 +941,17 @@ else {
       await dialog.getByRole('button', { name: 'Close' }).click();
       await page.getByRole('button', { name: 'View students for SECJ1023' }).click();
       const second = page.getByRole('dialog', { name: 'Students · SECJ1023' }); await second.waitFor();
-      await second.getByLabel('Student counts').waitFor();
-      assert.deepEqual(await second.getByLabel('Student counts').locator('dd').allInnerTexts(), ['14', '0', '5']);
+      await second.getByRole('group', { name: 'Show' }).waitFor();
+      assert.deepEqual((await second.getByRole('group', { name: 'Show' }).getByRole('button').allInnerTexts()).map(text => text.replace(/\D+/g, '')), ['14', '0', '5'], 'counts in the tabs (S4-P004-012)');
       await second.getByRole('button', { name: 'Close' }).click();
       const listCalls = () => state.requests.filter(r => /\/subjects\/\d+\/students$/.test(r.path)).length, before = listCalls();
       await page.getByRole('button', { name: 'View students for SECJ1013' }).click();
-      await page.getByRole('dialog', { name: 'Students · SECJ1013' }).getByLabel('Student counts').waitFor();
+      await page.getByRole('dialog', { name: 'Students · SECJ1013' }).getByRole('group', { name: 'Show' }).waitFor();
       assert.equal(listCalls(), before, 'reopening a subject uses the page cache, no new request');
       await page.getByRole('dialog', { name: 'Students · SECJ1013' }).getByRole('button', { name: 'Close' }).click();
       await page.getByRole('button', { name: 'Refresh' }).click(); await page.getByRole('button', { name: 'View students for SECJ1013' }).waitFor();
       await page.getByRole('button', { name: 'View students for SECJ1013' }).click();
-      await page.getByRole('dialog', { name: 'Students · SECJ1013' }).getByLabel('Student counts').waitFor();
+      await page.getByRole('dialog', { name: 'Students · SECJ1013' }).getByRole('group', { name: 'Show' }).waitFor();
       assert.equal(listCalls(), before + 1, 'Refresh clears the cache');
     });
 
@@ -942,9 +959,9 @@ else {
       const state = await mock(page, { seed: 'run' }); state.emailsUnavailable = true;
       await page.goto(base + forecastUrl); await forecastReady(page);
       await page.getByRole('button', { name: 'View students for SECJ1013' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Students · SECJ1013' }); await dialog.getByLabel('Student counts').waitFor();
+      const dialog = page.getByRole('dialog', { name: 'Students · SECJ1013' }); await dialog.getByRole('group', { name: 'Show' }).waitFor();
       await dialog.getByText('Sign-in emails could not be loaded, so portal students without a matric number show their portal reference.').waitFor();
-      await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Not counted' }).click();
+      await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Not counted\b/ }).click();
       await dialog.getByLabel('Search students').fill('Student 052');
       assert.equal((await dialog.locator('tbody tr').first().locator('.coordinator-subject-code').innerText()).trim(), 'PORTAL-52');
       await dialog.getByLabel('Search students').fill('Student 051');
@@ -1154,6 +1171,7 @@ else {
       await page.getByLabel('Subject name', { exact: true }).fill('Changed name');
       await page.getByRole('tab', { name: 'Subjects', exact: true }).click();
       const discard = page.getByRole('dialog', { name: 'Discard changes?' }); await discard.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep editing', 'the safe choice has focus (S4-P004-012)');
       await discard.getByRole('button', { name: 'Keep editing', exact: true }).click(); await discard.waitFor({ state: 'detached' });
       assert.equal(await page.getByLabel('Subject name', { exact: true }).inputValue(), 'Changed name', 'the draft is kept');
       await page.getByRole('tab', { name: 'Subjects', exact: true }).click();
@@ -1184,6 +1202,12 @@ else {
       const cards = page.getByRole('list', { name: 'Your programmes' }).locator(':scope > li');
       await cards.first().getByText('The semester changed. Open Decide to see it.', { exact: true }).waitFor();
       assert.equal(await page.locator('.coordinator-state').count(), 0, 'no counts mixed across semesters');
+    });
+    await check('overview: a closed scope says View instead of Decide (S4-P004-012)', async page => {
+      await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + '/coordinator');
+      const cards = page.getByRole('list', { name: 'Your programmes' }).locator(':scope > li');
+      await cards.first().getByRole('link', { name: 'View SECJ · KL', exact: true }).waitFor();
+      assert.equal(await page.getByRole('link', { name: /^Decide / }).count(), 0);
     });
     await check('overview: no assignment says how to get one (S4-P004-011)', async page => {
       await mock(page, { noAssignments: true }); await page.goto(base + '/coordinator');

@@ -385,7 +385,7 @@
 @keyframes coordinator-leave { to { opacity: 0.35; transform: translateX(16px); } }
 @keyframes coordinator-arrive { 0% { opacity: 0; transform: translateX(-16px); background-color: #fef3c7; } 45% { opacity: 1; transform: none; background-color: #fef3c7; } 100% { background-color: transparent; } }
 .admin-shell .coordinator-table tbody tr.is-leaving { animation: coordinator-leave 260ms ease-out forwards; }
-.admin-shell .coordinator-table tbody tr.is-arriving, .admin-shell .coordinator-table tbody tr.is-arriving > * { animation: coordinator-arrive 1.2s ease-out; }
+.admin-shell .coordinator-table tbody tr.is-arriving > * { animation: coordinator-arrive 1.2s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .admin-shell .coordinator-table tbody tr.is-leaving, .admin-shell .coordinator-table tbody tr.is-arriving, .admin-shell .coordinator-table tbody tr.is-arriving > * { animation: none; }
 }
@@ -400,3 +400,16 @@
 .admin-shell a.coordinator-decide:hover { filter: brightness(1.1); text-decoration: none; }
 .coordinator-advice-decide { margin-top: 8px; }
 @media (max-width: 760px) { .admin-shell .coordinator-advice-head h2 { flex: 1 1 100%; } .coordinator-advice-head .coordinator-advice-run { margin-left: auto; } }
+
+/* S4-P004-012 (owner): clearer decision buttons — each option is its own bordered button. */
+.coordinator-decision { gap: 6px; padding: 0; background: transparent; }
+.admin-shell .coordinator-decision-option { border: 2px solid #c9bfb3; background: #fff; color: var(--color-heading); }
+.admin-shell .coordinator-decision-option:hover { border-color: var(--color-brand); background: #fff; color: var(--color-brand); }
+.admin-shell .coordinator-decision-option.is-approved[aria-pressed="true"] { border-color: #15803d; }
+.admin-shell .coordinator-decision-option.is-removed[aria-pressed="true"] { border-color: #57534e; background: #57534e; color: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.15); }
+/* One forecast card: scope, state, then subjects (S4-P004-012). */
+.coordinator-forecast-scope { margin-bottom: 16px; }
+.coordinator-forecast-scope .coordinator-scope-grid { margin-top: 0; }
+.coordinator-forecast-state { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--color-outline); }
+.admin-shell a.coordinator-decide.is-view { background: #fff; color: var(--color-brand); border: 1.5px solid var(--color-brand); }
+.coordinator-advice-why summary { display: inline-flex; align-items: center; min-height: 28px; }
