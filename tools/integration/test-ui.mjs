@@ -448,10 +448,19 @@ try{
   const state=await mock(page);await page.goto(base+'/student/pathway');
   const node=page.getByRole('button',{name:'DEMO101 Foundations, 3 credits, Completed'});await node.waitFor();
   assert.ok(state.requests.some(request=>request.path==='/api/pathway/graph'&&request.method==='GET'));
+  await shot(page,'pathway-375');
   await node.click();await page.getByRole('complementary',{name:'Selected subject details'}).getByText('Completed',{exact:true}).waitFor();
+  await shot(page,'pathway-375-selected');
   await page.getByRole('button',{name:'Switch to list view'}).click();
   await page.getByRole('list',{name:'Curriculum subjects'}).getByText('Applied study').waitFor();
+  await shot(page,'pathway-375-list');
  });
+ // Review screenshots of the pathway at desktop width (only written when PROGRESS_SHOTS is set).
+ await check('P003 pathway at 1440',async page=>{
+  await mock(page);await page.goto(base+'/student/pathway');
+  await page.getByRole('button',{name:'DEMO101 Foundations, 3 credits, Completed'}).waitFor();
+  await shot(page,'pathway-1440');
+ },1440);
  await check('profile-to-offerings navigation uses shared route',async page=>{await mock(page);await page.goto(base+'/student/profile');await clickStudentLink(page,'Semester offerings');await page.waitForURL('**/student/offerings');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
  for(const path of ['/student/records','/student/progress','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('setup guard covers '+path,async page=>{await mock(page,{setup:true});await page.goto(base+path);await page.waitForURL('**/student/setup');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
  await check('coordinator cannot open student offerings',async page=>{await mock(page,{role:'COORDINATOR'});await page.goto(base+'/student/offerings');await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).count(),0);});
