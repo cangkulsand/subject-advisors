@@ -6,8 +6,9 @@ import './typography.css';
 import './student-shell.css';
 import { RoleSwitcher } from '../features/auth/RoleSwitcher';
 import { ViewAsBanner } from '../features/auth/ViewAsBanner';
+import { SUBJECT_REQUESTS_VISIBLE } from '../features/subject-requests/visibility';
 // Academic progress and Recommendations are hidden from the menu (S3-P004-023); their routes still work.
-const links = [
+const allLinks = [
   { area: 'profile', href: '/student/profile', label: 'Academic profile', icon: 'user' },
   { area: 'records', href: '/student/records', label: 'Subject records', icon: 'records' },
   { area: 'graduation', href: '/student/graduation', label: 'Graduation check', icon: 'records' },
@@ -16,6 +17,8 @@ const links = [
   { area: 'requests', href: '/student/subject-requests', label: 'Subject requests', icon: 'request' },
   { area: 'pathway', href: '/student/pathway', label: 'Academic pathway', icon: 'pathway' },
 ] as const;
+// Subject requests are hidden for now (S4-P004-006); the route still works.
+const links = allLinks.filter(link => SUBJECT_REQUESTS_VISIBLE || link.area !== 'requests');
 function Icon({ name }: { name: string }) {
   const paths: Record<string, ReactNode> = {
     user: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.5-3.5 3-5.5 7-5.5s6.5 2 7 5.5"/></>,
