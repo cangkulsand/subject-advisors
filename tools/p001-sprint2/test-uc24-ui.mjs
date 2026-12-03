@@ -229,13 +229,13 @@ try {
     // Editing a subject from the list opens the populated create pane; editing a relationship opens manage.
     await chooseSection(page, 'subjects');
     await page.getByRole('button', { name: 'Edit subject DEMO256' }).click();
-    assert.ok((await page.evaluate(() => document.activeElement?.textContent)).includes('· DEMO'));
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes('· DEMO'));
     await page.getByRole('heading', { name: 'Edit subject', exact: true }).waitFor();
     assert.equal(await currentSection(page), 'create');
     await page.getByRole('button', { name: 'Cancel', exact: true, visible: true }).click();
     await chooseSection(page, 'relationships');
     await page.getByRole('button', { name: 'Edit relationship 30' }).click();
-    assert.ok((await page.evaluate(() => document.activeElement?.textContent)).includes('· DEMO'));
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes('· DEMO'));
     await page.getByRole('heading', { name: 'Edit prerequisite', exact: true }).waitFor();
     assert.equal(await currentSection(page), 'prerequisites');
     // Same landing from the bottom of the relationship list.

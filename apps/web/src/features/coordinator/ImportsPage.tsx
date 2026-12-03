@@ -251,13 +251,15 @@ const forecastIcon = <ActionIcon><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 
 const deleteIcon = <ActionIcon><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></ActionIcon>;
 
 function importRow(item: ImportSummary, scope: ChosenScope, mode: DataMode, onGenerate: (item: ImportSummary) => void, onRemove: (item: ImportSummary) => void) {
+  // Snapshots often share a name ("System students"): the accepted time tells them apart (S4-P004-010 review).
+  const named = `${item.sourceLabel}, ${when(item.acceptedAt)}`;
   return <tr key={item.importBatchId}>
-    <th scope="row"><strong>{item.sourceLabel}</strong></th><td><CellLabel>Source</CellLabel><SourceBadge source={item.source}/></td>
+    <th scope="row"><strong>{item.sourceLabel}</strong><span className="admin-audit-id">{when(item.acceptedAt)}</span></th><td><CellLabel>Source</CellLabel><SourceBadge source={item.source}/></td>
     <td><CellLabel>Data date</CellLabel>{item.sourceDate}</td><td><CellLabel>Accepted</CellLabel>{when(item.acceptedAt)}</td><td><CellLabel>Students</CellLabel>{item.counts.uniqueStudents}</td><td><CellLabel>Skipped</CellLabel>{item.counts.rejectedRows}</td>
     <td className="coordinator-card-actions"><div className="coordinator-row-actions">
-      <AppLink className="coordinator-icon-button" href={scopeHref('/coordinator/imports', scope, { ...modeExtra(mode), import: item.importBatchId })} aria-label={`View roster for ${item.sourceLabel}`} title="View roster">{rosterIcon}<span className="coordinator-action-text" aria-hidden="true">Roster</span></AppLink>
-      <button type="button" className="coordinator-icon-button coordinator-icon-button-primary" onClick={() => onGenerate(item)} aria-label={`Generate forecast from ${item.sourceLabel}`} title="Generate forecast">{forecastIcon}<span className="coordinator-action-text" aria-hidden="true">Forecast</span></button>
-      <button type="button" className="coordinator-icon-button coordinator-icon-button-danger" aria-haspopup="dialog" onClick={() => onRemove(item)} aria-label={`Delete snapshot ${item.sourceLabel}`} title="Delete snapshot">{deleteIcon}<span className="coordinator-action-text" aria-hidden="true">Delete</span></button></div></td>
+      <AppLink className="coordinator-icon-button" href={scopeHref('/coordinator/imports', scope, { ...modeExtra(mode), import: item.importBatchId })} aria-label={`View roster for ${named}`} title="View roster">{rosterIcon}<span className="coordinator-action-text" aria-hidden="true">Roster</span></AppLink>
+      <button type="button" className="coordinator-icon-button coordinator-icon-button-primary" onClick={() => onGenerate(item)} aria-label={`Generate forecast from ${named}`} title="Generate forecast">{forecastIcon}<span className="coordinator-action-text" aria-hidden="true">Forecast</span></button>
+      <button type="button" className="coordinator-icon-button coordinator-icon-button-danger" aria-haspopup="dialog" onClick={() => onRemove(item)} aria-label={`Delete snapshot ${named}`} title="Delete snapshot">{deleteIcon}<span className="coordinator-action-text" aria-hidden="true">Delete</span></button></div></td>
   </tr>;
 }
 

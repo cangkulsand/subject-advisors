@@ -218,9 +218,11 @@ else {
       const table = page.getByRole('region', { name: 'Student data snapshots table' }); await table.waitFor();
       const before = await table.locator('tbody tr').count();
       assert.ok(before >= 1, 'the seed has a snapshot');
-      const target = state.imports[0], name = `Delete snapshot ${target.sourceLabel}`;
+      const target = state.imports[0], name = new RegExp(`^Delete snapshot ${target.sourceLabel}, `);
+      // Review: snapshots with the same name are told apart by when they were accepted.
+      await table.locator('tbody th[scope="row"]').first().getByText(/\d{4}/).waitFor();
       assert.equal(await table.getByText(/Import #/).count(), 0, 'no internal import number (S4-P004-010)');
-      const button = table.getByRole('button', { name, exact: true });
+      const button = table.getByRole('button', { name });
       assert.equal(await button.innerText(), '', 'Delete is an icon button');
       assert.equal(await button.getAttribute('title'), 'Delete snapshot');
       await button.click();
@@ -368,7 +370,7 @@ else {
 
     await check('imports: roster shows names as text and loads more students', async page => {
       await mock(page, { seed: 'import' }); await page.goto(base + '/coordinator/imports' + scoped);
-      await page.getByRole('link', { name: 'View roster for September cohort' }).click();
+      await page.getByRole('link', { name: /^View roster for September cohort, / }).click();
       await page.getByRole('heading', { name: 'September cohort', exact: true }).waitFor();
       const roster = page.getByRole('region', { name: 'Student roster table' });
       await roster.getByText('Aisyah <b>binti</b> Ahmad', { exact: true }).waitFor();
@@ -385,7 +387,7 @@ else {
 
     await check('generate forecast from an accepted import opens the decisions screen on that snapshot; a repeat opens the same one', async page => {
       const state = await mock(page, { seed: 'import' }); await page.goto(base + '/coordinator/imports' + scoped);
-      const opener = page.getByRole('button', { name: 'Generate forecast from September cohort' }); await opener.click();
+      const opener = page.getByRole('button', { name: /^Generate forecast from September cohort, / }); await opener.click();
       const dialog = page.getByRole('dialog', { name: 'Generate forecast' }); await dialog.waitFor();
       assert.ok((await dialog.innerText()).includes('not student registration'));
       await dialog.getByRole('button', { name: 'Cancel' }).click(); await dialog.waitFor({ state: 'hidden' });
@@ -396,7 +398,7 @@ else {
       const post = state.bodies.find(item => item.path === '/api/coordinator/forecast-runs');
       assert.deepEqual(post.body, { programmeId: 5, learningCentreId: 1, targetSemesterId: 2, importBatchId: 1, demandAssumption: 'SUPPORTED_ELIGIBLE_POOL' });
       assert.ok(post.headers['idempotency-key']);
-      await page.goBack(); await page.getByRole('button', { name: 'Generate forecast from September cohort' }).click();
+      await page.goBack(); await page.getByRole('button', { name: /^Generate forecast from September cohort, / }).click();
       await page.getByRole('dialog', { name: 'Generate forecast' }).getByRole('button', { name: 'Generate forecast' }).click();
       await forecastReady(page);
       assert.equal(state.runs.size, 1, 'a repeat reuses the same forecast');
@@ -1117,6 +1119,9 @@ else {
       await page.getByRole('heading', { name: 'Edit subject', exact: true }).waitFor();
       assert.equal(await page.getByText(/UC\d\d/).count(), 0, 'no use-case codes');
       await page.getByLabel('Category', { exact: true }).selectOption('ELECTIVE');
+      // Review: the list also offers the curriculum's requirement groups (free-text categories on the server).
+      const categoryOptions = await page.getByLabel('Category', { exact: true }).locator('option').allInnerTexts();
+      assert.ok(categoryOptions.includes('Elective E1') && categoryOptions.includes('Core'), JSON.stringify(categoryOptions));
       await page.getByLabel('I understand that code, name and credit changes affect every curriculum using this subject.').check();
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       const review = page.getByRole('dialog', { name: 'Save subject' });

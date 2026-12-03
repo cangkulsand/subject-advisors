@@ -15,14 +15,17 @@ const labels:Record<LinkKind,string>={MANDATORY:'Prerequisite',COREQUISITE:'Co-r
 const ACTIONS=[{id:'subjects'},{id:'create'},{id:'relationships'},{id:'prerequisites'}] as const;
 /** S4-P004-010: plain category names; the stored value stays the code. */
 const CATEGORIES:Array<[string,string]>=[['CORE','Core'],['ELECTIVE','Elective'],['FYP1','Final year project 1'],['FYP2','Final year project 2'],['INDUSTRIAL_TRAINING','Industrial training']];
-const plainWord=(value:string)=>value?value.charAt(0).toUpperCase()+value.slice(1).toLowerCase().replace(/_/g,' '):value;
-const categoryLabel=(value:string)=>CATEGORIES.find(([code])=>code===value)?.[1]??plainWord(value);
+/** ELECTIVE_E1 → "Elective E1": first word capitalised, words with digits kept upper case. */
+const plainWord=(value:string)=>value.trim().split(/[_\s]+/).filter(Boolean).map((w,i)=>/\d/.test(w)?w.toUpperCase():i===0?w.charAt(0).toUpperCase()+w.slice(1).toLowerCase():w.toLowerCase()).join(' ');
+const categoryKey=(value:string)=>value.trim().toUpperCase().replace(/[\s_]+/g,'_');
+const categoryLabel=(value:string)=>CATEGORIES.find(([code])=>categoryKey(code)===categoryKey(value))?.[1]??plainWord(value);
 const semesterLabel=(type:SemesterType)=>type==='NORMAL'?'Normal':'Short';
 /** An in-page modal (no window.confirm): focus moves in, Escape cancels, focus returns to the opener on close. */
 function PageDialog({title,onCancel,children}:{title:string;onCancel:()=>void;children:ReactNode}){
   const ref=useRef<HTMLDialogElement>(null),titleId=useRef('s2-dialog-'+Math.random().toString(36).slice(2)).current;
   useLayoutEffect(()=>{const opener=document.activeElement as HTMLElement|null;ref.current?.showModal();ref.current?.querySelector<HTMLElement>('textarea, button.admin-primary, button.admin-danger')?.focus();
-    return()=>{if(ref.current?.open)ref.current.close();if(opener?.isConnected)opener.focus();};},[]);
+    // Return focus only to an opener that is still shown (a tab switch or removal may have hidden it).
+    return()=>{if(ref.current?.open)ref.current.close();if(opener?.isConnected&&opener.getClientRects().length>0)opener.focus();};},[]);
   return <dialog ref={ref} className="admin-reason-dialog" aria-labelledby={titleId} aria-modal="true" onCancel={e=>{e.preventDefault();onCancel();}}><h2 id={titleId}>{title}</h2>{children}</dialog>;
 }
 type Action=typeof ACTIONS[number]['id'];
@@ -53,7 +56,8 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
   function guard(proceed:()=>void){if(dirty)setDiscard(()=>proceed);else proceed();}
   function changeCurriculum(value:string){guard(()=>{reset();setId(value);setAction('subjects');setSuccess('');setSubjectSearch('');});}
   function selectAction(next:Action){if(next===action||busy||review)return;guard(()=>{reset();setAction(next);setError('');setSuccess('');pendingScroll.current=true;});}
-  function focusWorkspace(){const el=workspaceHeading.current;if(!el)return;el.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});el.focus({preventScroll:true});}
+  // After the next paint, so a closing Discard dialog no longer makes the page inert (S4-P004-010 review).
+  function focusWorkspace(){requestAnimationFrame(()=>{const el=workspaceHeading.current;if(!el)return;el.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});el.focus({preventScroll:true});});}
   function editSubject(s:CurriculumSubject){guard(()=>openSubject(s));}
   function openSubject(s:CurriculumSubject){reset();setDraft({existingSubjectId:'',code:s.code,name:s.name,credits:String(s.credits),category:s.category,compulsory:s.compulsory,semesterTypes:[...s.semesterTypes],confirmSharedChanges:false});setEditing(s.mappingId);setAction('create');setError('');setSuccess('');focusWorkspace();}
   function editLink(l:Dependency){guard(()=>{reset();setLink({from:String(l.from),required:String(l.required),kind:l.kind});setLinkId(l.id);setAction('prerequisites');setError('');focusWorkspace();});}
@@ -111,6 +115,10 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
   // Coordinators may not change code, name or credits of a subject other programmes use (owner option 1); the server enforces it too.
   const lockedBy=role==='coordinator'&&editing!==null?(snapshot?.data.subjects.find(x=>x.mappingId===editing)?.lockedBy??[]):[];
   const locked=lockedBy.length>0;
+  // Category options (review): the standard ones, the curriculum's requirement groups and every category already in use, once each.
+  const categoryOptions:Array<[string,string]>=[...CATEGORIES];
+  const addCategory=(value:string|undefined)=>{if(value&&value.trim()&&categoryKey(value)!=='COMPULSORY'&&!categoryOptions.some(([code])=>categoryKey(code)===categoryKey(value)))categoryOptions.push([value,categoryLabel(value)]);};
+  snapshot?.data.requirements?.forEach(r=>addCategory(r.type));snapshot?.data.subjects.forEach(s=>addCategory(s.category));addCategory(draft.category);
   const tabLabel=(a:Action)=>a==='subjects'?'Subjects':a==='create'?(editing===null?'Add subject':'Edit subject'):a==='relationships'?'Prerequisites':(linkId===null?'Add prerequisite':'Edit prerequisite');
   return <><header className="admin-page-heading"><div><h1>Curriculum &amp; Subjects</h1><p>Subjects and prerequisites.</p></div></header>
   <section className="admin-card admin-curriculum" aria-label="Curriculum management">
@@ -143,7 +151,7 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
         <div className="admin-curriculum-grid">{editing===null&&<label className="admin-field">Existing catalogue subject (optional)<select aria-label="Existing catalogue subject (optional)" value={draft.existingSubjectId} onChange={e=>setDraft(d=>({...d,existingSubjectId:e.target.value}))}><option value="">Create a new subject</option>{catalogue?.subjects.map(s=><option key={s.subjectId} value={s.subjectId}>{s.name} — {s.code} ({s.credits} credits)</option>)}</select></label>}
           {!draft.existingSubjectId&&<><label className="admin-field">Subject code<input required maxLength={20} readOnly={locked} aria-describedby={locked?'s2-locked':undefined} value={draft.code} onChange={e=>setDraft(d=>({...d,code:e.target.value}))}/></label><label className="admin-field">Subject name<input required maxLength={255} readOnly={locked} aria-describedby={locked?'s2-locked':undefined} value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label><label className="admin-field">Credit hours<input type="number" min={0} max={2147483647} step={1} required readOnly={locked} aria-describedby={locked?'s2-locked':undefined} value={draft.credits} onChange={e=>setDraft(d=>({...d,credits:e.target.value}))}/></label></>}
           {locked&&<p className="admin-muted" id="s2-locked">Also used by {lockedBy.join(', ')}. Ask its coordinator or the admin.</p>}
-          <label className="admin-field">Category<select required aria-label="Category" value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value}))}><option value="">Choose…</option>{CATEGORIES.map(([code,label])=><option key={code} value={code}>{label}</option>)}{draft.category&&!CATEGORIES.some(([code])=>code===draft.category)&&<option value={draft.category}>{plainWord(draft.category)}</option>}</select></label>
+          <label className="admin-field">Category<select required aria-label="Category" value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value}))}><option value="">Choose…</option>{categoryOptions.map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
         </div><label className="admin-check"><input type="checkbox" checked={draft.compulsory} onChange={e=>setDraft(d=>({...d,compulsory:e.target.checked}))}/>Compulsory subject in this curriculum</label>
         <fieldset className="admin-checks"><legend>Semesters</legend>{(['NORMAL','SHORT'] as const).map(type=><label className="admin-check" key={type}><input type="checkbox" checked={draft.semesterTypes.includes(type)} onChange={e=>setDraft(d=>({...d,semesterTypes:e.target.checked?[...d.semesterTypes,type]:d.semesterTypes.filter(t=>t!==type)}))}/>{type==='NORMAL'?'Normal (1 or 2)':'Short (3)'}</label>)}</fieldset>
         {editing===null&&<fieldset className="admin-setup-fields"><legend>Initial prerequisites (optional)</legend>
