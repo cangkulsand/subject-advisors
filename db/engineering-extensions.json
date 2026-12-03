@@ -218,6 +218,12 @@
       "tables": [],
       "columns": [],
       "purpose": "P004 curriculum audit (S3-P004-041): audit triggers on the curriculum tables, no new tables or columns"
+    },
+    {
+      "migration": "0019",
+      "tables": ["offering_request", "offering_request_reply"],
+      "columns": [],
+      "purpose": "P004 subject requests (S4-P004-004, FR-H18 / FR-C7): student requests for unapproved subjects and the coordinator's per-subject decline; excluded from the frozen SRS baseline"
     }
   ]
 }
