@@ -1,6 +1,6 @@
 # S4-P004-008: Semester form fills dates and shows problems on the field
 
-- **Status:** on branch `fix/semester-form-ux`.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-03.
 - **Owner request (2026-12-03):** a hot fix after "2026/2027 – Semester 2 must start and end between 1 Sep 2026 and 31 Aug 2027" appeared for an end date of 1 Sep 2027.
   - The rule itself stays; the owner confirmed it's correct.
   - The form should show the problem on the date picker, fill the end date from the start date, and fill the selection window too.
