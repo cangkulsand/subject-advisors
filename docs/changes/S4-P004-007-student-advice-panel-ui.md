@@ -1,6 +1,6 @@
 # S4-P004-007: Student AI advice panel redesign
 
-- **Status:** on branch `feature/advice-panel-ui`.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-03.
 - **Owner request (2026-12-03):** "improve ui for ai suggestion for student..its look horrible". It applies the owner's UI preference: modern elements and short, plain labels.
 - **Scope:** layout and copy of `apps/web/src/features/offerings/OfferingsAdvicePanel.tsx` and its `.offerings-advice-*` styles. The advice data, the API, the engine and the AI call are unchanged.
 
