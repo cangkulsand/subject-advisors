@@ -1,6 +1,6 @@
 # S4-P004-004: Subject requests, foundation and coordinator side
 
-- **Status:** on branch `feature/subject-requests`, not merged yet.
+- **Status:** MERGED to `main` locally on 2026-12-03 (merge 4e83bb1), not pushed or deployed. Migration 0019 must be applied to the shared database before deploy.
 - **Requirement owner:** P004, FR-H18, Sprint 4. The student side (FR-C7, P002 Idham) follows in S4-P004-005.
 - **Design:** `docs/superpowers/specs/2026-12-03-subject-requests-design.md`.
 - **Plan:** `docs/superpowers/plans/2026-12-03-subject-requests-1-coordinator.md`.
