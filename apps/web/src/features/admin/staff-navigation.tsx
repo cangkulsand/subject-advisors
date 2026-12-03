@@ -76,7 +76,7 @@ export function StaffNavigationShell({ path, title, workspace, roleLabel, home, 
     </dialog>
     <div className="admin-main">
       <ViewAsBanner/>
-      <header className="admin-topbar"><div className="admin-topbar-title"><button ref={opener} type="button" className="admin-menu-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="staff-mobile-menu" onClick={() => dialog.current?.showModal()}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span className="admin-admin-badge">{roleLabel}</span></div>
+      <header className="admin-topbar"><div className="admin-topbar-title"><button ref={opener} type="button" className="admin-menu-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="staff-mobile-menu" onClick={() => dialog.current?.showModal()}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span className="admin-admin-badge">{roleLabel}</span></div>
         <div className="admin-topbar-actions">{actions && <span className="admin-topbar-extra">{actions}</span>}<RoleSwitcher/><LogoutButton/></div>
       </header>
       <main id="staff-content" tabIndex={-1} className="admin-content" aria-label={title}>{children}</main>

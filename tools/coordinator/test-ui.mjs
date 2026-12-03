@@ -1134,6 +1134,7 @@ else {
       await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: shots + 'curriculum-mobile.png', fullPage: true });
       await page.goto(base + '/coordinator'); await page.waitForLoadState('networkidle'); await page.screenshot({ path: shots + 'overview-mobile.png', fullPage: true });
       await page.setViewportSize({ width: 1440, height: 960 }); await page.goto(base + '/coordinator/curriculum'); await picker.waitFor();
+      await picker.locator('option', { hasText: 'DEMO' }).waitFor({ state: 'attached' }); // the curricula load after the select appears
       assert.deepEqual(await picker.locator('option').allInnerTexts(), ['Select an existing curriculum', 'DEMO — Fictional programme · V1']);
       await picker.selectOption('5');
       await page.getByRole('button', { name: 'Edit subject DEMO101', exact: true }).click();
