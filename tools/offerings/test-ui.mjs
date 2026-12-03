@@ -86,6 +86,7 @@ try {
     await requestsPage(page);
     const box = page.getByRole('combobox', { name: 'Subject' });
     await box.fill('network'); await box.press('ArrowDown'); await box.press('Enter');
+    await page.getByText('Check prerequisites').waitFor();
     await page.getByText('SECR2043 Operating Systems must be completed first').waitFor();
     assert.equal(await page.getByText(/other students? asked for this/).count(), 0, 'no demand line at 0');
     await page.getByRole('radio', { name: /Elective \/ personal interest/ }).check();
@@ -99,7 +100,7 @@ try {
     await items.first().waitFor(); assert.equal(await items.count(), 4);
     for (const label of ['Waiting', 'Accepted', 'Declined', 'Not offered']) await page.getByRole('list', { name: 'My requests' }).getByText(label, { exact: true }).waitFor();
     await items.filter({ hasText: 'SECV3213' }).getByText('No lecturer this semester').waitFor();
-    await items.filter({ hasText: 'SECJ3303' }).getByText('Now on your Semester offerings list.').waitFor();
+    await items.filter({ hasText: 'SECJ3303' }).getByText('Approved for 2027/2028 · Semester 1.').waitFor();
     await page.getByText('4 requests').waitFor();
     assert.equal(await page.getByRole('button', { name: /^Withdraw/ }).count(), 1, 'only a waiting request can be withdrawn');
     await page.screenshot({ path: resolve(artifacts, 'subject-requests-statuses-desktop.png'), fullPage: true });

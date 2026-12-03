@@ -57,7 +57,7 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
     const learningCentreId = profile.learning_centre_id === null || profile.learning_centre_id === undefined ? null : offeringId(profile.learning_centre_id);
     const learningCentreName = typeof profile.centre_name === 'string' && profile.centre_name.trim() ? profile.centre_name : null;
     // Semesters first: the target decides which approved subjects and withdrawals are read.
-    const semesterRows = await query(`SELECT semester_id, academic_year, semester_no, semester_type, is_current, max_subjects, max_credits,
+    const semesterRows = await query(`SELECT semester_id, academic_year, semester_no,${forCoordinator ? ' semester_type,' : ''} is_current, max_subjects, max_credits,
         to_char(selection_opens_at AT TIME ZONE 'UTC', ${ISO}) AS selection_opens_at,
         to_char(selection_closes_at AT TIME ZONE 'UTC', ${ISO}) AS selection_closes_at
       FROM academic_semester ORDER BY academic_year, semester_no`, []);

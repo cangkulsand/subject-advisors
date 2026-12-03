@@ -75,7 +75,7 @@ function RequestForm({ data, readOnly, onSend }: { data: SubjectRequestsPageData
     <SubjectPicker key={round} subjects={data.requestable} value={subject} onChange={value => { setSubject(value); setErrors(current => ({ ...current, subject: undefined })); }} error={errors.subject}/>
     {subject && (subject.otherRequests > 0 || subject.prerequisiteNotice.length > 0) && <div className="requests-insights">
       {subject.otherRequests > 0 && <p className="requests-demand"><span aria-hidden="true">●</span>{subject.otherRequests === 1 ? '1 other student asked for this.' : `${subject.otherRequests} other students asked for this.`}</p>}
-      {subject.prerequisiteNotice.length > 0 && <div className="requests-warning"><strong>Prerequisite not met</strong>{subject.prerequisiteNotice.map(text => <p key={text}>{text}</p>)}</div>}
+      {subject.prerequisiteNotice.length > 0 && <div className="requests-warning"><strong>Check prerequisites</strong>{subject.prerequisiteNotice.map(text => <p key={text}>{text}</p>)}</div>}
     </div>}
     <fieldset className="requests-field" aria-describedby={errors.reason ? reasonId : undefined}>
       <legend>Reason</legend>
@@ -103,7 +103,7 @@ function RequestForm({ data, readOnly, onSend }: { data: SubjectRequestsPageData
 
 const statusClass: Record<StudentSubjectRequest['status'], string> = { WAITING: 'is-waiting', ACCEPTED: 'is-accepted', DECLINED: 'is-declined', NOT_OFFERED: 'is-not-offered' };
 
-function MyRequests({ requests, canWithdraw, readOnly, onWithdraw }: { requests: StudentSubjectRequest[]; canWithdraw: boolean; readOnly: boolean; onWithdraw: (request: StudentSubjectRequest) => Promise<void> }) {
+function MyRequests({ requests, semester, canWithdraw, readOnly, onWithdraw }: { requests: StudentSubjectRequest[]; semester: string | null; canWithdraw: boolean; readOnly: boolean; onWithdraw: (request: StudentSubjectRequest) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null), [failure, setFailure] = useState('');
   const withdraw = async (request: StudentSubjectRequest) => {
     setBusy(request.requestId); setFailure('');
@@ -115,7 +115,7 @@ function MyRequests({ requests, canWithdraw, readOnly, onWithdraw }: { requests:
     {failure && <p className="requests-error" role="alert">{failure}</p>}
     {requests.length === 0 ? <p className="requests-empty">No requests yet.</p>
       : <ul className="requests-list" aria-label="My requests">{requests.map(request => {
-        const note = request.status === 'DECLINED' ? request.remark : request.status === 'ACCEPTED' ? 'Now on your Semester offerings list.' : null;
+        const note = request.status === 'DECLINED' ? request.remark : request.status === 'ACCEPTED' ? (semester ? `Approved for ${semester}.` : 'Approved.') : null;
         return <li key={request.requestId} className="requests-item">
           <div className="requests-item-main">
             <p><strong>{request.code}</strong> <span>{request.name}</span></p>
@@ -177,7 +177,7 @@ export function SubjectRequestsPage({ client }: { client: SubjectRequestsClient 
       {closed ? <section className="requests-card requests-closed"><p>{closed}</p>
         {data.window.status === 'NO_LEARNING_CENTRE' && <a href="/student/profile">Open profile</a>}</section>
         : <RequestForm data={data} readOnly={readOnly} onSend={send}/>}
-      <MyRequests requests={data.requests} canWithdraw={!closed} readOnly={readOnly} onWithdraw={withdraw}/>
+      <MyRequests requests={data.requests} semester={semester} canWithdraw={!closed} readOnly={readOnly} onWithdraw={withdraw}/>
     </>}
   </div>;
 }

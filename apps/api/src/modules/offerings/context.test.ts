@@ -382,4 +382,6 @@ it('reads the offering flag only for the coordinator target (S4-P004-005)', asyn
   const f = fixture();
   await f.reader('verified-user-a', { includePrerequisites: true });
   expect(f.query.mock.calls.some(([sql]) => sql.includes('include_in_offering_forecast'))).toBe(false);
+  // The real-database acceptance fixture has no semester_type column (review).
+  expect(f.query.mock.calls.some(([sql]) => sql.includes('semester_type'))).toBe(false);
 });
