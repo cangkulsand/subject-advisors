@@ -1,6 +1,6 @@
 # S4-P004-010: Coordinator cards on phones, plain labels, Curriculum dialogs
 
-- **Status:** on branch `feat/coordinator-cards-labels`; not merged or deployed yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-03.
 - **Owner request (2026-12-03):** Batch 1 items 4–6 of the coordinator UI review:
   4. History and Imports unusable on phones;
   5. internal codes on screen;
