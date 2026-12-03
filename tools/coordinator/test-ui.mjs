@@ -53,6 +53,7 @@ else {
     return state;
   }
   async function check(name, body, width = 1440) {
+    if (process.env.COORDINATOR_CHECK && !name.includes(process.env.COORDINATOR_CHECK)) return;
     const page = await browser.newPage({ viewport: { width, height: 960 } }); const errors = []; page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => { for (const fn of ['alert', 'confirm', 'prompt']) window[fn] = () => { throw new Error('window.' + fn + ' must not be used'); }; });
@@ -389,7 +390,7 @@ else {
       await page.getByText(/^Live student data · calculated /).waitFor();
       assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECJ1013', 'SECD2523', 'SECJ1023']);
       const table = page.getByRole('region', { name: 'Subjects table', exact: true });
-      assert.deepEqual(await table.locator('thead th').allInnerTexts(), ['Subject', 'Not taken yet', 'Eligible to take', 'Action'], 'no Uncertain column in the main table');
+      assert.deepEqual(await table.locator('thead th').allInnerTexts(), ['Subject', 'Not taken yet', 'Eligible to take', 'Action', 'Requests'], 'no Uncertain column in the main table');
       assert.deepEqual(await table.locator('tr[data-subject="SCSJ1013"] .coordinator-number').allInnerTexts(), ['78', '71'], 'not taken yet = in curriculum minus passed; eligible to take');
       assert.deepEqual(await page.locator('tr[data-subject="SECJ1013"] th > *').evaluateAll(items => items.map(item => item.textContent.trim())), ['Programming Technique I', 'SECJ1013', 'Lab · 3 credit hours'], 'name first, then code and class type');
       assert.ok(!(await page.locator('body').innerText()).includes('Potential demand'), 'the potential demand label is gone');
@@ -577,14 +578,69 @@ else {
       await pickAction(page, 'SECJ1013', 'Pending');
       await page.getByText('SECJ1013 withdrawn. 1 student who picked it will see a note.').waitFor();
     });
+    const subjectRequests = () => new Map([
+      [101, [
+        { requestId: 1, studentId: 61, studentName: 'Farah binti Omar', matricNo: 'A22EC0061', reason: 'INTEREST', notes: null, createdAt: '2026-10-02T01:00:00.000Z' },
+        { requestId: 2, studentId: 62, studentName: 'Hakim bin Salleh', matricNo: null, reason: 'GRADUATION', notes: 'My last semester', createdAt: '2026-10-05T01:00:00.000Z' },
+        { requestId: 3, studentId: 63, studentName: 'Lee Mei Ling', matricNo: 'A22EC0063', reason: 'REPEATING', notes: null, createdAt: '2026-10-03T01:00:00.000Z' },
+      ]],
+      [107, [{ requestId: 4, studentId: 61, studentName: 'Farah binti Omar', matricNo: 'A22EC0061', reason: 'TIMETABLE', notes: null, createdAt: '2026-10-02T01:00:00.000Z' }]],
+    ]);
+    await check('forecast: Requests column, a request-only subject row, the requests dialog by priority, decline and undo (S4-P004-004)', async page => {
+      const state = await mock(page, { seed: 'decided', subjectRequests: subjectRequests() });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      await page.getByRole('region', { name: 'Subjects table', exact: true }).getByRole('columnheader', { name: 'Requests', exact: true }).waitFor();
+      assert.equal((await page.getByRole('button', { name: 'View requests for SECJ1013' }).innerText()).trim(), '3');
+      assert.equal((await page.locator('tr[data-subject="SCSJ1013"] td').nth(3).innerText()).trim(), '—', 'no requests shows a dash');
+      await page.locator('tr[data-subject="SECJ2203"]').getByText('not in the forecast').waitFor();
+      await page.getByRole('button', { name: 'View requests for SECJ2203' }).waitFor();
+      await page.getByRole('button', { name: 'View requests for SECJ1013' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Requests · SECJ1013' }); await dialog.waitFor();
+      const items = dialog.getByRole('listitem'); await items.first().waitFor();
+      assert.equal(await items.count(), 3);
+      assert.match(await items.nth(0).innerText(), /Hakim bin Salleh[\s\S]*Required for graduation this semester[\s\S]*Highest priority[\s\S]*My last semester/);
+      assert.match(await items.nth(1).innerText(), /Lee Mei Ling[\s\S]*A22EC0063[\s\S]*High priority/);
+      assert.match(await items.nth(2).innerText(), /Farah binti Omar/);
+      await page.screenshot({ path: shots + 'forecast-requests-dialog-desktop.png' });
+      await dialog.getByRole('button', { name: 'Decline', exact: true }).click();
+      await dialog.getByLabel('Message to students').fill('  No lecturer this semester  ');
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await dialog.getByText('No lecturer this semester', { exact: true }).waitFor();
+      const put = state.bodies.filter(item => item.method === 'PUT' && item.path.endsWith('/offering-decisions/101/request-reply')).at(-1);
+      assert.deepEqual(put.body, { scope: scopeBody, remark: 'No lecturer this semester' });
+      await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Decline', exact: true }).waitFor();
+      assert.ok(state.requests.some(item => item.method === 'DELETE' && item.path.endsWith('/offering-decisions/101/request-reply')), 'undo sends DELETE');
+      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+    });
+
+    await check('forecast: after selection closes the requests dialog is read-only (S4-P004-004)', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'closed', subjectRequests: subjectRequests() });
+      state.requestReplies = new Map([[101, { remark: 'Offered next year', repliedBy: 'user_test', repliedAt: '2026-10-06T01:00:00.000Z' }]]);
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      await page.getByRole('button', { name: 'View requests for SECJ1013' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Requests · SECJ1013' }); await dialog.waitFor();
+      await dialog.getByText('Offered next year', { exact: true }).waitFor();
+      for (const name of ['Decline', 'Edit', 'Undo']) assert.equal(await dialog.getByRole('button', { name, exact: true }).count(), 0, name);
+    });
+
+    await check('forecast: requests dialog fits a phone (S4-P004-004)', async page => {
+      await mock(page, { seed: 'decided', subjectRequests: subjectRequests() });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      await page.getByRole('button', { name: 'View requests for SECJ1013' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Requests · SECJ1013' }); await dialog.getByRole('listitem').first().waitFor();
+      assert.ok(await page.evaluate(() => document.querySelector('dialog[open]').scrollWidth <= document.querySelector('dialog[open]').clientWidth + 1), 'no sideways scroll in the dialog');
+      await page.screenshot({ path: shots + 'forecast-requests-dialog-mobile.png' });
+    }, 390);
+
     await check('forecast: after selection closes the Picked column shows counts and the pickers dialog lists names, matric numbers and emails', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'closed' }); state.picks.set(101, pickers);
       await page.goto(base + forecastUrl); await forecastReady(page);
       assert.equal(await page.getByRole('button', { name: /^Action for / }).count(), 0, 'no dropdown');
       assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
       await page.getByRole('columnheader', { name: /^Picked/ }).waitFor();
-      assert.equal((await page.locator('tr[data-subject="SECJ1013"] td').nth(3).innerText()).replace(/\s+/g, ' ').trim().startsWith('3'), true, 'approved subject shows its count');
-      assert.equal((await page.locator('tr[data-subject="SCSJ1013"] td').nth(3).innerText()).trim(), '—', 'a pending subject shows a dash');
+      assert.equal((await page.locator('tr[data-subject="SECJ1013"] td').nth(4).innerText()).replace(/\s+/g, ' ').trim().startsWith('3'), true, 'approved subject shows its count');
+      assert.equal((await page.locator('tr[data-subject="SCSJ1013"] td').nth(4).innerText()).trim(), '—', 'a pending subject shows a dash');
       await page.screenshot({ path: shots + 'forecast-closed-picked-desktop.png' });
       const pickerRequests = () => state.requests.filter(item => /offering-decisions\/101\/pickers/.test(JSON.stringify(item))).length;
       await page.getByRole('button', { name: 'View pickers for SECJ1013' }).click();

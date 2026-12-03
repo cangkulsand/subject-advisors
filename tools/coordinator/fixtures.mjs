@@ -364,9 +364,31 @@ function decideSubject(state, subjectId, status, importBatchId = 1, byAdmin = fa
   return { before, after: status, affectedPicks };
 }
 function handleDecisions(state, route, method, url, headers, text) {
-  const match = /^offering-decisions(?:\/(audit)|\/(\d+)\/pickers)?$/.exec(route);
+  const match = /^offering-decisions(?:\/(audit)|\/(\d+)\/(pickers|requests|request-reply))?$/.exec(route);
   if (!match) return null;
   const phase = state.phase.toUpperCase();
+  // Subject requests (S4-P004-004): `subjectRequests` maps a subject to its requests; `requestReplies` holds declines.
+  const requestsOf = (id) => (state.subjectRequests?.get(id) ?? []);
+  state.requestReplies ??= new Map();
+  if (match[3] === 'request-reply') {
+    if (method !== 'PUT' && method !== 'DELETE') return failure(405, 'METHOD_NOT_ALLOWED', 'This method is not allowed.');
+    const subjectId = Number(match[2]);
+    const body = method === 'PUT' ? safeJson(text) : {};
+    const scope = method === 'PUT' ? body.scope ?? {} : scopeFromQuery(url);
+    if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
+    if (phase === 'CLOSED') return failure(409, 'SELECTION_CLOSED', 'Selection for this semester has closed; decisions are locked.');
+    if (method === 'DELETE') state.requestReplies.delete(subjectId);
+    else state.requestReplies.set(subjectId, { remark: String(body.remark).trim(), repliedBy: 'user_test', repliedAt: generatedAt });
+    return ok({ subjectId, reply: state.requestReplies.get(subjectId) ?? null });
+  }
+  if (match[3] === 'requests') {
+    if (method !== 'GET') return failure(405, 'METHOD_NOT_ALLOWED', 'This method is not allowed.');
+    if (!inScope(scopeFromQuery(url))) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
+    const subjectId = Number(match[2]); const [subjectCode, subjectName] = decisionCatalogue.get(subjectId);
+    const rank = { GRADUATION: 0, REPEATING: 1 };
+    const requests = [...requestsOf(subjectId)].sort((a, b) => (rank[a.reason] ?? 2) - (rank[b.reason] ?? 2) || a.createdAt.localeCompare(b.createdAt));
+    return ok({ scope: scopeOf, subjectId, subjectCode, subjectName, requests, reply: state.requestReplies.get(subjectId) ?? null });
+  }
   if (method === 'GET') {
     const scope = scopeFromQuery(url);
     if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
@@ -383,6 +405,10 @@ function handleDecisions(state, route, method, url, headers, text) {
     return ok({
       scope: scopeOf, semester: { ...target, ...selectionWindow(state) }, phase, asOf: new Date().toISOString(), editable: scope.targetSemesterId === 2 && phase !== 'CLOSED', decisions,
       pickCounts: [...state.picks.entries()].filter(([id, list]) => state.decisions.get(id)?.status === 'APPROVED' && list.length > 0).map(([subjectId, list]) => ({ subjectId, pickCount: list.length })),
+      requestCounts: [...(state.subjectRequests ?? new Map()).entries()].filter(([, list]) => list.length > 0).map(([subjectId, list]) => {
+        const [subjectCode, subjectName, creditHours, classType] = decisionCatalogue.get(subjectId);
+        return { subjectId, subjectCode, subjectName, creditHours, classType, requestCount: list.length };
+      }),
     });
   }
   if (method !== 'POST' || match[1] || match[2]) return failure(405, 'METHOD_NOT_ALLOWED', 'This method is not allowed.');
@@ -422,5 +448,5 @@ function historyDecisions(state, scope, pickersFor) {
     return ok({ scope, subjectId: pickersFor, subjectCode: row(found).subjectCode, subjectName: row(found).subjectName, pickCount: pickers.length, emailsAvailable: true, pickers });
   }
   const semester = [{ semesterId: 1, academicYear: '2026/2027', semesterNumber: 1, selectionOpensAt: daysFromNow(-100), selectionClosesAt: daysFromNow(-60) }, { semesterId: 4, academicYear: '2025/2026', semesterNumber: 3, selectionOpensAt: daysFromNow(-260), selectionClosesAt: daysFromNow(-220) }].find(item => item.semesterId === scope.targetSemesterId);
-  return ok({ scope, semester, phase: 'CLOSED', asOf: new Date().toISOString(), editable: false, decisions: entry.decisions.map(row), pickCounts: Object.entries(entry.picks).map(([subjectId, list]) => ({ subjectId: Number(subjectId), pickCount: list.length })) });
+  return ok({ scope, semester, phase: 'CLOSED', asOf: new Date().toISOString(), editable: false, decisions: entry.decisions.map(row), pickCounts: Object.entries(entry.picks).map(([subjectId, list]) => ({ subjectId: Number(subjectId), pickCount: list.length })), requestCounts: [] });
 }
