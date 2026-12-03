@@ -2,7 +2,7 @@
 
 - **Source decision:** the product owner, 2026-12-03.
 - **Target document:** `UTMSPACE_SRS_SDD_v2.8 (30 Nov).docx`. To be applied as SRS v2.9, keeping v2.8 unchanged.
-- **Status:** FR-H18 built as S4-P004-004. FR-C7 planned as S4-P004-005.
+- **Status:** FR-H18 built as S4-P004-004. FR-C7 built as S4-P004-005.
 
 ## Requirements
 
@@ -21,7 +21,7 @@
 
 | FR | Use case | Owner | Priority | Status |
 | --- | --- | --- | --- | --- |
-| FR-C7 | UC08 | P002 | S | Planned, S4-P004-005 |
+| FR-C7 | UC08 | P002 | S | Built in Sprint 4 (S4-P004-005) |
 | FR-H18 | UC20 | P004 | S | Built in Sprint 4 (S4-P004-004) |
 
 ## Appendix B entry
