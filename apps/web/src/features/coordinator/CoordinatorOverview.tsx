@@ -12,12 +12,15 @@ function ScopeCard({ client, context, scope }: { client: CoordinatorClient; cont
   const programme = context.programmes.find(item => item.programmeId === scope.programmeId);
   const centre = context.learningCentres.find(item => item.learningCentreId === scope.learningCentreId);
   const name = `${programme?.programmeCode ?? 'Programme'} · ${centre?.centreCode ?? 'Centre'}`;
-  const rows = forecast.data && decisions.data ? buildRows(forecast.data, decisions.data.decisions) : null;
+  // The server forecasts its own next semester; when that is not the context's semester, the counts would mix two semesters (review).
+  const shifted = forecast.data !== undefined && forecast.data !== null && forecast.data.targetSemesterId !== scope.targetSemesterId;
+  const rows = forecast.data && decisions.data && !shifted ? buildRows(forecast.data, decisions.data.decisions) : null;
   return <li className="admin-card coordinator-scope-card">
     <div className="coordinator-scope-card-head"><div><h2>{name}</h2><p className="admin-muted">{programme?.programmeName}{centre ? ` · ${centre.centreName}` : ''}</p></div>
       <AppLink className="admin-button admin-primary coordinator-decide" href={scopeHref('/coordinator/forecasts', scope)} aria-label={`Decide ${name}`}>Decide</AppLink></div>
-    <Panel error={forecast.error ?? decisions.error} retry={() => { forecast.retry(); decisions.retry(); }} label="status">
-      {rows && decisions.data ? <StateBar set={decisions.data} rows={rows}/> : <p className="admin-loading" role="status">Loading…</p>}
+    <Panel error={forecast.error ?? decisions.error} retry={() => { if (forecast.error) forecast.retry(); if (decisions.error) decisions.retry(); }} label="status">
+      {shifted ? <p className="admin-notice" role="status">The semester changed. Open Decide to see it.</p>
+        : rows && decisions.data ? <StateBar set={decisions.data} rows={rows}/> : <p className="admin-loading" role="status">Loading…</p>}
     </Panel>
   </li>;
 }

@@ -94,7 +94,7 @@ export function AdvicePanel({ client, scope, editable, onPick, decide }: { clien
           <div className="coordinator-advice-lane-head"><span className="coordinator-advice-lane-icon">{icon}</span>
             <div><h3>{title}</h3><p>{hint}</p></div><span className="coordinator-advice-lane-count">{advice.ranking.counts[group]}</span></div>
           <ul>{advice.ranking.subjects.filter(s => s.group === group).map((s, index) => {
-            const note = advice.notes[s.subjectCode], decided = differs(s);
+            const note = advice.notes[s.subjectCode], decided = differs(s), control = decide?.(s.subjectId) ?? null;
             return <li key={s.subjectCode} data-subject={s.subjectCode} style={{ '--advice-delay': `${Math.min(index, 8) * 60}ms` } as CSSProperties}>
               <button type="button" className="coordinator-advice-subject" onClick={() => onPick(s.subjectCode)}>
                 <span className="coordinator-advice-code">{s.subjectCode}</span> <span className="coordinator-advice-name">{s.subjectName}</span></button>
@@ -102,9 +102,9 @@ export function AdvicePanel({ client, scope, editable, onPick, decide }: { clien
               <p className="coordinator-advice-meta">
                 {meta(s) && <span>{meta(s)}</span>}
                 {s.group === 'NEAR_GRADUATION' && s.belowMinimum && <span className="coordinator-advice-flag"><AlertIcon/>Below minimum</span>}
-                {decided && !decide && <span className="admin-pill coordinator-pill-muted">{decided}</span>}
+                {decided && !control && <span className="admin-pill coordinator-pill-muted">{decided}</span>}
               </p>
-              {decide && <div className="coordinator-advice-decide">{decide(s.subjectId)}</div>}
+              {control && <div className="coordinator-advice-decide">{control}</div>}
               {note && <details className="coordinator-advice-why"><summary>Why</summary><p>{note.ai && <AiLabel/>}<span>{note.text}</span></p></details>}
             </li>;
           })}</ul>

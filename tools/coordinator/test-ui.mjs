@@ -1179,6 +1179,12 @@ else {
       await cards.first().getByRole('link', { name: 'Decide SECJ · KL', exact: true }).click();
       await page.waitForURL('**/coordinator/forecasts?programmeId=5&learningCentreId=1'); await forecastReady(page);
     });
+    await check('overview: no counts when the server forecasts another semester (S4-P004-011 review)', async page => {
+      await mock(page, { seed: 'decided', liveTargetShift: true }); await page.goto(base + '/coordinator');
+      const cards = page.getByRole('list', { name: 'Your programmes' }).locator(':scope > li');
+      await cards.first().getByText('The semester changed. Open Decide to see it.', { exact: true }).waitFor();
+      assert.equal(await page.locator('.coordinator-state').count(), 0, 'no counts mixed across semesters');
+    });
     await check('overview: no assignment says how to get one (S4-P004-011)', async page => {
       await mock(page, { noAssignments: true }); await page.goto(base + '/coordinator');
       await page.getByText('You are not assigned to any programme and learning centre yet. Ask a system administrator to assign you in Coordinators.', { exact: true }).waitFor();
