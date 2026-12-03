@@ -4,7 +4,7 @@ import { InfoTip } from '../../components/info-tip/InfoTip';
 export const HELP = {
   notTakenYet: 'Students whose curriculum includes the subject and who have not passed it or been exempted.',
   eligible: 'Students who have not taken the subject and meet its prerequisites according to their records. This is the number you decide on; it is a forecast, not registration.',
-  action: 'Pending subjects are not shown to students. Approved subjects are offered when selection opens. Removed subjects are listed beside the table and can be added back.',
+  action: 'Approved subjects are offered to students. Pending and not offered subjects are hidden. Press the chosen button again to undo.',
   picked: 'Students who picked this subject before selection closed. A pick is not a registration.',
   counted: 'Students counted as eligible to take the subject.',
   nearGraduation: 'Counted students who can finish their programme within two semesters at the maximum credit load, so they are likely to register.',
