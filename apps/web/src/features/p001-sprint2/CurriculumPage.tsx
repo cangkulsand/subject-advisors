@@ -1,4 +1,4 @@
-import { useEffect,useRef,useState,type FormEvent,type KeyboardEvent } from 'react';
+import { useEffect,useLayoutEffect,useRef,useState,type FormEvent,type KeyboardEvent,type ReactNode } from 'react';
 import type { Catalogue,CurriculumSnapshot,CurriculumSubject,Dependency,LinkKind,SemesterType } from '../../../../api/src/modules/p001-sprint2/contracts';
 import { errorMessage } from '../profile/client';
 import type { Sprint2Client } from './client';
@@ -11,8 +11,20 @@ type Removal = CurriculumSnapshot & { removed?: { scenarioRows: number; prerequi
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const blankSubject={existingSubjectId:'',code:'',name:'',credits:'',category:'',compulsory:false,semesterTypes:[] as SemesterType[],confirmSharedChanges:false};
 const blankLink={from:'',required:'',kind:'MANDATORY' as LinkKind};
-const labels:Record<LinkKind,string>={MANDATORY:'Mandatory prerequisite',COREQUISITE:'Co-requisite / concurrent study',RECOMMENDED:'Recommended prior knowledge (advisory)'};
-const ACTIONS=[{id:'subjects',label:'Subject List'},{id:'create',label:'Create Subject'},{id:'relationships',label:'Prerequisite List'},{id:'prerequisites',label:'Manage Prerequisites'}] as const;
+const labels:Record<LinkKind,string>={MANDATORY:'Prerequisite',COREQUISITE:'Co-requisite',RECOMMENDED:'Recommended'};
+const ACTIONS=[{id:'subjects'},{id:'create'},{id:'relationships'},{id:'prerequisites'}] as const;
+/** S4-P004-010: plain category names; the stored value stays the code. */
+const CATEGORIES:Array<[string,string]>=[['CORE','Core'],['ELECTIVE','Elective'],['FYP1','Final year project 1'],['FYP2','Final year project 2'],['INDUSTRIAL_TRAINING','Industrial training']];
+const plainWord=(value:string)=>value?value.charAt(0).toUpperCase()+value.slice(1).toLowerCase().replace(/_/g,' '):value;
+const categoryLabel=(value:string)=>CATEGORIES.find(([code])=>code===value)?.[1]??plainWord(value);
+const semesterLabel=(type:SemesterType)=>type==='NORMAL'?'Normal':'Short';
+/** An in-page modal (no window.confirm): focus moves in, Escape cancels, focus returns to the opener on close. */
+function PageDialog({title,onCancel,children}:{title:string;onCancel:()=>void;children:ReactNode}){
+  const ref=useRef<HTMLDialogElement>(null),titleId=useRef('s2-dialog-'+Math.random().toString(36).slice(2)).current;
+  useLayoutEffect(()=>{const opener=document.activeElement as HTMLElement|null;ref.current?.showModal();ref.current?.querySelector<HTMLElement>('textarea, button.admin-primary, button.admin-danger')?.focus();
+    return()=>{if(ref.current?.open)ref.current.close();if(opener?.isConnected)opener.focus();};},[]);
+  return <dialog ref={ref} className="admin-reason-dialog" aria-labelledby={titleId} aria-modal="true" onCancel={e=>{e.preventDefault();onCancel();}}><h2 id={titleId}>{title}</h2>{children}</dialog>;
+}
 type Action=typeof ACTIONS[number]['id'];
 /** Harraz's curriculum editor. S3-P004-041: every change needs a reason; Remove subject; coordinators see shared fields locked. */
 export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sprint2Client;initialCurriculumId?:string;role?:'admin'|'coordinator'}) {
@@ -20,10 +32,11 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
   const [attempt,setAttempt]=useState(0),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState('');
   const [draft,setDraft]=useState({...blankSubject}),[editing,setEditing]=useState<number|null>(null),[link,setLink]=useState({...blankLink}),[linkId,setLinkId]=useState<number|null>(null);
   const [prerequisites,setPrerequisites]=useState<CurriculumSubject[]>([]),[prerequisiteSearch,setPrerequisiteSearch]=useState('');
-  const [review,setReview]=useState<{summary:string;run:(reason:string)=>Promise<Removal>;done?:string|((result:Removal)=>string)}|null>(null),[reason,setReason]=useState('');
+  const [review,setReview]=useState<{title:string;confirm:'Save'|'Remove';summary:string;run:(reason:string)=>Promise<Removal>;done?:string|((result:Removal)=>string)}|null>(null),[reason,setReason]=useState('');
+  const [discard,setDiscard]=useState<(()=>void)|null>(null);
   const seeded=useRef(false);
   const [action,setAction]=useState<Action>('subjects'),[subjectSearch,setSubjectSearch]=useState('');
-  const reviewHeading=useRef<HTMLHeadingElement>(null),alert=useRef<HTMLParagraphElement>(null),workspaceHeading=useRef<HTMLHeadingElement>(null),pendingScroll=useRef(false);
+  const alert=useRef<HTMLParagraphElement>(null),workspaceHeading=useRef<HTMLHeadingElement>(null),pendingScroll=useRef(false);
   const dirty=JSON.stringify(draft)!==JSON.stringify(blankSubject)||JSON.stringify(link)!==JSON.stringify(blankLink)||editing!==null||linkId!==null||prerequisites.length>0||prerequisiteSearch!=='';
   useEffect(()=>{const c=new AbortController();api<Catalogue>('/curricula',{signal:c.signal}).then(v=>{if(!c.signal.aborted){setCatalogue(v);if(initialCurriculumId&&!seeded.current&&v.curricula.some(x=>String(x.curriculumId)===initialCurriculumId)){seeded.current=true;setId(initialCurriculumId);}}}).catch(e=>{if(!c.signal.aborted)setError(errorMessage(e));});return()=>c.abort();},[api,attempt]);
   useEffect(()=>{
@@ -32,16 +45,18 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
     api<CurriculumSnapshot>('/curricula/'+id,{signal:c.signal}).then(v=>{if(!c.signal.aborted)setSnapshot(v);}).catch(e=>{if(!c.signal.aborted)setError(errorMessage(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
     return()=>c.abort();
   },[api,id,attempt]);
-  useEffect(()=>{if(review)reviewHeading.current?.focus();},[review]);
   useEffect(()=>{if(error)alert.current?.focus();},[error]);
   useEffect(()=>{if(!pendingScroll.current)return;pendingScroll.current=false;workspaceHeading.current?.scrollIntoView({block:'start',behavior:'auto'});},[action]);
   useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
   function reset(){setDraft({...blankSubject});setEditing(null);setLink({...blankLink});setLinkId(null);setPrerequisites([]);setPrerequisiteSearch('');setReview(null);setReason('');}
-  function changeCurriculum(value:string){if(dirty&&!window.confirm('Discard unsaved curriculum changes?'))return;reset();setId(value);setAction('subjects');setSuccess('');setSubjectSearch('');}
-  function selectAction(next:Action){if(next===action||busy||review)return;if(dirty&&!window.confirm('Discard unsaved curriculum changes?'))return;reset();setAction(next);setError('');setSuccess('');pendingScroll.current=true;}
+  /** Runs `proceed` at once, or after "Discard changes?" when the form has unsaved changes (S4-P004-010: no browser popups). */
+  function guard(proceed:()=>void){if(dirty)setDiscard(()=>proceed);else proceed();}
+  function changeCurriculum(value:string){guard(()=>{reset();setId(value);setAction('subjects');setSuccess('');setSubjectSearch('');});}
+  function selectAction(next:Action){if(next===action||busy||review)return;guard(()=>{reset();setAction(next);setError('');setSuccess('');pendingScroll.current=true;});}
   function focusWorkspace(){const el=workspaceHeading.current;if(!el)return;el.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});el.focus({preventScroll:true});}
-  function editSubject(s:CurriculumSubject){if(dirty&&!window.confirm('Replace unsaved changes with this subject?'))return;reset();setDraft({existingSubjectId:'',code:s.code,name:s.name,credits:String(s.credits),category:s.category,compulsory:s.compulsory,semesterTypes:[...s.semesterTypes],confirmSharedChanges:false});setEditing(s.mappingId);setAction('create');setError('');setSuccess('');focusWorkspace();}
-  function editLink(l:Dependency){if(dirty&&!window.confirm('Replace unsaved changes with this relationship?'))return;reset();setLink({from:String(l.from),required:String(l.required),kind:l.kind});setLinkId(l.id);setAction('prerequisites');setError('');focusWorkspace();}
+  function editSubject(s:CurriculumSubject){guard(()=>openSubject(s));}
+  function openSubject(s:CurriculumSubject){reset();setDraft({existingSubjectId:'',code:s.code,name:s.name,credits:String(s.credits),category:s.category,compulsory:s.compulsory,semesterTypes:[...s.semesterTypes],confirmSharedChanges:false});setEditing(s.mappingId);setAction('create');setError('');setSuccess('');focusWorkspace();}
+  function editLink(l:Dependency){guard(()=>{reset();setLink({from:String(l.from),required:String(l.required),kind:l.kind});setLinkId(l.id);setAction('prerequisites');setError('');focusWorkspace();});}
   function tabKeys(e:KeyboardEvent){const ids=ACTIONS.map(a=>'s2-tab-'+a.id);const focused=ids.indexOf((e.currentTarget as HTMLElement).id);if(focused<0)return;let next:number|undefined;
     if(e.key==='ArrowRight')next=(focused+1)%ids.length;else if(e.key==='ArrowLeft')next=(focused+ids.length-1)%ids.length;
     else if(e.key==='Home')next=0;else if(e.key==='End')next=ids.length-1;
@@ -57,28 +72,28 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
       if(!Number.isInteger(Number(draft.credits))||Number(draft.credits)<0)return fail('Credit hours must be a nonnegative whole number.');
       if(creating&&catalogue?.subjects.some(s=>s.code.toLowerCase()===draft.code.trim().toLowerCase()))return fail('That subject code already exists in the catalogue. Attach it with "Existing catalogue subject" or choose a different code.');
     }
-    if(!draft.category.trim())return fail('Classification is required.');
-    if(!draft.semesterTypes.length)return fail('Select at least one permitted semester type.');
+    if(!draft.category.trim())return fail('Choose a category.');
+    if(!draft.semesterTypes.length)return fail('Choose at least one semester.');
     if(creating&&prerequisites.some(p=>!snapshot.data.subjects.some(s=>s.mappingId===p.mappingId&&s.code===p.code)))return fail('A selected prerequisite is no longer in this curriculum. Remove it and select it again.');
     const body={...draft,existingSubjectId:draft.existingSubjectId?Number(draft.existingSubjectId):null,credits:attached?0:Number(draft.credits),revision:snapshot.revision,
       ...(creating?{prerequisites:prerequisites.map(s=>({mappingId:s.mappingId,code:s.code}))}:{})};
     const nameLabel=(attached?attached.name:draft.name.trim())||'—';
     const prerequisiteText=creating?(prerequisites.length?' Initial mandatory prerequisites: '+prerequisites.map(s=>s.name+' ('+s.code+')').join(', ')+'.':' No initial prerequisites.'):'';
-    setReview({summary:`${creating?'Create':'Update'} ${nameLabel} (${attached?attached.code:draft.code.trim()}): ${attached?attached.credits:draft.credits} credit hours, ${draft.category}, ${draft.compulsory?'compulsory':'optional / elective'}, permitted in ${draft.semesterTypes.join(' and ')}, in ${snapshot.data.programme} · ${snapshot.data.version}. Subject code, name and credits are shared across curriculum versions.${prerequisiteText}`,
+    setReview({title:'Save subject',confirm:'Save',summary:`${creating?'Create':'Update'} ${nameLabel} (${attached?attached.code:draft.code.trim()}): ${attached?attached.credits:draft.credits} credits, ${categoryLabel(draft.category)}, ${draft.compulsory?'compulsory':'elective'}, ${draft.semesterTypes.map(semesterLabel).join(' and ')} semester, in ${snapshot.data.programme} · ${snapshot.data.version}.${prerequisiteText}`,
       done:creating?'Subject created and saved.'+(prerequisites.length?' Initial prerequisites: '+prerequisites.map(s=>s.name+' ('+s.code+')').join(', ')+'.':''):undefined,
       run:reason=>api('/curricula/'+id+'/subjects'+(editing===null?'':'/'+editing),{method:creating?'POST':'PUT',body:{...body,reason}})});setError('');setSuccess('');
   }
   function saveLink(e:FormEvent){e.preventDefault();if(!snapshot)return;
-    setReview({summary:`Save ${labels[link.kind]}: ${name(Number(link.from))} requires ${name(Number(link.required))}.`,run:reason=>api('/curricula/'+id+'/dependencies'+(linkId===null?'':'/'+linkId),{method:linkId===null?'POST':'PUT',body:{revision:snapshot.revision,from:Number(link.from),required:Number(link.required),kind:link.kind,reason}})});setError('');setSuccess('');
+    setReview({title:'Save prerequisite',confirm:'Save',summary:`${labels[link.kind]}: ${name(Number(link.from))} requires ${name(Number(link.required))}.`,run:reason=>api('/curricula/'+id+'/dependencies'+(linkId===null?'':'/'+linkId),{method:linkId===null?'POST':'PUT',body:{revision:snapshot.revision,from:Number(link.from),required:Number(link.required),kind:link.kind,reason}})});setError('');setSuccess('');
   }
-  function remove(l:Dependency){if(!snapshot)return;if(dirty&&!window.confirm('Discard form changes before removing this relationship?'))return;reset();
-    setReview({summary:`Remove ${labels[l.kind]}: ${name(l.from)} requires ${name(l.required)}.`,run:reason=>api('/curricula/'+id+'/dependencies/'+l.id,{method:'DELETE',body:{revision:snapshot.revision,reason}})});setError('');setSuccess('');
+  function remove(l:Dependency){if(!snapshot)return;guard(()=>{reset();
+    setReview({title:'Remove prerequisite',confirm:'Remove',summary:`${labels[l.kind]}: ${name(l.from)} requires ${name(l.required)}.`,run:reason=>api('/curricula/'+id+'/dependencies/'+l.id,{method:'DELETE',body:{revision:snapshot.revision,reason}})});setError('');setSuccess('');});
   }
   /** Subject removal (S3-P004-041): a true delete from this curriculum; the server refuses it while students picked or planned the subject. */
-  function removeSubject(s:CurriculumSubject){if(!snapshot)return;if(dirty&&!window.confirm('Discard form changes before removing this subject?'))return;reset();
-    setReview({summary:`Remove ${s.name} (${s.code}) from ${snapshot.data.programme} · ${snapshot.data.version}. Its prerequisite links and semester rules are removed, and students' what-if scenario rows for it are cleared. Students' academic records are kept, and the subject stays in other curricula.`,
+  function removeSubject(s:CurriculumSubject){if(!snapshot)return;guard(()=>{reset();
+    setReview({title:'Remove subject',confirm:'Remove',summary:`Remove ${s.name} (${s.code}) from ${snapshot.data.programme} · ${snapshot.data.version}. Its prerequisite links and semester rules are removed, and students' what-if scenario rows for it are cleared. Students' academic records are kept, and the subject stays in other curricula.`,
       done:result=>`Subject removed. ${count(result.removed?.prerequisiteLinks??0,'prerequisite link','prerequisite links')} and ${count(result.removed?.scenarioRows??0,'what-if scenario row','what-if scenario rows')} were cleared.`,
-      run:reason=>api<Removal>('/curricula/'+id+'/subjects/'+s.mappingId,{method:'DELETE',body:{revision:snapshot.revision,reason}})});setError('');setSuccess('');
+      run:reason=>api<Removal>('/curricula/'+id+'/subjects/'+s.mappingId,{method:'DELETE',body:{revision:snapshot.revision,reason}})});setError('');setSuccess('');});
   }
   async function confirm(){const clean=normaliseReason(reason);if(!review||busy||!clean)return;setBusy(true);setError('');
     try{const done=review.done;const result=await review.run(clean);setSnapshot({revision:result.revision,data:result.data});reset();setSuccess(typeof done==='function'?done(result):done??'Curriculum change saved.');
@@ -96,19 +111,21 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
   // Coordinators may not change code, name or credits of a subject other programmes use (owner option 1); the server enforces it too.
   const lockedBy=role==='coordinator'&&editing!==null?(snapshot?.data.subjects.find(x=>x.mappingId===editing)?.lockedBy??[]):[];
   const locked=lockedBy.length>0;
-  return <><header className="admin-page-heading"><div><h1>Curriculum &amp; Subjects</h1><p>Maintain the selected curriculum’s subjects, relationships and permitted semester types.</p></div></header>
+  const tabLabel=(a:Action)=>a==='subjects'?'Subjects':a==='create'?(editing===null?'Add subject':'Edit subject'):a==='relationships'?'Prerequisites':(linkId===null?'Add prerequisite':'Edit prerequisite');
+  return <><header className="admin-page-heading"><div><h1>Curriculum &amp; Subjects</h1><p>Subjects and prerequisites.</p></div></header>
   <section className="admin-card admin-curriculum" aria-label="Curriculum management">
-    <p className="admin-muted">Use verified programme rules. Mandatory prerequisites, concurrent study and advisory prior knowledge are separate relationship types.</p>
     {error&&<p ref={alert} tabIndex={-1} role="alert" className="admin-form-error">{error}</p>}{success&&<p role="status" className="admin-success">{success}</p>}
     <div className="admin-curriculum-selector"><label className="admin-field">Curriculum<select aria-label="Curriculum" value={id} disabled={disabled} onChange={e=>changeCurriculum(e.target.value)}><option value="">Select an existing curriculum</option>{catalogue?.curricula.map(c=><option key={c.curriculumId} value={c.curriculumId}>{c.programme} · {c.version}</option>)}</select></label>
-      <button disabled={disabled} onClick={()=>{if(dirty&&!window.confirm('Discard unsaved changes and reload?'))return;reset();setAttempt(n=>n+1);setSuccess('');}}>Reload saved data</button></div>
+      <button disabled={disabled} onClick={()=>guard(()=>{reset();setAttempt(n=>n+1);setSuccess('');})}>Reload</button></div>
     {!catalogue&&!error&&<p role="status" className="admin-loading">Loading curricula…</p>}{catalogue&&!catalogue.curricula.length&&<p className="admin-muted">No curricula are configured. The programme/curriculum foundation must be supplied before managing subjects.</p>}{loading&&<p role="status" className="admin-loading">Loading curriculum…</p>}
-    {review&&<section className="admin-curriculum-review" aria-label="Review change"><h2 ref={reviewHeading} tabIndex={-1}>Review change</h2><p>{review.summary}</p><label className="admin-field">Reason (recorded in the audit log)<textarea required maxLength={ADMIN_REASON_MAX_LENGTH} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label><div className="admin-curriculum-actions"><button className="admin-primary" disabled={busy||!normaliseReason(reason)} onClick={()=>void confirm()}>{busy?'Saving…':'Confirm save'}</button><button disabled={busy} onClick={()=>setReview(null)}>Back to editing</button></div></section>}
+    {review&&<PageDialog title={review.title} onCancel={()=>{if(!busy)setReview(null);}}><p className="admin-dialog-text">{review.summary}</p><label className="admin-field">Reason (recorded in the audit log)<textarea required maxLength={ADMIN_REASON_MAX_LENGTH} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label>
+      <div className="admin-dialog-actions"><button type="button" disabled={busy} onClick={()=>setReview(null)}>Back</button><button type="button" className={review.confirm==='Remove'?'admin-danger':'admin-primary'} disabled={busy||!normaliseReason(reason)} onClick={()=>void confirm()}>{busy?'Saving…':review.confirm}</button></div></PageDialog>}
+    {discard&&<PageDialog title="Discard changes?" onCancel={()=>setDiscard(null)}><div className="admin-dialog-actions"><button type="button" onClick={()=>setDiscard(null)}>Keep editing</button><button type="button" className="admin-danger" onClick={()=>{const proceed=discard;setDiscard(null);proceed();}}>Discard</button></div></PageDialog>}
     {snapshot&&<>
       <h2 ref={workspaceHeading} tabIndex={-1}>{snapshot.data.programme} · {snapshot.data.version}</h2>
       <div className="admin-curriculum-workspace">
       <div className="admin-curriculum-tabs" role="tablist" aria-label="Curriculum actions" aria-orientation="horizontal">
-        {ACTIONS.map(a=><button role="tab" key={a.id} id={'s2-tab-'+a.id} aria-selected={action===a.id} aria-controls={'s2-panel-'+a.id} tabIndex={action===a.id?0:-1} disabled={disabled} onClick={()=>selectAction(a.id)} onKeyDown={tabKeys}>{a.label}</button>)}
+        {ACTIONS.map(a=><button role="tab" key={a.id} id={'s2-tab-'+a.id} aria-selected={action===a.id} aria-controls={'s2-panel-'+a.id} tabIndex={action===a.id?0:-1} disabled={disabled} onClick={()=>selectAction(a.id)} onKeyDown={tabKeys}>{tabLabel(a.id)}</button>)}
       </div>
       <div className="admin-curriculum-panes">
       <div role="tabpanel" id="s2-panel-subjects" aria-labelledby="s2-tab-subjects" hidden={action!=='subjects'}>
@@ -116,41 +133,40 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
         <dl className="admin-credit-lines"><div><dt>Compulsory subjects</dt><dd>{check.compulsory}</dd></div>{check.groups.filter(g=>!g.unmet).map(g=><div key={g.type}><dt>{g.label}</dt><dd>+{g.extra}</dd></div>)}</dl>
         <p className={check.status==='MATCHES'?'admin-success':'admin-notice'} role="status">{check.status==='NOT_SET'?check.summary:`Minimum to graduate ${check.minimum} · ${check.summary}`}</p>
         {check.groups.filter(g=>g.unmet).map(g=><p key={g.type} className="admin-notice">{g.unmet}</p>)}
-        <p className="admin-muted">A warning only: saving is never blocked. The minimum takes the compulsory subjects and the cheapest subjects that meet each requirement group.</p></section>}
+</section>}
       <section><h2>Curriculum subjects</h2>{snapshot.data.subjects.length?<>
         <TableToolbar label="Search curriculum subjects"><SearchField label="Search subjects" value={subjectSearch} onChange={setSubjectSearch} placeholder="Search by code or name" maxLength={100}/>{subjectSearch&&<ClearFilters onClear={()=>setSubjectSearch('')}/>}</TableToolbar>
-        {!shownSubjects.length?<p className="admin-muted">No subjects match the search.</p>:<SetupTable numbered count={{ total: snapshot.data.subjects.length, one: 'subject', many: 'subjects' }} label="Curriculum subjects" headings={['Code','Name','Credits','Classification','Type','Permitted semesters','Actions']}>{shownSubjects.map(s=><tr key={s.mappingId}><td>{s.code}</td><td><strong>{s.name}</strong></td><td className="admin-number">{s.credits}</td><td>{s.category}</td><td>{s.compulsory?'Compulsory':'Optional / elective'}</td><td>{s.semesterTypes.join(', ')||'Not configured'}</td><td><div className="admin-curriculum-actions"><button disabled={disabled} onClick={()=>editSubject(s)} aria-label={'Edit subject '+s.code}>Edit</button><button disabled={disabled} onClick={()=>removeSubject(s)} aria-label={'Remove subject '+s.code}>Remove</button></div></td></tr>)}</SetupTable>}</>:<p className="admin-muted">No subjects are mapped to this curriculum yet.</p>}</section>
+        {!shownSubjects.length?<p className="admin-muted">No subjects match the search.</p>:<SetupTable numbered count={{ total: snapshot.data.subjects.length, one: 'subject', many: 'subjects' }} label="Curriculum subjects" headings={['Code','Name','Credits','Category','Type','Semesters','Actions']}>{shownSubjects.map(s=><tr key={s.mappingId}><td>{s.code}</td><td><strong>{s.name}</strong></td><td className="admin-number">{s.credits}</td><td>{categoryLabel(s.category)}</td><td>{s.compulsory?'Compulsory':'Elective'}</td><td>{s.semesterTypes.map(semesterLabel).join(', ')||'Not set'}</td><td><div className="admin-curriculum-actions"><button disabled={disabled} onClick={()=>editSubject(s)} aria-label={'Edit subject '+s.code}>Edit</button><button disabled={disabled} onClick={()=>removeSubject(s)} aria-label={'Remove subject '+s.code}>Remove</button></div></td></tr>)}</SetupTable>}</>:<p className="admin-muted">No subjects are mapped to this curriculum yet.</p>}</section>
       </div>
       <div role="tabpanel" id="s2-panel-create" aria-labelledby="s2-tab-create" hidden={action!=='create'}>
-      <form onSubmit={saveSubject} className="admin-form"><h2>{editing===null?'Create subject (UC24)':'Edit existing subject (UC06)'}</h2><fieldset disabled={disabled} className="admin-setup-fields"><legend>Subject and classification</legend>
+      <form onSubmit={saveSubject} className="admin-form"><h2>{editing===null?'Add subject':'Edit subject'}</h2><fieldset disabled={disabled} className="admin-setup-fields"><legend>Subject and classification</legend>
         <div className="admin-curriculum-grid">{editing===null&&<label className="admin-field">Existing catalogue subject (optional)<select aria-label="Existing catalogue subject (optional)" value={draft.existingSubjectId} onChange={e=>setDraft(d=>({...d,existingSubjectId:e.target.value}))}><option value="">Create a new subject</option>{catalogue?.subjects.map(s=><option key={s.subjectId} value={s.subjectId}>{s.name} — {s.code} ({s.credits} credits)</option>)}</select></label>}
           {!draft.existingSubjectId&&<><label className="admin-field">Subject code<input required maxLength={20} readOnly={locked} aria-describedby={locked?'s2-locked':undefined} value={draft.code} onChange={e=>setDraft(d=>({...d,code:e.target.value}))}/></label><label className="admin-field">Subject name<input required maxLength={255} readOnly={locked} aria-describedby={locked?'s2-locked':undefined} value={draft.name} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label><label className="admin-field">Credit hours<input type="number" min={0} max={2147483647} step={1} required readOnly={locked} aria-describedby={locked?'s2-locked':undefined} value={draft.credits} onChange={e=>setDraft(d=>({...d,credits:e.target.value}))}/></label></>}
           {locked&&<p className="admin-muted" id="s2-locked">Also used by {lockedBy.join(', ')}. Ask its coordinator or the admin.</p>}
-          <label className="admin-field">Classification<input required maxLength={50} list="s2-categories" value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value}))}/><datalist id="s2-categories">{['CORE','ELECTIVE','FYP1','FYP2','INDUSTRIAL_TRAINING'].map(c=><option key={c} value={c}/>)}</datalist></label>
+          <label className="admin-field">Category<select required aria-label="Category" value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value}))}><option value="">Choose…</option>{CATEGORIES.map(([code,label])=><option key={code} value={code}>{label}</option>)}{draft.category&&!CATEGORIES.some(([code])=>code===draft.category)&&<option value={draft.category}>{plainWord(draft.category)}</option>}</select></label>
         </div><label className="admin-check"><input type="checkbox" checked={draft.compulsory} onChange={e=>setDraft(d=>({...d,compulsory:e.target.checked}))}/>Compulsory subject in this curriculum</label>
-        <fieldset className="admin-checks"><legend>Permitted semester types</legend>{(['NORMAL','SHORT'] as const).map(type=><label className="admin-check" key={type}><input type="checkbox" checked={draft.semesterTypes.includes(type)} onChange={e=>setDraft(d=>({...d,semesterTypes:e.target.checked?[...d.semesterTypes,type]:d.semesterTypes.filter(t=>t!==type)}))}/>{type==='NORMAL'?'Normal semester (1 or 2)':'Short semester (3)'}</label>)}<p className="admin-muted">Configure the verified subject rule explicitly. Two-credit subjects normally use the short semester; Final Year Project 1 may have a normal-semester exception. Credit value alone does not establish availability.</p></fieldset>
+        <fieldset className="admin-checks"><legend>Semesters</legend>{(['NORMAL','SHORT'] as const).map(type=><label className="admin-check" key={type}><input type="checkbox" checked={draft.semesterTypes.includes(type)} onChange={e=>setDraft(d=>({...d,semesterTypes:e.target.checked?[...d.semesterTypes,type]:d.semesterTypes.filter(t=>t!==type)}))}/>{type==='NORMAL'?'Normal (1 or 2)':'Short (3)'}</label>)}</fieldset>
         {editing===null&&<fieldset className="admin-setup-fields"><legend>Initial prerequisites (optional)</legend>
           {snapshot.data.subjects.length?<>
             <label className="admin-field">Search prerequisites<input aria-label="Search prerequisites" value={prerequisiteSearch} onChange={e=>setPrerequisiteSearch(e.target.value)} placeholder="Type a subject name or code"/></label>
             {prerequisiteQuery&&<ul className="admin-curriculum-picks">{prerequisiteMatches.map(s=><li key={s.mappingId}><div className="admin-identity"><strong>{s.name}</strong><code>{s.code}</code></div><button type="button" onClick={()=>{setPrerequisites(list=>[...list,s]);setPrerequisiteSearch('');}}>Add prerequisite</button></li>)}
               {!prerequisiteMatches.length&&<li><p>No subjects in this curriculum match the search. Clear the search to continue.</p></li>}</ul>}
             {prerequisites.length?<ul className="admin-curriculum-picks" aria-label="Selected prerequisites">{prerequisites.map(s=><li key={s.mappingId}><div className="admin-identity"><strong>{s.name}</strong><code>{s.code}</code></div><button type="button" onClick={()=>setPrerequisites(list=>list.filter(item=>item.mappingId!==s.mappingId))} aria-label={'Remove prerequisite '+s.code}>Remove</button></li>)}</ul>
-              :<p className="admin-muted">No prerequisites selected. The subject can be created without prerequisites.</p>}
-            <p className="admin-muted">Prerequisites must already be subjects of this curriculum and are saved as mandatory links. Typed search text alone is never saved; resolve or clear the search before reviewing.</p>
+              :<p className="admin-muted">None selected.</p>}
           </>:<p className="admin-muted">This curriculum has no existing subjects, so no initial prerequisites can be selected.</p>}
         </fieldset>}
         {editing!==null&&<label className="admin-check"><input required type="checkbox" checked={draft.confirmSharedChanges} onChange={e=>setDraft(d=>({...d,confirmSharedChanges:e.target.checked}))}/>I understand that code, name and credit changes affect every curriculum using this subject.</label>}
-      </fieldset><div className="admin-curriculum-actions"><button className="admin-primary" disabled={disabled} type="submit">Review subject change</button><button disabled={busy} type="button" onClick={reset}>Cancel changes</button></div></form>
+      </fieldset><div className="admin-curriculum-actions"><button className="admin-primary" disabled={disabled} type="submit">Save</button><button disabled={busy} type="button" onClick={reset}>Cancel</button></div></form>
       </div>
       <div role="tabpanel" id="s2-panel-relationships" aria-labelledby="s2-tab-relationships" hidden={action!=='relationships'}>
-      <section><h2>Saved relationships</h2>{snapshot.data.links.length?<SetupTable label="Saved relationships" headings={['Dependent subject','Relationship','Required or related subject','Actions']}>{snapshot.data.links.map(l=><tr key={l.id}><td><strong>{name(l.from)}</strong></td><td>{labels[l.kind]}</td><td>{name(l.required)}</td><td><div className="admin-curriculum-actions"><button disabled={disabled} onClick={()=>editLink(l)} aria-label={'Edit relationship '+l.id}>Edit</button><button disabled={disabled} onClick={()=>remove(l)} aria-label={'Remove relationship '+l.id}>Remove</button></div></td></tr>)}</SetupTable>:<p className="admin-muted">No prerequisite relationships are configured.</p>}</section>
+      <section><h2>Prerequisites</h2>{snapshot.data.links.length?<SetupTable label="Prerequisites" headings={['Subject','Type','Requires','Actions']}>{snapshot.data.links.map(l=><tr key={l.id}><td><strong>{name(l.from)}</strong></td><td>{labels[l.kind]}</td><td>{name(l.required)}</td><td><div className="admin-curriculum-actions"><button disabled={disabled} onClick={()=>editLink(l)} aria-label={'Edit relationship '+l.id}>Edit</button><button disabled={disabled} onClick={()=>remove(l)} aria-label={'Remove relationship '+l.id}>Remove</button></div></td></tr>)}</SetupTable>:<p className="admin-muted">No prerequisites yet.</p>}</section>
       </div>
       <div role="tabpanel" id="s2-panel-prerequisites" aria-labelledby="s2-tab-prerequisites" hidden={action!=='prerequisites'}>
-      <form className="admin-form" onSubmit={saveLink}><h2>{linkId===null?'Add relationship':'Edit relationship'}</h2><fieldset disabled={disabled} className="admin-setup-fields"><legend>Dependency rules</legend><div className="admin-curriculum-grid">
-        <label className="admin-field">Dependent subject<select aria-label="Dependent subject" required value={link.from} onChange={e=>setLink(d=>({...d,from:e.target.value}))}><option value="">Select a subject</option>{snapshot.data.subjects.map(s=><option key={s.mappingId} value={s.mappingId}>{s.name} — {s.code}</option>)}</select></label>
-        <label className="admin-field">Required or related subject<select aria-label="Required or related subject" required value={link.required} onChange={e=>setLink(d=>({...d,required:e.target.value}))}><option value="">Select a subject</option>{snapshot.data.subjects.map(s=><option key={s.mappingId} value={s.mappingId}>{s.name} — {s.code}</option>)}</select></label>
-        <label className="admin-field">Relationship type<select aria-label="Relationship type" value={link.kind} onChange={e=>setLink(d=>({...d,kind:e.target.value as LinkKind}))}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
-      </div><p className="admin-muted">Mandatory prerequisites cannot form cycles. Co-requisites describe concurrent study; advisory links are not hard eligibility restrictions. Configure verified English 1 → English 2 → English 3 as two mandatory links.</p></fieldset><div className="admin-curriculum-actions"><button className="admin-primary" type="submit" disabled={disabled||snapshot.data.subjects.length<2}>Review relationship change</button><button type="button" disabled={busy} onClick={reset}>Cancel changes</button></div></form>
+      <form className="admin-form" onSubmit={saveLink}><h2>{linkId===null?'Add prerequisite':'Edit prerequisite'}</h2><fieldset disabled={disabled} className="admin-setup-fields"><legend>Prerequisite</legend><div className="admin-curriculum-grid">
+        <label className="admin-field">Subject<select aria-label="Subject" required value={link.from} onChange={e=>setLink(d=>({...d,from:e.target.value}))}><option value="">Select a subject</option>{snapshot.data.subjects.map(s=><option key={s.mappingId} value={s.mappingId}>{s.name} — {s.code}</option>)}</select></label>
+        <label className="admin-field">Requires<select aria-label="Requires" required value={link.required} onChange={e=>setLink(d=>({...d,required:e.target.value}))}><option value="">Select a subject</option>{snapshot.data.subjects.map(s=><option key={s.mappingId} value={s.mappingId}>{s.name} — {s.code}</option>)}</select></label>
+        <label className="admin-field">Type<select aria-label="Type" value={link.kind} onChange={e=>setLink(d=>({...d,kind:e.target.value as LinkKind}))}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
+      </div></fieldset><div className="admin-curriculum-actions"><button className="admin-primary" type="submit" disabled={disabled||snapshot.data.subjects.length<2}>Save</button><button type="button" disabled={busy} onClick={reset}>Cancel</button></div></form>
       </div>
       </div>
       </div>

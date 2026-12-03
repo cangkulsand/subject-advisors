@@ -3,7 +3,7 @@ import { AppLink, navigateApp } from '../../app/navigation';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { CoordinatorApiError, type CoordinatorClient, type UploadOutcome } from './client';
 import {
-  ActionDialog, ActionIcon, LoadMore, PageHeading, Panel, RadioGroup, ScopeFields, StatusRegion, chooseScope, errorText, readScope, scopeHref, usePagedList, useRead, when,
+  ActionDialog, ActionIcon, CellLabel, LoadMore, PageHeading, Panel, RadioGroup, ScopeFields, StatusRegion, chooseScope, errorText, readScope, scopeHref, usePagedList, useRead, when,
   type ChosenScope, type Notice,
 } from './coordinator-ui';
 import { IMPORT_LIMITS, type AcceptedImport, type ForecastContext, type CombinedSnapshotCoverage, type ImportSource, type ImportSummary, type ImportValidationReport, type SystemSnapshotCoverage, type ValidationIssue } from '../../../../../packages/shared/src/forecasting/contracts';
@@ -112,7 +112,7 @@ function SnapshotResult({ result, scope, mode, onGenerate, onDismiss }: { result
   useEffect(() => { heading.current?.focus(); }, [data.importBatchId]);
   return <section className="admin-card" aria-labelledby="coordinator-snapshot-heading">
     <div className="admin-card-title"><div><h2 id="coordinator-snapshot-heading" tabIndex={-1} ref={heading}>Snapshot created</h2>
-      <p className="admin-muted">{result.replay ? (data.source === 'COMBINED' ? 'The system students and the CSV have not changed since this snapshot, so it is shown again.' : 'The students and records have not changed since this snapshot, so it is shown again.') : (data.source === 'COMBINED' ? 'A new frozen combined snapshot (students in the system + CSV) was saved.' : 'A new frozen snapshot of the students in the system was saved.')} Import #{data.importBatchId} · {when(data.acceptedAt)}</p></div>
+      <p className="admin-muted">{result.replay ? (data.source === 'COMBINED' ? 'The system students and the CSV have not changed since this snapshot, so it is shown again.' : 'The students and records have not changed since this snapshot, so it is shown again.') : (data.source === 'COMBINED' ? 'A new frozen combined snapshot (students in the system + CSV) was saved.' : 'A new frozen snapshot of the students in the system was saved.')} {when(data.acceptedAt)}</p></div>
       <SourceBadge source={data.source}/></div>
     {coverage ? <CoverageSummary coverage={coverage}/> : <Counts counts={data.counts} label="Snapshot summary"/>}
     {data.validationReport.combined && <CombinedCoverageSummary combined={data.validationReport.combined}/>}
@@ -124,6 +124,11 @@ function SnapshotResult({ result, scope, mode, onGenerate, onDismiss }: { result
   </section>;
 }
 
+/** A CSV column as plain words: subject_code → "Subject code" (S4-P004-010). */
+const fieldLabel = (field: string) => { const words = field.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim().toLowerCase(); return words.charAt(0).toUpperCase() + words.slice(1); };
+/** An upper-case status as plain words: DEFERRED → "Deferred". */
+const plainWord = (value: string) => value.charAt(0) + value.slice(1).toLowerCase().replace(/_/g, ' ');
+
 function Findings({ issues, severity }: { issues: ValidationIssue[]; severity: ValidationIssue['severity'] }) {
   const rows = issues.filter(issue => issue.severity === severity), id = useId();
   if (!rows.length) return null;
@@ -131,9 +136,9 @@ function Findings({ issues, severity }: { issues: ValidationIssue[]; severity: V
   return <section aria-labelledby={id} className="coordinator-findings">
     <h3 id={id}><span className={'admin-pill ' + (severity === 'ERROR' ? 'coordinator-pill-danger' : 'coordinator-pill-warning')}>{title}</span> {rows.length} {rows.length === 1 ? 'finding' : 'findings'}</h3>
     <div className="admin-table-scroll coordinator-table" role="region" aria-label={title + ' table'} tabIndex={0}>
-      <table><thead><tr><th scope="col">Row</th><th scope="col">Field</th><th scope="col">Message</th><th scope="col">Corrective action</th></tr></thead>
-        <tbody>{rows.map((issue, index) => <tr key={index}><td>{issue.row ?? '—'}</td><td>{issue.field ?? '—'}</td>
-          <td className="admin-wrap">{issue.message}<span className="admin-audit-id">{issue.code}</span></td><td className="admin-wrap">{issue.correctiveAction}</td></tr>)}</tbody></table>
+      <table><thead><tr><th scope="col">Row</th><th scope="col">Field</th><th scope="col">Message</th><th scope="col">Fix</th></tr></thead>
+        <tbody>{rows.map((issue, index) => <tr key={index}><td>{issue.row ?? '—'}</td><td>{issue.field ? fieldLabel(issue.field) : '—'}</td>
+          <td className="admin-wrap">{issue.message}</td><td className="admin-wrap">{issue.correctiveAction}</td></tr>)}</tbody></table>
     </div>
   </section>;
 }
@@ -247,12 +252,12 @@ const deleteIcon = <ActionIcon><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d=
 
 function importRow(item: ImportSummary, scope: ChosenScope, mode: DataMode, onGenerate: (item: ImportSummary) => void, onRemove: (item: ImportSummary) => void) {
   return <tr key={item.importBatchId}>
-    <td><strong>{item.sourceLabel}</strong><span className="admin-audit-id">Import #{item.importBatchId}</span></td><td><SourceBadge source={item.source}/></td>
-    <td>{item.sourceDate}</td><td>{when(item.acceptedAt)}</td><td>{item.counts.uniqueStudents}</td><td>{item.counts.rejectedRows}</td>
-    <td><div className="coordinator-row-actions">
-      <AppLink className="coordinator-icon-button" href={scopeHref('/coordinator/imports', scope, { ...modeExtra(mode), import: item.importBatchId })} aria-label={`View roster for ${item.sourceLabel}`} title="View roster">{rosterIcon}</AppLink>
-      <button type="button" className="coordinator-icon-button coordinator-icon-button-primary" onClick={() => onGenerate(item)} aria-label={`Generate forecast from ${item.sourceLabel}`} title="Generate forecast">{forecastIcon}</button>
-      <button type="button" className="coordinator-icon-button coordinator-icon-button-danger" aria-haspopup="dialog" onClick={() => onRemove(item)} aria-label={`Delete snapshot ${item.sourceLabel} (import #${item.importBatchId})`} title="Delete snapshot">{deleteIcon}</button></div></td>
+    <th scope="row"><strong>{item.sourceLabel}</strong></th><td><CellLabel>Source</CellLabel><SourceBadge source={item.source}/></td>
+    <td><CellLabel>Data date</CellLabel>{item.sourceDate}</td><td><CellLabel>Accepted</CellLabel>{when(item.acceptedAt)}</td><td><CellLabel>Students</CellLabel>{item.counts.uniqueStudents}</td><td><CellLabel>Skipped</CellLabel>{item.counts.rejectedRows}</td>
+    <td className="coordinator-card-actions"><div className="coordinator-row-actions">
+      <AppLink className="coordinator-icon-button" href={scopeHref('/coordinator/imports', scope, { ...modeExtra(mode), import: item.importBatchId })} aria-label={`View roster for ${item.sourceLabel}`} title="View roster">{rosterIcon}<span className="coordinator-action-text" aria-hidden="true">Roster</span></AppLink>
+      <button type="button" className="coordinator-icon-button coordinator-icon-button-primary" onClick={() => onGenerate(item)} aria-label={`Generate forecast from ${item.sourceLabel}`} title="Generate forecast">{forecastIcon}<span className="coordinator-action-text" aria-hidden="true">Forecast</span></button>
+      <button type="button" className="coordinator-icon-button coordinator-icon-button-danger" aria-haspopup="dialog" onClick={() => onRemove(item)} aria-label={`Delete snapshot ${item.sourceLabel}`} title="Delete snapshot">{deleteIcon}<span className="coordinator-action-text" aria-hidden="true">Delete</span></button></div></td>
   </tr>;
 }
 
@@ -279,13 +284,13 @@ function ImportList({ client, scope, mode, version, onGenerate, onRemove }: { cl
       : <><TableToolbar label="Filter and sort snapshots">
           {csvImportEnabled() && <SegmentedFilter label="Source" options={SOURCE_FILTERS} value={source} onChange={setSource}/>}
           <FilterMenu label="Sort" icon="sort" showValue groups={[{ id: 'sort', heading: 'Sort by', value: sort, noAll: true, options: SNAPSHOT_SORTS, onChange: value => setSort(value as SnapshotSort) }]}/>
-          <SearchField label="Search snapshots" value={query} placeholder="Search name or import #" maxLength={120} onChange={setQuery}/>
+          <SearchField label="Search snapshots" value={query} placeholder="Search name" maxLength={120} onChange={setQuery}/>
           {filtering && <ClearFilters onClear={() => { setSource(''); setQuery(''); }}/>}
         </TableToolbar>
         {rows.length === 0
           ? <div className="admin-empty"><h3>No snapshots match</h3><p>Change the source or the search to see more snapshots.</p></div>
-          : <div className="admin-table-scroll coordinator-table" role="region" aria-label="Student data snapshots table" tabIndex={0}>
-            <table><thead><tr><th scope="col">Snapshot</th><th scope="col">Source</th><th scope="col">Source date</th><th scope="col">Accepted</th><th scope="col">Students</th><th scope="col">Rejected rows</th><th scope="col">Actions</th></tr></thead>
+          : <div className="admin-table-scroll coordinator-table coordinator-cards" role="region" aria-label="Student data snapshots table" tabIndex={0}>
+            <table><thead><tr><th scope="col">Snapshot</th><th scope="col">Source</th><th scope="col">Data date</th><th scope="col">Accepted</th><th scope="col">Students</th><th scope="col">Skipped</th><th scope="col">Actions</th></tr></thead>
               <tbody>{rows.map(item => importRow(item, scope, mode, onGenerate, onRemove))}</tbody></table></div>}
         {filtering && list.cursor && <p className="admin-muted">Filters apply to the snapshots loaded so far. Load more to include older ones.</p>}
         {list.loadMoreError && <p className="admin-form-error" role="alert">{list.loadMoreError}</p>}
@@ -304,7 +309,7 @@ function ImportDetail({ client, scope, mode, importId, onGenerate }: { client: C
     <AppLink className="admin-back" href={scopeHref('/coordinator/imports', scope, modeExtra(mode))}>← Back to snapshots</AppLink>
     <Panel error={detail.error} retry={detail.retry} label="import">{item && <>
       <div className="admin-card-title"><div><h2 id="coordinator-import-heading" tabIndex={-1} ref={heading}>{item.sourceLabel}</h2>
-        <p className="admin-muted">Import #{item.importBatchId} · source date {item.sourceDate} · accepted {when(item.acceptedAt)} · frozen snapshot</p>
+        <p className="admin-muted">Data date {item.sourceDate} · Accepted {when(item.acceptedAt)}</p>
         <p><SourceBadge source={item.source}/>{item.source === 'SYSTEM' && <span className="admin-muted"> Based on student-entered records.</span>}{item.source === 'COMBINED' && <span className="admin-muted"> Combined: student-entered records + CSV import.</span>}</p></div>
         <button type="button" className="admin-primary" onClick={() => onGenerate(item)}>Generate forecast</button></div>
       {item.validationReport.coverage ? <CoverageSummary coverage={item.validationReport.coverage}/> : <Counts counts={item.counts} label="Import summary"/>}
@@ -317,7 +322,7 @@ function ImportDetail({ client, scope, mode, importId, onGenerate }: { client: C
           <table><thead><tr><th scope="col">Name</th><th scope="col">Reference</th><th scope="col">Curriculum</th><th scope="col">Cohort status</th><th scope="col">History</th><th scope="col">Source</th></tr></thead>
             <tbody>{roster.items.map(student => <tr key={student.importedStudentId}>
               <td className="admin-wrap">{student.studentName ?? <span className="admin-muted">Not provided</span>}</td><td className="admin-wrap">{student.externalReference}</td>
-              <td>{student.curriculumVersion}</td><td>{student.cohortStatus}</td><td><span className={'admin-pill ' + (student.historyCompleteness === 'COMPLETE' ? 'admin-status-active' : 'admin-status-suspended')}>{student.historyCompleteness[0] + student.historyCompleteness.slice(1).toLowerCase()}</span></td>
+              <td>{student.curriculumVersion}</td><td>{plainWord(student.cohortStatus)}</td><td><span className={'admin-pill ' + (student.historyCompleteness === 'COMPLETE' ? 'admin-status-active' : 'admin-status-suspended')}>{student.historyCompleteness[0] + student.historyCompleteness.slice(1).toLowerCase()}</span></td>
               <td><SourceBadge source={student.source}/></td></tr>)}</tbody></table></div>
           {roster.loadMoreError && <p className="admin-form-error" role="alert">{roster.loadMoreError}</p>}
           <LoadMore cursor={roster.cursor} busy={roster.loadingMore} onMore={() => void roster.more()} label="Load more students"/></>)}

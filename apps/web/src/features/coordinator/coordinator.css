@@ -360,3 +360,32 @@
   .admin-shell .coordinator-approve-all { flex: 1; justify-content: center; }
 }
 .admin-shell .coordinator-decision-option[aria-disabled="true"], .admin-shell .coordinator-approve-all[aria-disabled="true"] { cursor: progress; opacity: 0.6; }
+
+/* S4-P004-010: Not offered list always shown; tables that become cards on phones (History, snapshots). */
+.coordinator-removed-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--color-outline); border-radius: 8px; color: var(--color-muted-text); font-size: var(--font-size-table); text-align: center; }
+.coordinator-number-zero { color: var(--color-muted-text); font-weight: 400; }
+.coordinator-action-text { display: none; }
+@media (max-width: 760px) {
+  .admin-shell .coordinator-cards table { min-width: 0; }
+  .coordinator-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .admin-shell .admin-table-scroll.coordinator-cards { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .coordinator-cards tbody { display: grid; gap: 10px; }
+  .admin-shell .coordinator-table.coordinator-cards tbody tr, .admin-shell .coordinator-table.coordinator-cards tbody tr:not(.coordinator-row-pending):nth-child(even), .admin-shell .coordinator-table.coordinator-cards tbody tr:not(.coordinator-row-pending):hover { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; border: 1px solid var(--color-outline); border-radius: 12px; background: #fff; }
+  .admin-shell .coordinator-cards tbody th[scope="row"], .admin-shell .coordinator-cards tbody td { padding: 0; border: 0; text-align: left; }
+  .admin-shell .coordinator-cards tbody th[scope="row"] { grid-column: 1 / -1; }
+  .admin-shell .coordinator-cards tbody td { display: grid; align-content: start; justify-items: start; gap: 2px; }
+  .coordinator-cards .coordinator-cell-label { display: block; color: var(--color-muted-text); font-size: var(--font-size-table); font-weight: 600; }
+  .admin-shell .coordinator-cards td.coordinator-card-actions { grid-column: 1 / -1; justify-items: stretch; }
+  .coordinator-cards .coordinator-card-actions .coordinator-row-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .admin-shell .coordinator-cards .coordinator-card-actions .coordinator-icon-button { width: auto; gap: 6px; padding: 0 8px; }
+  .coordinator-cards .coordinator-action-text { display: inline; font-size: var(--font-size-small); font-weight: 600; }
+}
+
+/* Row motion between the Subjects table and the Not offered list (owner, S4-P004-010). */
+@keyframes coordinator-leave { to { opacity: 0.35; transform: translateX(16px); } }
+@keyframes coordinator-arrive { 0% { opacity: 0; transform: translateX(-16px); background-color: #fef3c7; } 45% { opacity: 1; transform: none; background-color: #fef3c7; } 100% { background-color: transparent; } }
+.admin-shell .coordinator-table tbody tr.is-leaving { animation: coordinator-leave 260ms ease-out forwards; }
+.admin-shell .coordinator-table tbody tr.is-arriving, .admin-shell .coordinator-table tbody tr.is-arriving > * { animation: coordinator-arrive 1.2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell .coordinator-table tbody tr.is-leaving, .admin-shell .coordinator-table tbody tr.is-arriving, .admin-shell .coordinator-table tbody tr.is-arriving > * { animation: none; }
+}

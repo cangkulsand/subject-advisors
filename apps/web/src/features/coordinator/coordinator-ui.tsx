@@ -61,6 +61,9 @@ export function StatusRegion({ notice }: { notice: Notice }) {
   </div>;
 }
 
+/** A label shown above a value when a table turns into cards on phones (hidden on wider screens; S4-P004-009/010). */
+export const CellLabel = ({ children }: { children: ReactNode }) => <span className="coordinator-cell-label">{children}</span>;
+
 export function PageHeading({ title, text, actions }: { title: string; text?: string; actions?: ReactNode }) {
   return <header className="admin-page-heading"><div><h1>{title}</h1>{text && <p>{text}</p>}</div>{actions}</header>;
 }
