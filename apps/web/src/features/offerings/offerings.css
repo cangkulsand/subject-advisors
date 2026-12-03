@@ -267,24 +267,43 @@
 .offerings-advice-skeleton span { height: 56px; border-radius: 12px; background: linear-gradient(100deg, var(--off-subtle) 40%, color-mix(in srgb, var(--off-brand) 6%, var(--off-surface)) 50%, var(--off-subtle) 60%);
   background-size: 300% 100%; animation: offerings-advice-shimmer 1.4s ease-in-out infinite; }
 @keyframes offerings-advice-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
-.offerings-advice-result h3 { margin: 18px 0 4px; font-size: var(--font-size-body); color: var(--off-heading); }
-.offerings-advice-summary, .offerings-advice-note { display: flex; align-items: baseline; gap: 8px; max-width: 75ch; margin: 12px 0 0; font-size: var(--font-size-body); line-height: 1.55; color: var(--off-heading); overflow-wrap: anywhere; }
-.offerings-advice-note { margin-top: 4px; color: var(--off-body); }
-.offerings-advice-warning { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; font-size: var(--font-size-body); color: var(--off-warning-text); background: var(--off-warning-bg); }
-.offerings-advice-line { margin: 0; font-size: var(--font-size-control); color: var(--off-muted); }
-.offerings-advice-subjects, .offerings-advice-warnings, .offerings-advice-alternatives ul, .offerings-advice-also ul { list-style: none; margin: 8px 0 0; padding: 0; }
-.offerings-advice-subjects li { padding: 10px 0; border-top: 1px solid var(--off-outline); }
-.offerings-advice-subject { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--font-size-body); color: var(--off-heading); }
-.offerings-advice-code { font-size: var(--font-size-small); color: var(--off-muted); }
-.offerings-advice-credits { margin-left: auto; font-size: var(--font-size-small); color: var(--off-muted); }
-.offerings-advice-warnings li { margin-top: 6px; padding: 8px 12px; border-left: 3px solid var(--off-warning-text); border-radius: 6px; font-size: var(--font-size-body); color: var(--off-heading); background: var(--off-warning-bg); overflow-wrap: anywhere; }
-.offerings-advice-alternatives li, .offerings-advice-also li { margin-top: 4px; font-size: var(--font-size-body); color: var(--off-body); overflow-wrap: anywhere; }
-.offerings-advice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px; }
-.offerings-advice .offerings-advice-select { min-height: 40px; padding: 8px 16px; border: 1px solid var(--off-brand); border-radius: 10px; background: var(--off-surface); color: var(--off-brand); font: inherit; font-weight: 700; cursor: pointer; }
-.offerings-advice-select:hover { background: color-mix(in srgb, var(--off-brand) 8%, var(--off-surface)); }
-.offerings-advice-match { font-size: var(--font-size-control); color: var(--off-muted); }
-.offerings-advice-unsaved { margin: 8px 0 0; font-size: var(--font-size-body); font-weight: 600; color: var(--off-warning-text); }
-.offerings-advice-ai { display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; background: var(--off-brand); color: #fff; font-size: var(--font-size-small); font-weight: 700; }
+.offerings-advice-result { display: grid; gap: 14px; margin-top: 16px; }
+.offerings-advice-result h3 { margin: 0 0 8px; font-size: var(--font-size-small); font-weight: 700; letter-spacing: .02em; color: var(--off-muted); }
+.offerings-advice-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.offerings-advice-warning { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: var(--font-size-small); color: var(--off-warning-text); background: var(--off-warning-bg); }
+.offerings-advice-hero { display: grid; gap: 12px; padding: 18px 20px; border-radius: 14px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--off-brand) 7%, var(--off-surface)), color-mix(in srgb, var(--off-brand) 2%, var(--off-surface)));
+  border: 1px solid color-mix(in srgb, var(--off-brand) 16%, var(--off-outline)); }
+.offerings-advice-eyebrow { font-size: var(--font-size-small); font-weight: 700; letter-spacing: .02em; color: var(--off-brand); }
+.offerings-advice-summary { display: flex; align-items: flex-start; gap: 8px; max-width: 70ch; font-size: 17px; line-height: 1.5; font-weight: 600; color: var(--off-heading); overflow-wrap: anywhere; }
+.offerings-advice-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.offerings-advice-chips li { padding: 4px 12px; border-radius: 999px; background: var(--off-surface); border: 1px solid var(--off-outline); font-size: var(--font-size-small); font-weight: 650; color: var(--off-heading); }
+.offerings-advice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.offerings-advice .offerings-advice-select { min-height: 44px; padding: 10px 20px; border: 1.5px solid var(--off-brand); border-radius: 10px; background: var(--off-brand); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.offerings-advice .offerings-advice-select:hover { background: var(--off-brand-hover); }
+.offerings-advice-match { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: var(--font-size-small); font-weight: 650; color: var(--off-muted); background: var(--off-surface); border: 1px dashed var(--off-outline); }
+.offerings-advice-match.is-match { color: var(--off-success-text); background: var(--off-success-bg); border: 1px solid transparent; }
+.offerings-advice-unsaved { margin: 0; font-size: var(--font-size-small); font-weight: 650; color: var(--off-warning-text); }
+.offerings-advice-subjects, .offerings-advice-warnings, .offerings-advice-alternatives ul, .offerings-advice-also ul { list-style: none; margin: 0; padding: 0; }
+.offerings-advice-subjects { display: grid; gap: 8px; }
+.offerings-advice-subjects li { padding: 12px 14px; border: 1px solid var(--off-outline); border-radius: 12px; background: var(--off-surface); }
+.offerings-advice-subject { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--font-size-body); color: var(--off-heading); }
+.offerings-advice-code { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--off-subtle); font-size: var(--font-size-small); font-weight: 650; color: var(--off-heading); letter-spacing: .01em; }
+.offerings-advice-credits { margin-left: auto; font-size: var(--font-size-small); color: var(--off-muted); white-space: nowrap; }
+.offerings-advice-note { display: flex; align-items: flex-start; gap: 6px; max-width: 75ch; margin: 6px 0 0; font-size: var(--font-size-body); line-height: 1.5; color: var(--off-body); overflow-wrap: anywhere; }
+.offerings-advice-ai { display: inline-grid; flex: none; place-items: center; width: 22px; height: 22px; margin-top: 1px; border-radius: 7px; color: var(--off-brand); background: color-mix(in srgb, var(--off-brand) 10%, var(--off-surface)); }
+.offerings-advice-warnings { display: grid; gap: 8px; }
+.offerings-advice-warnings li { display: grid; gap: 2px; padding: 12px 14px; border-radius: 12px; font-size: var(--font-size-small); color: var(--off-warning-text); background: var(--off-warning-bg); overflow-wrap: anywhere; }
+.offerings-advice-warnings strong { font-size: var(--font-size-body); color: var(--off-warning-text); }
+.offerings-advice-alternatives ul, .offerings-advice-also ul { display: grid; gap: 6px; }
+.offerings-advice-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 14px; border: 1px solid var(--off-outline); border-radius: 12px; }
+.offerings-advice-codes { display: flex; flex-wrap: wrap; gap: 6px; }
+.offerings-advice-later { font-size: var(--font-size-small); color: var(--off-muted); }
+.offerings-advice-also li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--font-size-body); color: var(--off-body); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .offerings-advice-hero { padding: 16px; }
+  .offerings-advice-summary { font-size: var(--font-size-body); }
+}
 @media (prefers-reduced-motion: reduce) {
   .offerings-advice-spin, .offerings-advice-skeleton span { animation: none; }
   .offerings-advice-body, .offerings-advice-toggle svg { transition: none; }
