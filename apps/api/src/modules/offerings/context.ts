@@ -2,8 +2,9 @@ import { AuthError } from '../auth/errors';
 import type { OfferingContext, OfferingRequirementType, OfferingSemester, OfferingSubject, OfferingWindow, WithdrawnOffering } from '../../../../../packages/shared/src/offerings/offerings';
 import { nextSemesterAfter } from '../../../../../packages/shared/src/offerings/confirmed-offerings';
 import { selectionPhase } from '../../../../../packages/shared/src/forecasting/selection-window';
+import { coordinatorTargetSemester } from '../../../../../packages/shared/src/forecasting/target-semester';
 import type { OfferingSql } from './repository';
-import type { StudentOfferingContext } from './contracts';
+import type { OfferingContextTarget, StudentOfferingContext } from './contracts';
 import type { EligibilityHistory } from '../../../../../packages/shared/src/offerings/eligibility';
 import { offeringId } from '../../../../../packages/shared/src/offerings/identifiers';
 import { hideCgpaRules, readCurriculumPrerequisiteDetails, summarizeCurriculumPrerequisiteDetails } from '../../../../../packages/shared/src/curriculum-reference';
@@ -38,7 +39,8 @@ function limit(value: unknown): number {
  * current_semester_id is not read), and only coordinator-approved subjects are listed.
  */
 export function createOfferingContextReader(query: OfferingSql['query'], now: () => Date = () => new Date()) {
-  return async (clerkUserId: string, options: { includePrerequisites?: boolean } = {}): Promise<StudentOfferingContext | null> => {
+  return async (clerkUserId: string, options: { includePrerequisites?: boolean; target?: OfferingContextTarget } = {}): Promise<StudentOfferingContext | null> => {
+    const forCoordinator = options.target === 'coordinator';
     const profiles = await query(`
       SELECT p.student_id, p.curriculum_id, p.learning_centre_id, c.programme_id, c.curriculum_version, c.total_credit_required, g.programme_name, lc.centre_name
       FROM student_profile p
@@ -55,7 +57,7 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
     const learningCentreId = profile.learning_centre_id === null || profile.learning_centre_id === undefined ? null : offeringId(profile.learning_centre_id);
     const learningCentreName = typeof profile.centre_name === 'string' && profile.centre_name.trim() ? profile.centre_name : null;
     // Semesters first: the target decides which approved subjects and withdrawals are read.
-    const semesterRows = await query(`SELECT semester_id, academic_year, semester_no, is_current, max_subjects, max_credits,
+    const semesterRows = await query(`SELECT semester_id, academic_year, semester_no, semester_type, is_current, max_subjects, max_credits,
         to_char(selection_opens_at AT TIME ZONE 'UTC', ${ISO}) AS selection_opens_at,
         to_char(selection_closes_at AT TIME ZONE 'UTC', ${ISO}) AS selection_closes_at
       FROM academic_semester ORDER BY academic_year, semester_no`, []);
@@ -64,7 +66,14 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
       return { semesterId: offeringId(row.semester_id), academicYear: text(row.academic_year), semesterNo: row.semester_no };
     });
     const adminCurrent = semesterRows.find(row => row.is_current === true);
-    const target = adminCurrent ? nextSemesterAfter(offeringId(adminCurrent.semester_id), semesters) : null;
+    let target = adminCurrent ? nextSemesterAfter(offeringId(adminCurrent.semester_id), semesters) : null;
+    if (forCoordinator) {
+      // Subject requests go to the semester coordinators plan on Forecasts: the next NORMAL one (Short semesters are skipped).
+      const typed = semesterRows.map(row => ({ semesterId: Number(row.semester_id), academicYear: text(row.academic_year), semesterNumber: Number(row.semester_no),
+        semesterType: row.semester_type === 'SHORT' ? 'SHORT' as const : 'NORMAL' as const }));
+      const chosen = adminCurrent ? coordinatorTargetSemester(Number(adminCurrent.semester_id), typed) : null;
+      target = chosen ? semesters.find(semester => semester.semesterId === offeringId(chosen.semesterId)) ?? null : null;
+    }
     const targetRow = target ? semesterRows.find(row => offeringId(row.semester_id) === target.semesterId) : undefined;
     const selectionOpensAt = targetRow ? optionalIso(targetRow.selection_opens_at) : null;
     const selectionClosesAt = targetRow ? optionalIso(targetRow.selection_closes_at) : null;
@@ -76,11 +85,12 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
       status = phase === 'OPEN' ? 'OPEN' : phase === 'CLOSED' ? 'CLOSED' : selectionOpensAt === null ? 'NOT_SCHEDULED' : 'NOT_OPEN';
     }
     const window: OfferingWindow = { status, targetSemesterId: target?.semesterId ?? null, selectionOpensAt, selectionClosesAt, learningCentreName };
-    const showSubjects = target !== null && (status === 'OPEN' || status === 'CLOSED');
+    // Subject requests need the whole curriculum in every phase (the route decides what may be sent).
+    const showSubjects = target !== null && (status === 'OPEN' || status === 'CLOSED' || (forCoordinator && learningCentreId !== null));
     const [subjectRows, approvedRows, withdrawnRows] = await Promise.all([
       // The whole curriculum is read so prerequisites can be resolved to names even when the
       // required subject is not offered; only approved subjects are listed (filtered below).
-      showSubjects ? query(`SELECT cs.curriculum_subject_id, cs.subject_id, cs.subject_category, cs.is_compulsory,
+      showSubjects ? query(`SELECT cs.curriculum_subject_id, cs.subject_id, cs.subject_category, cs.is_compulsory,${forCoordinator ? ' s.include_in_offering_forecast,' : ''}
           s.subject_code, COALESCE(to_jsonb(cs)->>'display_name',s.subject_name) AS subject_name, s.credit_hours,
           to_jsonb(cs)->'prerequisite_details' AS prerequisite_details
         FROM curriculum_subject cs JOIN subject s ON s.subject_id = cs.subject_id
@@ -101,7 +111,7 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
       subjectId: offeringId(row.subject_id), code: text(row.subject_code), name: text(row.subject_name), withdrawnAt: text(optionalIso(row.withdrawn_at)),
     })).sort((a, b) => b.withdrawnAt.localeCompare(a.withdrawnAt));
     const limits = targetRow ? { maxSubjects: limit(targetRow.max_subjects), maxCredits: limit(targetRow.max_credits) } : undefined;
-    const rawDetailsById = new Map<string, unknown>();
+    const rawDetailsById = new Map<string, unknown>(), offerable = new Map<string, boolean>();
     let subjects: OfferingContext['subjects'] = subjectRows.map(row => {
       const creditHours = typeof row.credit_hours === 'number' ? row.credit_hours :
         typeof row.credit_hours === 'string' && row.credit_hours.trim() ? Number(row.credit_hours) : NaN;
@@ -112,6 +122,7 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
       if (isCompulsory !== undefined && isCompulsory !== null && isCompulsory !== 0 && isCompulsory !== 1) throw new Error('Invalid configured compulsory flag');
       const curriculumSubjectId = offeringId(row.curriculum_subject_id);
       if (row.prerequisite_details !== undefined && row.prerequisite_details !== null) rawDetailsById.set(curriculumSubjectId, row.prerequisite_details);
+      offerable.set(curriculumSubjectId, row.include_in_offering_forecast !== false);
       return {
         curriculumSubjectId,
         subjectId: offeringId(row.subject_id),
@@ -187,6 +198,7 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
         history = { status: 'unavailable' };
       }
     }
+    const curriculumSubjects = forCoordinator ? subjects.map(subject => ({ ...subject, includeInOfferingForecast: offerable.get(subject.curriculumSubjectId) ?? true })) : undefined;
     const prerequisiteCatalogue = subjects.map(({ prerequisites: _prerequisites, ...subject }) => { void _prerequisites; return subject; });
     subjects = subjects.filter(subject => subject.subjectId !== undefined && approvedSubjectIds.has(subject.subjectId));
     // Reject a concurrent curriculum or learning centre change instead of returning a stale mixed context.
@@ -203,6 +215,7 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
       ...(target ? { currentSemesterId: target.semesterId } : {}), subjects, semesters,
       window, ...(limits ? { limits } : {}), ...(prerequisiteCatalogue.length ? { prerequisiteCatalogue } : {}), withdrawnSubjects, programmeId, learningCentreId,
       ...(history ? { history } : {}),
+      ...(curriculumSubjects ? { curriculumSubjects, approvedSubjectIds: [...approvedSubjectIds] } : {}),
     };
   };
 }

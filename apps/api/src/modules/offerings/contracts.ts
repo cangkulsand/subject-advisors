@@ -14,7 +14,13 @@ export interface StudentOfferingContext extends OfferingContext {
   learningCentreId: string | null;
   /** Server-only academic history for the PUT eligibility check; never part of the GET response. Loaded with prerequisites. */
   history?: EligibilityHistory;
+  /** `target: 'coordinator'` only (S4-P004-005): every curriculum subject, with prerequisites when requested and the offering flag. */
+  curriculumSubjects?: Array<OfferingContext['subjects'][number] & { includeInOfferingForecast: boolean }>;
+  /** `target: 'coordinator'` only: subjects APPROVED for the student's scope in that semester. */
+  approvedSubjectIds?: string[];
 }
+/** `student` (default): the semester after the admin current one. `coordinator`: the next NORMAL semester coordinators plan (subject requests). */
+export type OfferingContextTarget = 'student' | 'coordinator';
 export interface OfferingScope {
   clerkUserId: string;
   studentId: string;
@@ -30,7 +36,7 @@ export interface OfferingRepository {
 export interface OfferingDependencies {
   auth: AuthDependencies;
   /** FOUNDATION/P001 supply this reader; null means profile setup is required. */
-  contextFor(clerkUserId: string, options?: { includePrerequisites?: boolean }): Promise<StudentOfferingContext | null>;
+  contextFor(clerkUserId: string, options?: { includePrerequisites?: boolean; target?: OfferingContextTarget }): Promise<StudentOfferingContext | null>;
   repository: OfferingRepository;
   /** Student AI advice (S4-P004-002): the planning input the engine runs on, and the AI wording. */
   planning?: PlanningRepository;
