@@ -1,7 +1,7 @@
 import type { PlanningInput } from '../planning/contracts';
 import type { OfferingSubject } from '../offerings/offerings';
 import { evaluateOfferingEligibility, type EligibilityHistory } from '../offerings/eligibility';
-import { shownInOfferingSemester } from '../offerings/display';
+import { shownAsTakenOrExempted, shownInOfferingSemester } from '../offerings/display';
 import { recommend, type BottleneckWarning, type RecommendationOption, type RecommendedSubject, type Recommendations } from './recommend';
 
 /**
@@ -50,13 +50,8 @@ export function offeringsAdviceRules(input: OfferingsAdviceRulesInput): Offering
   const alsoPossible: AlsoPossibleSubject[] = [];
   // Only subjects the page shows in select mode can be advised: hidden by the semester display policy, or listed as taken /
   // exempted (exactly one COMPLETED or EXEMPTED record), they could be ticked by Select these but never seen (review).
-  const records = history.status === 'available' ? history.records : [];
-  const shownTaken = (subject: OfferingSubject) => {
-    const matches = records.filter(record => record.subjectId === subject.subjectId);
-    return matches.length === 1 && (matches[0]!.status === 'COMPLETED' || matches[0]!.status === 'EXEMPTED');
-  };
   for (const subject of subjects) {
-    if (!shownInOfferingSemester(subject, input.target.semesterNo) || shownTaken(subject)) continue;
+    if (!shownInOfferingSemester(subject, input.target.semesterNo) || shownAsTakenOrExempted(subject, history)) continue;
     const status = evaluateOfferingEligibility({ subject, catalogue, history, pickedCurriculumSubjectIds: everyId }).status;
     if (status === 'ELIGIBLE') advisable.push(subject.curriculumSubjectId);
     else if (status === 'CHECK') alsoPossible.push({ curriculumSubjectId: subject.curriculumSubjectId, subjectCode: subject.code, subjectName: subject.name });
