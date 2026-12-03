@@ -1,6 +1,6 @@
 # S4-P004-009: Forecast decisions — one-tap toggle, Approve all, state badge, phone cards
 
-- **Status:** on branch `feat/forecast-decision-ux`; not merged or deployed yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-03.
 - **Owner request (2026-12-03):** a fresh UI/UX review of the coordinator screens; the owner chose items 1–3 of Batch 1:
   1. Forecast unusable on phones;
   2. two clicks per decision and no bulk action;
