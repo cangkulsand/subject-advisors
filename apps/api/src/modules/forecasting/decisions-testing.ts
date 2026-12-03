@@ -1,6 +1,6 @@
 /** In-memory stand-in for the offering decisions repository, used by route tests only (never imported by production code). */
 import type { ClassType, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
-import type { OfferingDecisionAuditEntry } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { OfferingDecisionAuditEntry, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import { ForecastingError } from './errors';
 import type { DecisionRow, OfferingDecisionsRepository, PickerRow } from './decisions-contracts';
 
@@ -12,6 +12,8 @@ export function fakeDecisionsRepository(subjects: Map<number, FakeDecisionSubjec
   // Picks and the withdrawal records, keyed like the decisions.
   const picks = new Map<string, PickerRow[]>();
   const withdrawals: Array<{ auditId: number; studentId: number; subjectId: number }> = [];
+  const requests = new Map<string, SubjectRequestList['requests']>();
+  const replies = new Map<string, SubjectRequestReply>();
   let nextAudit = 1; let tick = 0;
   const clock = () => new Date(Date.UTC(2026, 10, 1, 12, 0, tick++)).toISOString();
   const scopeKey = (scope: ForecastScope) => scope.programmeId + ':' + scope.learningCentreId + ':' + scope.targetSemesterId;
@@ -43,7 +45,15 @@ export function fakeDecisionsRepository(subjects: Map<number, FakeDecisionSubjec
       .map(([key, rows]) => ({ subjectId: Number(key.split('|')[1]), pickCount: rows.length })).sort((a, b) => a.subjectId - b.subjectId),
     pickers: async (scope, subjectId) => [...(picks.get(scopeKey(scope) + '|' + subjectId) ?? [])]
       .sort((a, b) => a.studentName.localeCompare(b.studentName) || a.studentId - b.studentId),
+    requestCounts: async (scope) => [...requests.entries()].filter(([key, rows]) => key.startsWith(scopeKey(scope) + '|') && rows.length)
+      .map(([key, rows]) => { const subjectId = Number(key.split('|')[1]); return { subjectId, ...subjects.get(subjectId)!, requestCount: rows.length }; })
+      .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode)),
+    requests: async (scope, subjectId) => structuredClone(requests.get(scopeKey(scope) + '|' + subjectId) ?? []),
+    reply: async (scope, subjectId) => structuredClone(replies.get(scopeKey(scope) + '|' + subjectId) ?? null),
+    setReply: async (scope, subjectId, remark, actor) => { replies.set(scopeKey(scope) + '|' + subjectId, { remark, repliedBy: actor, repliedAt: clock() }); },
+    deleteReply: async (scope, subjectId) => { replies.delete(scopeKey(scope) + '|' + subjectId); },
   };
   const seedPicks = (scope: ForecastScope, subjectId: number, students: PickerRow[]) => { picks.set(scopeKey(scope) + '|' + subjectId, students.map((student) => ({ ...student }))); };
-  return { repository, decisions, audit, picks, withdrawals, seedPicks };
+  const seedRequests = (scope: ForecastScope, subjectId: number, rows: SubjectRequestList['requests']) => { requests.set(scopeKey(scope) + '|' + subjectId, rows.map((row) => ({ ...row }))); };
+  return { repository, decisions, audit, picks, withdrawals, seedPicks, seedRequests, replies };
 }

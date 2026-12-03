@@ -2,14 +2,16 @@ import { authJson } from '../auth';
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import {
   OFFERING_DECISION_STATUSES, type DecideOfferingRequest, type DecideOfferingResult, type OfferingDecisionSet, type OfferingDecisionStatus, type DecisionPickers,
+  type RequestReplyInput, type SubjectRequestList,
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import { compareRequestPriority, SUBJECT_REQUEST_REMARK_MAX } from '../../../../../packages/shared/src/offerings/subject-requests';
 import { RUN_LIMITS } from '../../../../../packages/shared/src/forecasting/runs';
 import type { ForecastingDependencies, PortalContact } from './contracts';
 import { ForecastingError } from './errors';
 import { bad, decodeCursor, encodeCursor, methodNotAllowed, onlyParameters, positive, readJson } from './http';
 import { resolveSemesterWindow } from './semester-window';
 
-export const DECISION_ROUTE = /^offering-decisions(?:\/(audit)|\/([1-9]\d*)\/pickers)?$/;
+export const DECISION_ROUTE = /^offering-decisions(?:\/(audit)|\/([1-9]\d*)\/(pickers|requests|request-reply))?$/;
 const DECISION_KEYS = ['scope', 'subjectId', 'status', 'expectedStatus', 'importBatchId'];
 const now = (deps: ForecastingDependencies) => (deps.now ?? (() => new Date()))();
 
@@ -49,9 +51,9 @@ async function read(url: URL, deps: ForecastingDependencies, actor: string): Pro
   onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId']);
   const scope = queryScope(url);
   await requireScope(deps, actor, scope);
-  const [window, decisions, pickCounts] = await Promise.all([resolveSemesterWindow(deps, scope.targetSemesterId), deps.decisions.get(scope), deps.decisions.pickCounts(scope)]);
+  const [window, decisions, pickCounts, requestCounts] = await Promise.all([resolveSemesterWindow(deps, scope.targetSemesterId), deps.decisions.get(scope), deps.decisions.pickCounts(scope), deps.decisions.requestCounts(scope)]);
   const set: OfferingDecisionSet = {
-    scope, semester: window.semester, phase: window.phase, asOf: now(deps).toISOString(), editable: window.isNext && window.phase !== 'CLOSED', decisions, pickCounts,
+    scope, semester: window.semester, phase: window.phase, asOf: now(deps).toISOString(), editable: window.isNext && window.phase !== 'CLOSED', decisions, pickCounts, requestCounts,
   };
   return authJson({ data: set });
 }
@@ -127,14 +129,65 @@ async function pickers(url: URL, subjectId: number, deps: ForecastingDependencie
   return authJson({ data });
 }
 
+/** The subject from the programme catalogue; requests may name a subject without a decision. */
+async function catalogueSubject(deps: ForecastingDependencies, scope: ForecastScope, subjectId: number) {
+  const catalogue = await deps.repository.catalogue(scope.programmeId);
+  if (!catalogue) throw new ForecastingError('SCOPE_NOT_FOUND');
+  const subject = catalogue.curricula.flatMap((curriculum) => curriculum.subjects).find((candidate) => candidate.subjectId === subjectId);
+  if (!subject) throw new ForecastingError('DECISION_SUBJECT_NOT_FOUND');
+  return subject;
+}
+
+/** One subject's requests, highest priority first, with the decline. Names and matric numbers are personal data (`no-store` like pickers). */
+async function requestList(url: URL, subjectId: number, deps: ForecastingDependencies, actor: string): Promise<Response> {
+  onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId']);
+  const scope = queryScope(url);
+  await requireScope(deps, actor, scope);
+  const subject = await catalogueSubject(deps, scope, subjectId);
+  const [requests, reply] = await Promise.all([deps.decisions.requests(scope, subjectId), deps.decisions.reply(scope, subjectId)]);
+  const data: SubjectRequestList = { scope, subjectId, subjectCode: subject.subjectCode, subjectName: subject.subjectName, requests: [...requests].sort(compareRequestPriority), reply };
+  return authJson({ data });
+}
+
+/** Decline (PUT, upsert) or undo the decline (DELETE) of a subject's requests; locked like decisions (S4-P004-004). */
+async function requestReply(request: Request, url: URL, subjectId: number, deps: ForecastingDependencies, actor: string): Promise<Response> {
+  let scope: ForecastScope, remark: string | null = null;
+  if (request.method === 'PUT') {
+    onlyParameters(url, []);
+    const body = await readJson(request);
+    if (Object.keys(body).some((key) => key !== 'scope' && key !== 'remark') || !('scope' in body) || !('remark' in body)) bad('The request must contain exactly scope and remark.');
+    const input = body as unknown as RequestReplyInput;
+    scope = bodyScope(input.scope);
+    if (typeof input.remark !== 'string' || !input.remark.trim() || input.remark.trim().length > SUBJECT_REQUEST_REMARK_MAX) bad('remark must be 1-' + SUBJECT_REQUEST_REMARK_MAX + ' characters.');
+    remark = input.remark.trim();
+  } else {
+    onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId']);
+    scope = queryScope(url);
+  }
+  await requireScope(deps, actor, scope);
+  const window = await resolveSemesterWindow(deps, scope.targetSemesterId);
+  if (!window.isNext) throw new ForecastingError('SEMESTER_READ_ONLY');
+  if (window.phase === 'CLOSED') throw new ForecastingError('SELECTION_CLOSED');
+  await catalogueSubject(deps, scope, subjectId);
+  if (remark === null) await deps.decisions.deleteReply(scope, subjectId);
+  else await deps.decisions.setReply(scope, subjectId, remark, actor);
+  return authJson({ data: { subjectId, reply: await deps.decisions.reply(scope, subjectId) } });
+}
+
 /** Handles `offering-decisions`, `offering-decisions/audit` and `offering-decisions/audit`. The caller already authenticated a COORDINATOR and passes the verified actor. */
 export async function handleDecisionRoute(route: string, request: Request, url: URL, deps: ForecastingDependencies, actor: string): Promise<Response | null> {
   const match = DECISION_ROUTE.exec(route);
   if (!match) return null;
   const method = request.method;
   if (match[2]) {
+    const subjectId = Number(match[2]);
+    if (subjectId > 2147483647) bad('Invalid subjectId.');
+    if (match[3] === 'request-reply') {
+      if (method !== 'PUT' && method !== 'DELETE') return methodNotAllowed(['PUT', 'DELETE']);
+      return await requestReply(request, url, subjectId, deps, actor);
+    }
     if (method !== 'GET') return methodNotAllowed(['GET']);
-    return await pickers(url, Number(match[2]), deps, actor);
+    return match[3] === 'requests' ? await requestList(url, subjectId, deps, actor) : await pickers(url, subjectId, deps, actor);
   }
   if (match[1] === 'audit') {
     if (method !== 'GET') return methodNotAllowed(['GET']);
