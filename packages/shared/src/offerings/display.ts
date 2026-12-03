@@ -1,4 +1,5 @@
 import type { OfferingSemester, OfferingSubject } from './offerings';
+import type { EligibilityHistory } from './eligibility';
 
 /**
  * Which approved subjects Semester offerings shows in each semester type (UC08 display policy). Shared so the student AI
@@ -27,4 +28,10 @@ export function shownInOfferingSemester(subject: OfferingSubject, semesterNo: Of
   if (subject.subjectCategory?.trim()) return matchesOfferingSemesterDisplay(subject, semesterNo);
   if (subject.code.trim().toUpperCase() === 'SECJ3032' || subject.creditHours === 2) return matchesOfferingSemesterDisplay(subject, semesterNo);
   return true;
+}
+
+/** The page lists a subject as taken or exempted when it has exactly one COMPLETED or EXEMPTED record. */
+export function shownAsTakenOrExempted(subject: OfferingSubject, history: EligibilityHistory): boolean {
+  const matches = history.status === 'available' ? history.records.filter(record => record.subjectId === subject.subjectId) : [];
+  return matches.length === 1 && (matches[0]!.status === 'COMPLETED' || matches[0]!.status === 'EXEMPTED');
 }

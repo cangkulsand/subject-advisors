@@ -97,6 +97,11 @@
       "version": "0018",
       "file": "0018_curriculum_audit.sql",
       "description": "Curriculum audit: subject, curriculum_subject, subject_prerequisite, subject_semester_rule changes and cleared what-if scenario rows write academic_setup_audit_log under an actor context"
+    },
+    {
+      "version": "0019",
+      "file": "0019_subject_requests.sql",
+      "description": "Student subject requests (offering_request) and the coordinator's per-subject decline (offering_request_reply); additive"
     }
   ],
   "historicalExcluded": [

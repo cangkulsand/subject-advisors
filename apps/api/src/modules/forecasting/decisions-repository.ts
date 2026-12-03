@@ -1,5 +1,6 @@
 import type { ClassType, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { OfferingDecisionAuditEntry, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { SubjectRequestReason } from '../../../../../packages/shared/src/offerings/subject-requests';
 import { DECISION_GUARD_STALE, mapForecastingDatabaseError } from './errors';
 import type { DecisionRow, OfferingDecisionsRepository, PickerRow } from './decisions-contracts';
 import type { ForecastingQuery, ForecastingStatement, ForecastingTransaction } from './repository';
@@ -118,6 +119,50 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
         studentId: integer(row.student_id), studentName: text(row.student_name),
         matricNo: typeof row.matric_no === 'string' && row.matric_no.trim() ? row.matric_no.trim() : null,
       }));
+    }),
+
+    requestCounts: (scope) => guarded(async () => {
+      const rows = await query(`SELECT r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, count(*)::int AS request_count
+        FROM public.offering_request r JOIN public.subject s ON s.subject_id = r.subject_id
+        WHERE r.programme_id = $1::integer AND r.learning_centre_id = $2::integer AND r.semester_id = $3::integer
+        GROUP BY r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type ORDER BY s.subject_code`,
+      [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]);
+      return rows.map((row) => ({
+        subjectId: integer(row.subject_id), subjectCode: text(row.subject_code), subjectName: text(row.subject_name), creditHours: Number(row.credit_hours),
+        classType: (row.class_type == null ? null : text(row.class_type)) as ClassType, requestCount: integer(row.request_count),
+      }));
+    }),
+
+    requests: (scope, subjectId) => guarded(async () => {
+      const rows = await query(`SELECT r.request_id, r.student_id, p.student_name, p.matric_no, r.reason, r.notes, ${isoSql('r.created_at')} AS created_at
+        FROM public.offering_request r JOIN public.student_profile p ON p.student_id = r.student_id
+        WHERE r.programme_id = $1::integer AND r.learning_centre_id = $2::integer AND r.semester_id = $3::integer AND r.subject_id = $4::integer
+        ORDER BY r.created_at, r.request_id`,
+      [scope.programmeId, scope.learningCentreId, scope.targetSemesterId, subjectId]);
+      return rows.map((row) => ({
+        requestId: integer(row.request_id), studentId: integer(row.student_id), studentName: text(row.student_name),
+        matricNo: typeof row.matric_no === 'string' && row.matric_no.trim() ? row.matric_no.trim() : null,
+        reason: text(row.reason) as SubjectRequestReason, notes: typeof row.notes === 'string' ? row.notes : null, createdAt: text(row.created_at),
+      }));
+    }),
+
+    reply: (scope, subjectId) => guarded(async () => {
+      const rows = await query(`SELECT remark, replied_by, ${isoSql('replied_at')} AS replied_at FROM public.offering_request_reply WHERE ${SCOPED} AND subject_id = $4::integer`,
+        [scope.programmeId, scope.learningCentreId, scope.targetSemesterId, subjectId]);
+      const row = rows[0];
+      return row ? { remark: text(row.remark), repliedBy: text(row.replied_by), repliedAt: text(row.replied_at) } : null;
+    }),
+
+    setReply: (scope, subjectId, remark, actor) => guarded(async () => {
+      await query(`INSERT INTO public.offering_request_reply (programme_id, learning_centre_id, semester_id, subject_id, remark, replied_by)
+        VALUES ($1::integer, $2::integer, $3::integer, $4::integer, $5::text, $6::text)
+        ON CONFLICT (programme_id, learning_centre_id, semester_id, subject_id) DO UPDATE SET remark = EXCLUDED.remark, replied_by = EXCLUDED.replied_by, replied_at = now()`,
+      [scope.programmeId, scope.learningCentreId, scope.targetSemesterId, subjectId, remark, actor]);
+    }),
+
+    deleteReply: (scope, subjectId) => guarded(async () => {
+      await query(`DELETE FROM public.offering_request_reply WHERE ${SCOPED} AND subject_id = $4::integer`,
+        [scope.programmeId, scope.learningCentreId, scope.targetSemesterId, subjectId]);
     }),
   };
 }

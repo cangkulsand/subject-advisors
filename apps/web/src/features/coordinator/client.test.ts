@@ -174,7 +174,7 @@ it('uploads the combined snapshot as multipart to its own endpoint, with replay 
 
 const decisionSet = {
   scope, semester: { semesterId: 2, academicYear: '2026/2027', semesterNumber: 2, selectionOpensAt: null, selectionClosesAt: null }, phase: 'PLANNING', asOf: '2026-11-01T00:00:00Z', editable: true,
-  decisions: [{ subjectId: 7, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', creditHours: 3, classType: 'LAB', status: 'APPROVED', decidedBy: 'user_test', decidedAt: '2026-11-01T00:00:00Z' }], pickCounts: [],
+  decisions: [{ subjectId: 7, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', creditHours: 3, classType: 'LAB', status: 'APPROVED', decidedBy: 'user_test', decidedAt: '2026-11-01T00:00:00Z' }], pickCounts: [], requestCounts: [],
 };
 
 it('reads the offering decisions of a scope with the phase', async () => {
@@ -259,4 +259,23 @@ it('getOfferingAdvice posts to forecast-live/advice (S4-P004-001)', async () => 
   expect(fetcher.mock.calls[0]![1]!.method).toBe('POST');
   vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ ...advice, ranking: undefined })));
   await expect(client().getOfferingAdvice(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
+it('reads, declines and undoes subject requests (S4-P004-004)', async () => {
+  const list = { scope, subjectId: 7, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', reply: null,
+    requests: [{ requestId: 1, studentId: 3, studentName: 'Ali', matricNo: null, reason: 'GRADUATION', notes: null, createdAt: '2026-11-01T00:00:00Z' }] };
+  const stored = { remark: 'No lecturer', repliedBy: 'user_test', repliedAt: '2026-11-02T00:00:00Z' };
+  const fetcher = vi.fn<Fetch>(async (_url, init) => init?.method === 'PUT' ? reply({ subjectId: 7, reply: stored }) : init?.method === 'DELETE' ? reply({ subjectId: 7, reply: null }) : reply(list));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await client().getRequests(scope, 7)).toMatchObject({ subjectId: 7, requests: [{ requestId: 1, reason: 'GRADUATION' }], reply: null });
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/offering-decisions/7/requests?programmeId=5&learningCentreId=1&targetSemesterId=2');
+  expect(await client().setRequestReply(scope, 7, 'No lecturer')).toEqual(stored);
+  expect(fetcher.mock.calls[1]![0]).toBe('/api/coordinator/offering-decisions/7/request-reply');
+  expect(fetcher.mock.calls[1]![1]).toMatchObject({ method: 'PUT' });
+  expect(JSON.parse(String(fetcher.mock.calls[1]![1]!.body))).toEqual({ scope, remark: 'No lecturer' });
+  await client().deleteRequestReply(scope, 7);
+  expect(fetcher.mock.calls[2]![0]).toBe('/api/coordinator/offering-decisions/7/request-reply?programmeId=5&learningCentreId=1&targetSemesterId=2');
+  expect(fetcher.mock.calls[2]![1]).toMatchObject({ method: 'DELETE' });
+  fetcher.mockImplementationOnce(async () => reply({ ...list, requests: [{ requestId: 1 }] }));
+  await expect(client().getRequests(scope, 7)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });

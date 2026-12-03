@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ScopeProvider } from './scope-provider';
 import { assignedTo, testScopeProvider } from './scope-provider.test-support';
-import type { OfferingDecisionAuditEntry, OfferingDecisionSet, DecideOfferingResult, DecisionPickers } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { OfferingDecisionAuditEntry, OfferingDecisionSet, DecideOfferingResult, DecisionPickers, SubjectRequestList } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import type { ForecastingDependencies, ForecastingRepository, ImportBatchRow, ProgrammeCatalogue } from './contracts';
 import { handleForecastingRequest } from './routes';
 import { fakeDecisionsRepository } from './decisions-testing';
@@ -326,5 +326,94 @@ describe('offering picks', () => {
     expect(fake.audit).toEqual([]);
     const normalSet = await readData<OfferingDecisionSet>(await get(deps, 'offering-decisions?programmeId=5&learningCentreId=1&targetSemesterId=4'));
     expect(normalSet.editable).toBe(true);
+  });
+});
+
+describe('subject requests (S4-P004-004, FR-H18)', () => {
+  const openWindow = { selectionOpensAt: '2026-10-01T00:00:00.000Z', selectionClosesAt: null };
+  const closedWindow = { selectionOpensAt: '2026-10-01T00:00:00.000Z', selectionClosesAt: '2026-10-20T00:00:00.000Z' };
+  const requestsPath = (subjectId: number, query = QUERY) => `offering-decisions/${subjectId}/requests?${query}`;
+  const replyPath = (subjectId: number, query = '') => `offering-decisions/${subjectId}/request-reply${query ? '?' + query : ''}`;
+  const putReply = (deps: Deps, subjectId: number, body: unknown) =>
+    call(deps, replyPath(subjectId), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const seed = (fake: ReturnType<typeof fixture>['fake']) => {
+    fake.seedRequests(scope, A, [
+      { requestId: 1, studentId: 7, studentName: 'Siti Aminah', matricNo: 'A22EC0007', reason: 'INTEREST', notes: null, createdAt: '2026-10-02T00:00:00.000Z' },
+      { requestId: 2, studentId: 3, studentName: 'Ali Hassan', matricNo: null, reason: 'GRADUATION', notes: 'Final semester', createdAt: '2026-10-05T00:00:00.000Z' },
+      { requestId: 3, studentId: 9, studentName: 'Chong Wei', matricNo: 'A22EC0009', reason: 'REPEATING', notes: null, createdAt: '2026-10-03T00:00:00.000Z' },
+    ]);
+    fake.seedRequests(scope, C, [{ requestId: 4, studentId: 7, studentName: 'Siti Aminah', matricNo: 'A22EC0007', reason: 'TIMETABLE', notes: null, createdAt: '2026-10-02T00:00:00.000Z' }]);
+    fake.seedRequests({ ...scope, learningCentreId: 9 }, A, [{ requestId: 5, studentId: 8, studentName: 'Other Centre', matricNo: null, reason: 'INTEREST', notes: null, createdAt: '2026-10-02T00:00:00.000Z' }]);
+  };
+
+  it('GET set includes request counts for the scope only, with subject details', async () => {
+    const { deps, fake } = fixture({ window: openWindow }); seed(fake);
+    expect((await readSet(deps)).requestCounts).toEqual([
+      { subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', creditHours: 3, classType: 'LECTURE', requestCount: 3 },
+      { subjectId: C, subjectCode: 'NOT103', subjectName: 'Subject NOT103', creditHours: 3, classType: 'LECTURE', requestCount: 1 },
+    ]);
+  });
+
+  it('lists requests by priority with the reply, no-store, even without a decision', async () => {
+    const { deps, fake } = fixture({ window: openWindow }); seed(fake);
+    const response = await get(deps, requestsPath(A));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const data = await readData<SubjectRequestList>(response);
+    expect(data).toMatchObject({ scope, subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', reply: null });
+    expect(data.requests.map((request) => request.requestId)).toEqual([2, 3, 1]);
+    expect(data.requests[0]).toEqual({ requestId: 2, studentId: 3, studentName: 'Ali Hassan', matricNo: null, reason: 'GRADUATION', notes: 'Final semester', createdAt: '2026-10-05T00:00:00.000Z' });
+  });
+
+  it('PUT declines with a trimmed remark, PUT again edits it, DELETE undoes it', async () => {
+    const { deps, fake } = fixture({ window: openWindow }); seed(fake);
+    const put = await putReply(deps, A, { scope, remark: '  No lecturer this semester  ' });
+    expect(put.status).toBe(200);
+    expect((await readData<SubjectRequestList>(await get(deps, requestsPath(A)))).reply).toMatchObject({ remark: 'No lecturer this semester', repliedBy: COORDINATOR });
+    await putReply(deps, A, { scope, remark: 'Next year' });
+    expect((await readData<SubjectRequestList>(await get(deps, requestsPath(A)))).reply).toMatchObject({ remark: 'Next year' });
+    expect((await call(deps, replyPath(A, QUERY), { method: 'DELETE' })).status).toBe(200);
+    expect((await readData<SubjectRequestList>(await get(deps, requestsPath(A)))).reply).toBeNull();
+  });
+
+  it('refuses a blank or too long remark and an unknown subject', async () => {
+    const { deps } = fixture({ window: openWindow });
+    expect((await putReply(deps, A, { scope, remark: '   ' })).status).toBe(400);
+    expect((await putReply(deps, A, { scope, remark: 'a'.repeat(301) })).status).toBe(400);
+    expect((await putReply(deps, A, { scope, remark: 'ok', extra: 1 })).status).toBe(400);
+    expect((await putReply(deps, A, { scope, remark: 'a'.repeat(300) })).status).toBe(200);
+    const unknown = await putReply(deps, 999, { scope, remark: 'ok' });
+    expect(unknown.status).toBe(422);
+    expect(await errorCode(unknown)).toBe('DECISION_SUBJECT_NOT_FOUND');
+  });
+
+  it('refuses to decline an approved subject, whose requests are already accepted (review)', async () => {
+    const { deps, fake } = fixture({ window: openWindow }); seed(fake);
+    await decide(deps, A, 'APPROVED', 'PENDING');
+    const put = await putReply(deps, A, { scope, remark: 'No lecturer' });
+    expect(put.status).toBe(409);
+    expect(await errorCode(put)).toBe('REQUEST_SUBJECT_APPROVED');
+    expect(fake.replies.size).toBe(0);
+  });
+
+  it('locks the reply once selection has closed, but still lists', async () => {
+    const { deps, fake } = fixture({ window: closedWindow }); seed(fake);
+    const put = await putReply(deps, A, { scope, remark: 'Too late' });
+    expect(put.status).toBe(409);
+    expect(await errorCode(put)).toBe('SELECTION_CLOSED');
+    expect((await call(deps, replyPath(A, QUERY), { method: 'DELETE' })).status).toBe(409);
+    expect((await get(deps, requestsPath(A))).status).toBe(200);
+  });
+
+  it('is scope-checked on every route and allows only the documented methods', async () => {
+    const { deps } = fixture({ window: openWindow, scopes: assignedTo([5, 2]) });
+    for (const response of [await get(deps, requestsPath(A)), await putReply(deps, A, { scope, remark: 'x' }), await call(deps, replyPath(A, QUERY), { method: 'DELETE' })]) {
+      expect(response.status).toBe(403);
+      expect(await errorCode(response)).toBe('SCOPE_NOT_ASSIGNED');
+    }
+    const { deps: open } = fixture({ window: openWindow });
+    expect((await call(open, requestsPath(A), { method: 'POST' })).status).toBe(405);
+    expect((await call(open, replyPath(A), { method: 'GET' })).status).toBe(405);
+    expect((await get(open, requestsPath(A, QUERY + '&extra=1'))).status).toBe(400);
   });
 });

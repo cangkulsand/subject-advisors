@@ -7,7 +7,7 @@ import type {
   SystemSnapshotRequest,
 } from '../../../../../packages/shared/src/forecasting/contracts';
 import type {
-  DecideOfferingRequest, DecideOfferingResult, DecisionPickers, OfferingDecisionAuditEntry, OfferingDecisionSet,
+  DecideOfferingRequest, DecideOfferingResult, DecisionPickers, OfferingDecisionAuditEntry, OfferingDecisionSet, SubjectRequestList, SubjectRequestReply, RequestReplyInput,
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import type {
   ForecastRunDetail, GenerateRunRequest, RunSubjectStudents,
@@ -59,6 +59,11 @@ export interface CoordinatorClient {
   listDecisionAudit(scope: ForecastScope, page?: PageQuery, signal?: AbortSignal): Promise<Paginated<OfferingDecisionAuditEntry>>;
   /** Students who picked one decided subject (personal data, served no-store); 404 OFFERING_DECISION_NOT_FOUND when the subject has no decision. */
   getPickers(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<DecisionPickers>;
+  /** Students who asked for one subject, highest priority first, and the decline if any (S4-P004-004; personal data, no-store). */
+  getRequests(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<SubjectRequestList>;
+  /** Decline (or edit the decline of) a subject's requests; returns the stored reply. */
+  setRequestReply(scope: ForecastScope, subjectId: number, remark: string): Promise<SubjectRequestReply | null>;
+  deleteRequestReply(scope: ForecastScope, subjectId: number): Promise<void>;
 }
 
 const BAD = 'Forecasting data could not be read. Please retry.';
@@ -97,7 +102,7 @@ function offeringAdvice(value: unknown) {
 function liveSubjectStudents(value: unknown) { requireKeys(value, ['subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as LiveSubjectStudents; }
 function subjectStudents(value: unknown) { requireKeys(value, ['forecastRunId', 'subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as RunSubjectStudents; }
 function decisionSet(value: unknown) {
-  const item = requireKeys(value, [], ['phase', 'asOf'], ['decisions', 'pickCounts']);
+  const item = requireKeys(value, [], ['phase', 'asOf'], ['decisions', 'pickCounts', 'requestCounts']);
   object(item.scope); object(item.semester);
   if (typeof item.editable !== 'boolean') invalid();
   return item as unknown as OfferingDecisionSet;
@@ -112,6 +117,18 @@ function decisionPickers(value: unknown) {
   if (typeof item.emailsAvailable !== 'boolean') invalid();
   for (const picker of item.pickers as unknown[]) requireKeys(picker, ['studentId'], ['studentName'], []);
   return item as unknown as DecisionPickers;
+}
+function requestList(value: unknown) {
+  const item = requireKeys(value, ['subjectId'], ['subjectCode', 'subjectName'], ['requests']);
+  object(item.scope);
+  for (const request of item.requests as unknown[]) requireKeys(request, ['requestId', 'studentId'], ['studentName', 'reason', 'createdAt'], []);
+  if (item.reply !== null) requireKeys(item.reply, [], ['remark', 'repliedBy', 'repliedAt'], []);
+  return item as unknown as SubjectRequestList;
+}
+function replyResult(value: unknown) {
+  const item = requireKeys(value, ['subjectId'], [], []);
+  if (item.reply !== null) requireKeys(item.reply, [], ['remark', 'repliedBy', 'repliedAt'], []);
+  return item.reply as SubjectRequestReply | null;
 }
 function query(values: object) {
   const parameters = new URLSearchParams();
@@ -131,7 +148,7 @@ function idempotencyKey() {
 }
 
 interface Raw { status: number; etag: string | null; data: unknown; disposition: string | null }
-interface Init { method: 'GET' | 'POST' | 'DELETE'; headers?: Record<string, string>; body?: BodyInit; text?: boolean; timeoutMs?: number }
+interface Init { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; headers?: Record<string, string>; body?: BodyInit; text?: boolean; timeoutMs?: number }
 
 export function createCoordinatorClient(getToken: () => Promise<string | null>, baseUrl = ''): CoordinatorClient {
   const base = baseUrl.replace(/\/+$/, '');
@@ -241,5 +258,11 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     },
     listDecisionAudit: async (scope, paging, signal) => page<OfferingDecisionAuditEntry>((await request(prefix + 'offering-decisions/audit' + scopeQuery(scope, paging), { method: 'GET' }, signal)).data, item => requireKeys(item, ['auditId'], ['beforeStatus', 'afterStatus', 'recordedAt'], [])),
     getPickers: async (scope, subjectId, signal) => decisionPickers((await request(prefix + 'offering-decisions/' + subjectId + '/pickers' + scopeQuery(scope), { method: 'GET' }, signal)).data),
+    getRequests: async (scope, subjectId, signal) => requestList((await request(prefix + 'offering-decisions/' + subjectId + '/requests' + scopeQuery(scope), { method: 'GET' }, signal)).data),
+    setRequestReply: async (scope, subjectId, remark) => {
+      const body: RequestReplyInput = { scope: plainScope(scope), remark };
+      return replyResult((await request(prefix + 'offering-decisions/' + subjectId + '/request-reply', { method: 'PUT', headers: jsonHeaders(), body: json(body) })).data);
+    },
+    deleteRequestReply: async (scope, subjectId) => { await request(prefix + 'offering-decisions/' + subjectId + '/request-reply' + scopeQuery(scope), { method: 'DELETE' }); },
   };
 }

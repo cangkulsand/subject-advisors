@@ -17,3 +17,30 @@ describe('offering decision audit: System Admin marker (S3-P004-033)', () => {
     expect(sql).toMatch(/NOT EXISTS[\s\S]*app_role\s*=\s*'COORDINATOR'/);
   });
 });
+
+describe('subject request SQL (S4-P004-004)', () => {
+  const scope = { programmeId: 5, learningCentreId: 2, targetSemesterId: 4 };
+  it('counts and lists only the given scope, parameterized', async () => {
+    const query = vi.fn(async () => [] as Record<string, unknown>[]);
+    const repository = createOfferingDecisionsRepository(query as never, vi.fn() as never);
+    await repository.requestCounts(scope);
+    await repository.requests(scope, 101);
+    await repository.reply(scope, 101);
+    for (const call of query.mock.calls as unknown as Array<[string, unknown[]]>) {
+      expect(call[0]).toMatch(/programme_id = \$1::integer AND [a-z.]*learning_centre_id = \$2::integer AND [a-z.]*semester_id = \$3::integer/);
+      expect(call[1].slice(0, 3)).toEqual([5, 2, 4]);
+    }
+    expect((query.mock.calls as unknown as Array<[string, unknown[]]>)[1]![1]).toEqual([5, 2, 4, 101]);
+  });
+  it('setReply upserts on the scope and subject; deleteReply removes it', async () => {
+    const query = vi.fn(async () => [] as Record<string, unknown>[]);
+    const repository = createOfferingDecisionsRepository(query as never, vi.fn() as never);
+    await repository.setReply(scope, 101, 'No lecturer', 'user_coord');
+    await repository.deleteReply(scope, 101);
+    const [put, del] = query.mock.calls as unknown as Array<[string, unknown[]]>;
+    expect(put![0]).toMatch(/INSERT INTO public\.offering_request_reply[\s\S]*ON CONFLICT \(programme_id, learning_centre_id, semester_id, subject_id\) DO UPDATE/);
+    expect(put![1]).toEqual([5, 2, 4, 101, 'No lecturer', 'user_coord']);
+    expect(del![0]).toMatch(/DELETE FROM public\.offering_request_reply WHERE/);
+    expect(del![1]).toEqual([5, 2, 4, 101]);
+  });
+});

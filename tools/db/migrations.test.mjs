@@ -28,7 +28,7 @@ test('authoritative source maps exactly 26 entities, 171 fields and 39 FKs; nati
 });
 test('ordered canonical manifest includes registered forward extensions and excludes superseded UUID migration',async()=>{
  const entries=await loadMigrations();
- assert.deepEqual(entries.map(m=>m.version),['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018']);
+ assert.deepEqual(entries.map(m=>m.version),['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019']);
  assert.ok(entries.every(m=>m.sha256.length===64));
  assert.ok(entries.every(m=>!m.file.startsWith('20261024')));
  assert.match(entries[3].sql,/ADD COLUMN current_semester_id integer NULL/);
@@ -291,7 +291,7 @@ test('0017 structural check is registered for verify, review and the disposable 
 });
 
 test('0018 follows 0017 and only adds the curriculum audit function and its five triggers (S3-P004-041)',async()=>{
- const entries=await loadMigrations();assert.deepEqual(entries.slice(-2).map(m=>m.version),['0017','0018']);
+ const entries=(await loadMigrations()).slice(0,19);assert.deepEqual(entries.slice(-2).map(m=>m.version),['0017','0018']);
  const code=entries.at(-1).sql.replace(/--.*$/gm,'');
  assert.match(code,/CREATE OR REPLACE FUNCTION public\.db_curriculum_audit\(\)/);
  for(const table of ['subject','curriculum_subject','subject_prerequisite','subject_semester_rule'])
@@ -309,4 +309,20 @@ test('0018 checks are registered for verify, review and the disposable database 
   const text=await readFile(file,'utf8');
   assert.match(text,/'023_curriculum_audit\.sql'/,file);assert.match(text,/'024_curriculum_audit_behavior\.sql'/,file);
  }
+});
+
+test('0019 follows 0018 and only adds the subject request tables (S4-P004-004)',async()=>{
+ const entries=await loadMigrations();assert.deepEqual(entries.slice(-2).map(m=>m.version),['0018','0019']);
+ const code=entries.at(-1).sql.replace(/--.*$/gm,'');
+ assert.match(code,/CREATE TABLE public\.offering_request \(/);
+ assert.match(code,/CREATE TABLE public\.offering_request_reply \(/);
+ assert.match(code,/CONSTRAINT offering_request_student_subject_unique UNIQUE \(student_id, semester_id, subject_id\)/);
+ assert.match(code,/reason IN \('GRADUATION','REPEATING','PREREQUISITE','TIMETABLE','INTEREST'\)/);
+ assert.match(code,/notes varchar\(500\)/);assert.match(code,/remark varchar\(300\) NOT NULL/);
+ assert.match(code,/UNIQUE \(programme_id, learning_centre_id, semester_id, subject_id\)/);
+ assert.match(code,/CREATE INDEX offering_request_scope_idx ON public\.offering_request\(programme_id, learning_centre_id, semester_id, subject_id\)/);
+ assert.match(code,/REVOKE ALL ON public\.offering_request, public\.offering_request_reply FROM PUBLIC;/);
+ assert.doesNotMatch(code,/DROP\s|TRUNCATE|DELETE\s+FROM|UPDATE\s+public|ALTER\s+TABLE|INSERT\s+INTO|DISABLE\s+TRIGGER/i);
+ const applied=entries.slice(0,-1).map(m=>({version:m.version,filename:m.file,sha256:m.sha256}));
+ assert.deepEqual((await migrationStatus(client({applied}),entries)).pending.map(m=>m.version),['0019']);
 });

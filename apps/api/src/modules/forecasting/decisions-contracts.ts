@@ -1,5 +1,5 @@
 import type { ForecastScope, Int32Id } from '../../../../../packages/shared/src/forecasting/contracts';
-import type { OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionStatus, SubjectRequestCount, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 
 /** One stored decision (`offering_decision`); no row means Pending. */
 export type DecisionRow = OfferingDecision;
@@ -30,4 +30,11 @@ export interface OfferingDecisionsRepository {
   pickCounts(scope: ForecastScope): Promise<Array<{ subjectId: Int32Id; pickCount: number }>>;
   /** Students who picked the subject in the scope, sorted by name then id. */
   pickers(scope: ForecastScope, subjectId: Int32Id): Promise<PickerRow[]>;
+  /** Subject requests (S4-P004-004): counts per subject in the scope, one subject's requests (unsorted), and its decline. */
+  requestCounts(scope: ForecastScope): Promise<SubjectRequestCount[]>;
+  requests(scope: ForecastScope, subjectId: Int32Id): Promise<SubjectRequestList['requests']>;
+  reply(scope: ForecastScope, subjectId: Int32Id): Promise<SubjectRequestReply | null>;
+  /** Insert or replace the subject's decline. */
+  setReply(scope: ForecastScope, subjectId: Int32Id, remark: string, actor: string): Promise<void>;
+  deleteReply(scope: ForecastScope, subjectId: Int32Id): Promise<void>;
 }

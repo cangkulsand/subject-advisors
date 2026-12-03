@@ -1,5 +1,6 @@
 import type { ClassType, ForecastScope, Int32Id, SemesterOption } from './contracts';
 import type { SelectionPhase, SelectionWindow } from './selection-window';
+import type { SubjectRequestReason } from '../offerings/subject-requests';
 
 /** No stored row means PENDING; only APPROVED and REMOVED are stored. */
 export const OFFERING_DECISION_STATUSES = ['PENDING', 'APPROVED', 'REMOVED'] as const;
@@ -26,7 +27,21 @@ export interface OfferingDecisionSet {
   decisions: OfferingDecision[];
   /** Students who picked each decided subject in this scope; subjects nobody picked are absent. */
   pickCounts: Array<{ subjectId: Int32Id; pickCount: number }>;
+  /** Students who asked for each subject to be offered in this scope (S4-P004-004); subjects nobody asked for are absent. */
+  requestCounts: SubjectRequestCount[];
 }
+export interface SubjectRequestCount { subjectId: Int32Id; subjectCode: string; subjectName: string; creditHours: number; classType: ClassType; requestCount: number }
+/** One subject's requests in a scope, highest priority first, and the coordinator's decline if any (S4-P004-004). */
+export interface SubjectRequestList {
+  scope: ForecastScope;
+  subjectId: Int32Id;
+  subjectCode: string;
+  subjectName: string;
+  requests: Array<{ requestId: number; studentId: number; studentName: string; matricNo: string | null; reason: SubjectRequestReason; notes: string | null; createdAt: string }>;
+  reply: SubjectRequestReply | null;
+}
+export interface SubjectRequestReply { remark: string; repliedBy: string; repliedAt: string }
+export interface RequestReplyInput { scope: ForecastScope; remark: string }
 
 export interface DecideOfferingRequest {
   scope: ForecastScope;

@@ -24,7 +24,7 @@ describe('closedSemesters', () => {
 
 const decision = (subjectId: number, subjectCode: string, status: 'APPROVED' | 'REMOVED') => ({ subjectId, subjectCode, subjectName: 'Name ' + subjectCode, creditHours: 3, classType: null, status, decidedBy: 'user_test', decidedAt: '2026-01-01T00:00:00.000Z' });
 const setOf = (decisions: OfferingDecisionSet['decisions'], pickCounts: OfferingDecisionSet['pickCounts']): OfferingDecisionSet => ({
-  scope: { programmeId: 5, learningCentreId: 1, targetSemesterId: 1 }, semester: { ...semester(1, '2026-01-01T00:00:00.000Z'), selectionOpensAt: null, selectionClosesAt: '2026-01-01T00:00:00.000Z' }, phase: 'CLOSED', asOf: now.toISOString(), editable: false, decisions, pickCounts,
+  scope: { programmeId: 5, learningCentreId: 1, targetSemesterId: 1 }, semester: { ...semester(1, '2026-01-01T00:00:00.000Z'), selectionOpensAt: null, selectionClosesAt: '2026-01-01T00:00:00.000Z' }, phase: 'CLOSED', asOf: now.toISOString(), editable: false, decisions, pickCounts, requestCounts: [],
 });
 
 describe('historyRows', () => {

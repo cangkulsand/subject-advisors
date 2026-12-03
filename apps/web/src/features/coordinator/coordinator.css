@@ -307,3 +307,25 @@
 }
 @media (max-width: 640px) { .coordinator-advice-skeleton { grid-template-columns: 1fr; } .coordinator-advice-skeleton span:nth-child(n+2) { display: none; } }
 .coordinator-removed tr.coordinator-removed-picked > * { background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface)); }
+
+/* Subject requests (S4-P004-004): request cards and the decline message inside the requests dialog. */
+.admin-shell .coordinator-requests-cell { white-space: nowrap; }
+.admin-shell .coordinator-requests-none { color: var(--color-muted); font-weight: 650; }
+.admin-shell .coordinator-request-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.admin-shell .coordinator-request-card { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--color-outline); border-radius: 12px; background: #fff; }
+.admin-shell .coordinator-request-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.admin-shell .coordinator-request-who .coordinator-subject-code { margin: 0; }
+.admin-shell .coordinator-request-who time { margin-left: auto; color: var(--color-muted); font-size: var(--font-size-small, 0.875rem); }
+.admin-shell .coordinator-request-why { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--color-body); }
+.admin-shell .coordinator-request-notes { margin: 0; padding-left: 10px; border-left: 3px solid var(--color-outline); color: var(--color-muted); overflow-wrap: anywhere; }
+.admin-shell .coordinator-priority-highest { color: #9f1239; background: #ffe4e6; }
+.admin-shell .coordinator-priority-high { color: #92400e; background: #fef3c7; }
+.admin-shell .coordinator-request-reply { display: grid; gap: 8px; margin-bottom: 14px; }
+.admin-shell .coordinator-request-reply label { font-weight: 600; }
+.admin-shell .coordinator-request-reply textarea { width: 100%; box-sizing: border-box; min-height: 64px; padding: 10px 12px; border: 1px solid var(--color-outline); border-radius: 10px; font: inherit; resize: vertical; }
+.admin-shell .coordinator-request-reply-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.admin-shell .coordinator-request-decline { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.admin-shell .coordinator-request-declined { display: grid; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: #fff1f2; }
+.admin-shell .coordinator-request-declined p { margin: 0; overflow-wrap: anywhere; }
+.admin-shell .coordinator-request-declined-pill { justify-self: start; color: #9f1239; background: #ffe4e6; }
+.admin-shell .coordinator-request-approved-pill { color: #166534; background: #dcfce7; }
