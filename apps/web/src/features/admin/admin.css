@@ -583,3 +583,10 @@
 
 /* DataTables-style count under setup tables (S3-P004-049). */
 .admin-table-count { margin: 10px 0 0; font-size: var(--font-size-control); color: var(--color-muted-text); }
+
+/* Field-level problems and notes in setup forms (S4-P004-008). */
+.admin-shell .admin-field-invalid :is(input, select) { border-color: var(--color-danger-text, #b91c1c); box-shadow: 0 0 0 1px var(--color-danger-text, #b91c1c); }
+.admin-shell .admin-field-error { display: grid; gap: 2px; color: var(--color-danger-text, #b91c1c); font-size: var(--font-size-small); font-weight: 600; }
+.admin-shell .admin-field-error p { margin: 0; }
+.admin-shell .admin-field-chip { justify-self: start; padding: 2px 10px; border-radius: 999px; background: var(--color-surface-subtle, #f0e9da); color: var(--color-heading, #1a1a1a); font-size: var(--font-size-small); font-weight: 650; }
+.admin-shell .admin-field-chip.is-warning { background: var(--color-warning-bg, #fffbeb); color: var(--color-warning-text, #92400e); }

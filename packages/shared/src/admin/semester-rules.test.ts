@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { malaysiaToday, semesterDateProblems, semesterPastProblems, semesterWarnings } from './semester-rules';
+import { malaysiaToday, semesterAutoDates, semesterDateLimits, semesterDateProblems, semesterLengthWeeks, semesterPastProblems, semesterProblemsByField, semesterWarnings } from './semester-rules';
 import type { AcademicSemester } from './academic-setup';
 
 const sem = (semesterId: number, academicYear: string, semesterNo: 1 | 2 | 3, startDate: string | null, endDate: string | null, extra: Partial<AcademicSemester> = {}): AcademicSemester => ({
@@ -75,5 +75,46 @@ describe('semester dates may not be set in the past', () => {
   });
   it('allows today and later', () => {
     expect(semesterPastProblems(sem(9, '2026/2027', 2, '2026-12-02', '2027-03-01', { selectionOpensAt: '2026-12-01T16:00:00.000Z', selectionClosesAt: '2026-12-01T17:00:00.000Z' }), undefined, now)).toEqual([]);
+  });
+});
+
+describe('semester form helpers (S4-P004-008)', () => {
+  const now = new Date('2026-11-01T00:00:00Z'); // 1 Nov 2026, 08:00 in Malaysia
+  it('fills a normal semester 18 weeks long and the selection window 4 weeks to 1 week before the start', () => {
+    expect(semesterAutoDates({ startDate: '2027-02-20', semesterType: 'NORMAL', academicYear: '2026/2027' }, now)).toEqual({
+      endDate: '2027-06-25', selectionOpensAt: '2027-01-23T01:00:00.000Z', selectionClosesAt: '2027-02-13T15:59:00.000Z',
+    });
+  });
+  it('fills a short semester 8 weeks long', () => {
+    expect(semesterAutoDates({ startDate: '2027-07-01', semesterType: 'SHORT', academicYear: '2026/2027' }, now)?.endDate).toBe('2027-08-25');
+  });
+  it('never ends after 31 August of the academic year', () => {
+    expect(semesterAutoDates({ startDate: '2027-07-01', semesterType: 'NORMAL', academicYear: '2026/2027' }, now)?.endDate).toBe('2027-08-31');
+  });
+  it('opens selection now when four weeks before the start has passed', () => {
+    expect(semesterAutoDates({ startDate: '2026-11-20', semesterType: 'NORMAL', academicYear: '2026/2027' }, now)?.selectionOpensAt).toBe('2026-11-01T00:00:00.000Z');
+  });
+  it('gives nothing without a valid start date or academic year', () => {
+    expect(semesterAutoDates({ startDate: '', semesterType: 'NORMAL', academicYear: '2026/2027' }, now)).toBeNull();
+    expect(semesterAutoDates({ startDate: '2027-02-20', semesterType: 'NORMAL', academicYear: '2026' }, now)).toBeNull();
+  });
+  it('limits the date pickers to the academic year and today', () => {
+    expect(semesterDateLimits('2026/2027', now)).toEqual({ min: '2026-11-01', max: '2027-08-31' });
+    expect(semesterDateLimits('2027/2028', now)).toEqual({ min: '2027-09-01', max: '2028-08-31' });
+    expect(semesterDateLimits('bad', now)).toBeNull();
+  });
+  it('counts weeks', () => {
+    expect(semesterLengthWeeks('2026-10-01', '2027-02-06')).toBe(18);
+    expect(semesterLengthWeeks('', '2027-02-06')).toBeNull();
+  });
+  it('tags each problem with the field it belongs to, with the same messages', () => {
+    const candidate = sem(2, '2026/2027', 2, '2027-02-20', '2027-09-01', { selectionOpensAt: '2027-01-01T00:00:00.000Z', selectionClosesAt: '2027-03-01T00:00:00.000Z' });
+    expect(semesterProblemsByField(candidate, live, undefined, now)).toEqual([
+      { field: 'endDate', message: '2026/2027 – Semester 2 must start and end between 1 Sep 2026 and 31 Aug 2027.' },
+      { field: 'selectionClosesAt', message: 'Subject selection must close before the semester starts (20 Feb 2027).' },
+    ]);
+    const overlap = sem(3, '2026/2027', 3, '2027-07-15', '2027-08-30');
+    expect(semesterProblemsByField(overlap, live, undefined, now)).toEqual([{ field: 'startDate', message: 'These dates overlap 2026/2027 – Semester 2 (1 Mar 2027 to 1 Aug 2027).' }]);
+    expect(semesterProblemsByField(sem(9, '2023/2024', 2, null, null), [], undefined, now)).toEqual([{ field: 'academicYear', message: '2023/2024 has already ended. Choose a current or later academic year.' }]);
   });
 });

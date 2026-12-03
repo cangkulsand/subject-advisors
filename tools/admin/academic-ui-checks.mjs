@@ -283,13 +283,17 @@ export async function academicUiChecks({ check, mock, base }) {
     const state = await mock(page); await page.goto(base + '/admin/semesters');
     await page.getByRole('button', { name: 'Edit 2026/2027 · Semester 2', exact: true }).click(); const second = page.getByRole('dialog', { name: 'Edit semester', exact: true });
     await second.getByLabel('Start date', { exact: true }).fill('2027-03-01'); await second.getByLabel('End date', { exact: true }).fill('2027-08-01');
-    await second.getByText('A normal semester usually runs 14 to 20 weeks; this one runs 22 weeks.', { exact: true }).waitFor();
+    await second.getByText('22 weeks · longer than usual', { exact: true }).waitFor();
     await save(second); await second.waitFor({ state: 'hidden' });
     assert.equal(state.bodies.at(-1).body.endDate, '2027-08-01', 'a warning does not block saving');
     const sent = state.bodies.length;
     await page.getByRole('button', { name: 'Edit 2026/2027 · Semester 3', exact: true }).click(); const third = page.getByRole('dialog', { name: 'Edit semester', exact: true });
     await third.getByLabel('Start date', { exact: true }).fill('2027-07-15'); await third.getByLabel('End date', { exact: true }).fill('2027-08-30');
-    await save(third); await third.getByRole('alert').filter({ hasText: 'These dates overlap 2026/2027 – Semester 2 (1 Mar 2027 to 1 Aug 2027).' }).waitFor();
+    // S4-P004-008: the problem shows under the field as soon as the dates change, and Save stays off.
+    await third.getByText('These dates overlap 2026/2027 – Semester 2 (1 Mar 2027 to 1 Aug 2027).', { exact: true }).waitFor();
+    assert.equal(await third.getByLabel('Start date', { exact: true }).getAttribute('aria-invalid'), 'true');
+    await third.getByLabel(reasonLabel).fill(reason);
+    assert.equal(await third.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
     assert.equal(state.bodies.length, sent, 'nothing is sent');
     await third.getByLabel('Start date', { exact: true }).fill('2027-08-02'); await third.getByLabel('End date', { exact: true }).fill('2027-08-31');
     await save(third); await third.waitFor({ state: 'hidden' });
@@ -301,9 +305,40 @@ export async function academicUiChecks({ check, mock, base }) {
     assert.equal(await dialog.getByLabel('Selection opens', { exact: true }).getAttribute('min'), '2026-11-01T00:00');
     await dialog.getByLabel('Academic year (YYYY/YYYY)', { exact: true }).fill('2023/2024'); await dialog.getByLabel('Semester number', { exact: true }).selectOption('2');
     await dialog.getByLabel('Maximum subjects', { exact: true }).fill('3'); await dialog.getByLabel('Maximum credits', { exact: true }).fill('12');
-    await save(dialog); await dialog.getByRole('alert').filter({ hasText: '2023/2024 has already ended. Choose a current or later academic year.' }).waitFor();
+    await dialog.getByText('2023/2024 has already ended. Choose a current or later academic year.', { exact: true }).waitFor();
+    await dialog.getByLabel(reasonLabel).fill(reason);
+    assert.equal(await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
     assert.equal((state.bodies ?? []).length, 0, 'nothing is sent');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
+  });
+  await check('semesters: a start date fills the end date and selection window; typed dates are kept; problems show under their field (S4-P004-008)', async page => {
+    const state = await mock(page); await page.goto(base + '/admin/semesters');
+    await page.getByRole('button', { name: 'Add semester', exact: true }).click(); const dialog = page.getByRole('dialog', { name: 'Add semester', exact: true });
+    const field = label => dialog.getByLabel(label, { exact: true });
+    await field('Academic year (YYYY/YYYY)').fill('2026/2027'); await field('Semester number').selectOption('2');
+    await field('Maximum subjects').fill('3'); await field('Maximum credits').fill('12');
+    assert.equal(await field('End date').getAttribute('max'), '2027-08-31', 'the picker stops at 31 Aug');
+    assert.equal(await field('End date').getAttribute('min'), '2026-11-01');
+    await field('Start date').fill('2027-02-20');
+    assert.equal(await field('End date').inputValue(), '2027-06-25');
+    assert.equal(await field('Selection opens').inputValue(), '2027-01-23T09:00');
+    assert.equal(await field('Selection closes').inputValue(), '2027-02-13T23:59');
+    await dialog.getByText('18 weeks', { exact: true }).waitFor();
+    await page.screenshot({ path: '.wrangler/admin-review/academic-semesters-autofill-desktop.png', fullPage: true });
+    // A typed end date is kept when the start moves; the automatic selection window follows the start.
+    await field('End date').fill('2027-07-31'); await field('Start date').fill('2027-03-01');
+    assert.equal(await field('End date').inputValue(), '2027-07-31');
+    assert.equal(await field('Selection opens').inputValue(), '2027-02-01T09:00');
+    await field('Selection closes').fill('2027-03-05T10:00');
+    await dialog.getByText('Subject selection must close before the semester starts (1 Mar 2027).', { exact: true }).waitFor();
+    assert.equal(await field('Selection closes').getAttribute('aria-invalid'), 'true');
+    await dialog.getByLabel(reasonLabel).fill(reason);
+    assert.equal(await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
+    await field('Selection closes').fill('2027-02-22T23:59');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
+    const body = state.bodies.at(-1).body;
+    assert.equal(body.startDate, '2027-03-01'); assert.equal(body.endDate, '2027-07-31');
+    assert.equal(body.selectionOpensAt, '2027-02-01T01:00:00.000Z'); assert.equal(body.selectionClosesAt, '2027-02-22T15:59:00.000Z');
   });
   await check('semesters: nullable current, validated create/edit dates, set/switch/advance current and inline error', async page => {
     const state = await mock(page); await page.goto(base + '/admin/semesters');
