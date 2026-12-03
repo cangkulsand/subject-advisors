@@ -169,6 +169,8 @@ async function requestReply(request: Request, url: URL, subjectId: number, deps:
   if (!window.isNext) throw new ForecastingError('SEMESTER_READ_ONLY');
   if (window.phase === 'CLOSED') throw new ForecastingError('SELECTION_CLOSED');
   await catalogueSubject(deps, scope, subjectId);
+  // Approval wins over a decline, so declining an approved subject would tell the coordinator something students never see (review).
+  if (remark !== null && (await deps.decisions.get(scope)).some((decision) => decision.subjectId === subjectId && decision.status === 'APPROVED')) throw new ForecastingError('REQUEST_SUBJECT_APPROVED');
   if (remark === null) await deps.decisions.deleteReply(scope, subjectId);
   else await deps.decisions.setReply(scope, subjectId, remark, actor);
   return authJson({ data: { subjectId, reply: await deps.decisions.reply(scope, subjectId) } });

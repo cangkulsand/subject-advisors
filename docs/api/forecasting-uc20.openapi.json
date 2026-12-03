@@ -857,6 +857,257 @@
           }
         }
       }
+    },
+    "/api/coordinator/offering-decisions/{subjectId}/requests": {
+      "get": {
+        "tags": [
+          "Offering decisions"
+        ],
+        "operationId": "listSubjectRequests",
+        "summary": "Students who asked for a subject to be offered in a scope",
+        "description": "Active Coordinator only (S4-P004-004, FR-H18). Lists the offering_request rows of the scope and subject with student name and matric number, highest priority first, and the decline if any. The subject need not have a decision. Personal data: private, no-store. 403 SCOPE_NOT_ASSIGNED; 422 DECISION_SUBJECT_NOT_FOUND when the subject is not in the programme catalogue.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SubjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/ProgrammeQueryRequired"
+          },
+          {
+            "$ref": "#/components/parameters/CentreQueryRequired"
+          },
+          {
+            "$ref": "#/components/parameters/SemesterQueryRequired"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SubjectRequestList"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidDecision"
+          }
+        }
+      }
+    },
+    "/api/coordinator/offering-decisions/{subjectId}/request-reply": {
+      "put": {
+        "tags": [
+          "Offering decisions"
+        ],
+        "operationId": "declineSubjectRequests",
+        "summary": "Decline a subject's requests with one message, or edit the message",
+        "description": "Active Coordinator only (S4-P004-004). Upserts offering_request_reply for the scope and subject; every requester sees the remark. Approval of the subject wins over a decline.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SubjectIdPath"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestReplyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "subjectId",
+                        "reply"
+                      ],
+                      "properties": {
+                        "subjectId": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "reply": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/SubjectRequestReply"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "409": {
+            "description": "409 SEMESTER_READ_ONLY (not the next semester), SELECTION_CLOSED (decisions locked) or, for PUT, REQUEST_SUBJECT_APPROVED (approved subjects already accept their requests)."
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidDecision"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Offering decisions"
+        ],
+        "operationId": "undoSubjectRequestDecline",
+        "summary": "Undo the decline of a subject's requests",
+        "description": "Active Coordinator only (S4-P004-004). Deletes the offering_request_reply row of the scope and subject; deleting a missing row is harmless.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SubjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/ProgrammeQueryRequired"
+          },
+          {
+            "$ref": "#/components/parameters/CentreQueryRequired"
+          },
+          {
+            "$ref": "#/components/parameters/SemesterQueryRequired"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "subjectId",
+                        "reply"
+                      ],
+                      "properties": {
+                        "subjectId": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "reply": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/SubjectRequestReply"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "409": {
+            "description": "409 SEMESTER_READ_ONLY (not the next semester), SELECTION_CLOSED (decisions locked) or, for PUT, REQUEST_SUBJECT_APPROVED (approved subjects already accept their requests)."
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidDecision"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4100,7 +4351,8 @@
           "asOf",
           "editable",
           "decisions",
-          "pickCounts"
+          "pickCounts",
+          "requestCounts"
         ],
         "properties": {
           "scope": {
@@ -4146,6 +4398,13 @@
                   "minimum": 0
                 }
               }
+            }
+          },
+          "requestCounts": {
+            "type": "array",
+            "description": "Students who asked for each subject to be offered in this scope (S4-P004-004). Subjects nobody asked for are absent; a requested subject may be missing from the live forecast.",
+            "items": {
+              "$ref": "#/components/schemas/SubjectRequestCount"
             }
           }
         }
@@ -4445,6 +4704,185 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/DecisionPickers"
+          }
+        }
+      },
+      "SubjectRequestCount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subjectId",
+          "subjectCode",
+          "subjectName",
+          "creditHours",
+          "classType",
+          "requestCount"
+        ],
+        "properties": {
+          "subjectId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "creditHours": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "classType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "LECTURE",
+              "LAB",
+              null
+            ]
+          },
+          "requestCount": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "SubjectRequestReply": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "remark",
+          "repliedBy",
+          "repliedAt"
+        ],
+        "properties": {
+          "remark": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "repliedBy": {
+            "type": "string"
+          },
+          "repliedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SubjectRequestList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope",
+          "subjectId",
+          "subjectCode",
+          "subjectName",
+          "requests",
+          "reply"
+        ],
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/DecisionScope"
+          },
+          "subjectId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "array",
+            "description": "Highest priority first (GRADUATION, REPEATING, then the rest), oldest first within a rank.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "requestId",
+                "studentId",
+                "studentName",
+                "matricNo",
+                "reason",
+                "notes",
+                "createdAt"
+              ],
+              "properties": {
+                "requestId": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "studentId": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "studentName": {
+                  "type": "string"
+                },
+                "matricNo": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "GRADUATION",
+                    "REPEATING",
+                    "PREREQUISITE",
+                    "TIMETABLE",
+                    "INTEREST"
+                  ]
+                },
+                "notes": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 500
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "reply": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectRequestReply"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RequestReplyInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope",
+          "remark"
+        ],
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/DecisionScope"
+          },
+          "remark": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Trimmed; 1-300 characters."
           }
         }
       }

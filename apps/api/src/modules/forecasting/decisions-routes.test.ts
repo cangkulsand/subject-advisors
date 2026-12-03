@@ -387,6 +387,15 @@ describe('subject requests (S4-P004-004, FR-H18)', () => {
     expect(await errorCode(unknown)).toBe('DECISION_SUBJECT_NOT_FOUND');
   });
 
+  it('refuses to decline an approved subject, whose requests are already accepted (review)', async () => {
+    const { deps, fake } = fixture({ window: openWindow }); seed(fake);
+    await decide(deps, A, 'APPROVED', 'PENDING');
+    const put = await putReply(deps, A, { scope, remark: 'No lecturer' });
+    expect(put.status).toBe(409);
+    expect(await errorCode(put)).toBe('REQUEST_SUBJECT_APPROVED');
+    expect(fake.replies.size).toBe(0);
+  });
+
   it('locks the reply once selection has closed, but still lists', async () => {
     const { deps, fake } = fixture({ window: closedWindow }); seed(fake);
     const put = await putReply(deps, A, { scope, remark: 'Too late' });

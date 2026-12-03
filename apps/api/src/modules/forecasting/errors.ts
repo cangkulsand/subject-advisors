@@ -6,7 +6,7 @@ export type ForecastingErrorCode =
   | 'SYSTEM_SNAPSHOT_EMPTY' | 'IMPORT_FAILED' | 'FORECASTING_UNAVAILABLE'
   | 'RUN_NOT_FOUND' | 'RUN_SUBJECT_NOT_FOUND' | 'RUN_ALREADY_EXISTS' | 'RUN_CONFLICT' | 'RUN_FAILED'
   | 'CATALOGUE_INVALID'
-  | 'SUBJECT_EXCLUDED' | 'DECISION_SUBJECT_NOT_FOUND'
+  | 'SUBJECT_EXCLUDED' | 'DECISION_SUBJECT_NOT_FOUND' | 'REQUEST_SUBJECT_APPROVED'
   | 'SEMESTER_READ_ONLY' | 'SELECTION_CLOSED' | 'DECISION_STALE' | 'OFFERING_DECISION_NOT_FOUND' | 'DECISION_CONFLICT' | 'DECISION_FAILED';
 
 const catalogue: Record<ForecastingErrorCode, { status: number; message: string }> = {
@@ -35,6 +35,7 @@ const catalogue: Record<ForecastingErrorCode, { status: number; message: string 
   CATALOGUE_INVALID: { status: 422, message: 'The curriculum catalogue has invalid prerequisite details; the forecast cannot be generated until they are corrected.' },
   DECISION_SUBJECT_NOT_FOUND: { status: 422, message: 'The subject is not in the catalogue of this programme.' },
   SUBJECT_EXCLUDED: { status: 422, message: 'Subjects excluded from the offering forecast cannot be offered.' },
+  REQUEST_SUBJECT_APPROVED: { status: 409, message: 'This subject is approved, so its requests are already accepted.' },
   SEMESTER_READ_ONLY: { status: 409, message: 'Only the next semester can be planned.' },
   SELECTION_CLOSED: { status: 409, message: 'Selection for this semester has closed; decisions are locked.' },
   DECISION_STALE: { status: 409, message: 'This subject was changed by someone else. Reload to see the current decision.' },

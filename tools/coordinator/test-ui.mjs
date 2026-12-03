@@ -587,7 +587,9 @@ else {
       [107, [{ requestId: 4, studentId: 61, studentName: 'Farah binti Omar', matricNo: 'A22EC0061', reason: 'TIMETABLE', notes: null, createdAt: '2026-10-02T01:00:00.000Z' }]],
     ]);
     await check('forecast: Requests column, a request-only subject row, the requests dialog by priority, decline and undo (S4-P004-004)', async page => {
-      const state = await mock(page, { seed: 'decided', subjectRequests: subjectRequests() });
+      // Only SECJ1013 is decided (approved); SECJ2203 has requests but no decision and is not in the forecast: a request-only row.
+      const state = await mock(page, { subjectRequests: subjectRequests() });
+      state.decisions.set(101, { status: 'APPROVED', decidedAt: '2026-10-01T00:00:00.000Z' });
       await page.goto(base + forecastUrl); await forecastReady(page);
       await page.getByRole('region', { name: 'Subjects table', exact: true }).getByRole('columnheader', { name: 'Requests', exact: true }).waitFor();
       assert.equal((await page.getByRole('button', { name: 'View requests for SECJ1013' }).innerText()).trim(), '3');
@@ -602,24 +604,34 @@ else {
       assert.match(await items.nth(1).innerText(), /Lee Mei Ling[\s\S]*A22EC0063[\s\S]*High priority/);
       assert.match(await items.nth(2).innerText(), /Farah binti Omar/);
       await page.screenshot({ path: shots + 'forecast-requests-dialog-desktop.png' });
-      await dialog.getByRole('button', { name: 'Decline', exact: true }).click();
-      await dialog.getByLabel('Message to students').fill('  No lecturer this semester  ');
-      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-      await dialog.getByText('No lecturer this semester', { exact: true }).waitFor();
-      const put = state.bodies.filter(item => item.method === 'PUT' && item.path.endsWith('/offering-decisions/101/request-reply')).at(-1);
-      assert.deepEqual(put.body, { scope: scopeBody, remark: 'No lecturer this semester' });
-      await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
-      await dialog.getByRole('button', { name: 'Decline', exact: true }).waitFor();
-      assert.ok(state.requests.some(item => item.method === 'DELETE' && item.path.endsWith('/offering-decisions/101/request-reply')), 'undo sends DELETE');
+      // SECJ1013 is approved, so its requests are already accepted: no decline (review).
+      await dialog.getByText('Approved', { exact: true }).waitFor();
+      assert.equal(await dialog.getByRole('button', { name: 'Decline', exact: true }).count(), 0, 'no decline for an approved subject');
       await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'View requests for SECJ2203' }).click();
+      const pending = page.getByRole('dialog', { name: 'Requests · SECJ2203' }); await pending.getByRole('listitem').first().waitFor();
+      await pending.getByRole('button', { name: 'Decline', exact: true }).click();
+      await pending.getByLabel('Message to students').fill('  No lecturer this semester  ');
+      await pending.getByRole('button', { name: 'Save', exact: true }).click();
+      await pending.getByText('No lecturer this semester', { exact: true }).waitFor();
+      const put = state.bodies.filter(item => item.method === 'PUT' && item.path.endsWith('/offering-decisions/107/request-reply')).at(-1);
+      assert.deepEqual(put.body, { scope: scopeBody, remark: 'No lecturer this semester' });
+      await page.waitForFunction(() => document.activeElement?.textContent === 'Edit', null, { timeout: 3000 }).catch(() => undefined);
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Edit', 'focus moves to Edit after saving');
+      await pending.getByRole('button', { name: 'Undo', exact: true }).click();
+      await pending.getByRole('button', { name: 'Decline', exact: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.textContent === 'Decline', null, { timeout: 3000 }).catch(() => undefined);
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Decline', 'focus moves to Decline after undo');
+      assert.ok(state.requests.some(item => item.method === 'DELETE' && item.path.endsWith('/offering-decisions/107/request-reply')), 'undo sends DELETE');
+      await page.keyboard.press('Escape'); await pending.waitFor({ state: 'detached' });
     });
 
     await check('forecast: after selection closes the requests dialog is read-only (S4-P004-004)', async page => {
-      const state = await mock(page, { seed: 'decided', phase: 'closed', subjectRequests: subjectRequests() });
-      state.requestReplies = new Map([[101, { remark: 'Offered next year', repliedBy: 'user_test', repliedAt: '2026-10-06T01:00:00.000Z' }]]);
+      const state = await mock(page, { phase: 'closed', subjectRequests: subjectRequests() });
+      state.requestReplies = new Map([[107, { remark: 'Offered next year', repliedBy: 'user_test', repliedAt: '2026-10-06T01:00:00.000Z' }]]);
       await page.goto(base + forecastUrl); await forecastReady(page);
-      await page.getByRole('button', { name: 'View requests for SECJ1013' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Requests · SECJ1013' }); await dialog.waitFor();
+      await page.getByRole('button', { name: 'View requests for SECJ2203' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Requests · SECJ2203' }); await dialog.waitFor();
       await dialog.getByText('Offered next year', { exact: true }).waitFor();
       for (const name of ['Decline', 'Edit', 'Undo']) assert.equal(await dialog.getByRole('button', { name, exact: true }).count(), 0, name);
     });

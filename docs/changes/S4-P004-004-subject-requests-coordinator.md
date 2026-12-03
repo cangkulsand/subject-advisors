@@ -50,3 +50,20 @@
 - **Migration test:** written in `tools/db/migrations.test.mjs` instead of a database test. That is how this repository tests migrations without a database.
 - **Locked writes:** request-reply writes reuse `SEMESTER_READ_ONLY` / `SELECTION_CLOSED`. The request list looks the subject up in the programme catalogue, because requests usually concern Pending subjects without a stored decision.
 - **Dialog copy:** the title is "Requests · CODE", matching "Picked · CODE". The decline field is labelled "Message to students". There's no help tip.
+
+## Final review (opus, 2026-12-03)
+
+**Fixed:**
+- **(Important) Declining an approved subject.** The dialog showed "Declined" while students saw "Accepted".
+  - Now an approved subject's dialog shows **Approved** with no Decline.
+  - The API refuses the decline with 409 `REQUEST_SUBJECT_APPROVED`.
+  - Tests: a route test and the browser check, each run failing first and then passing.
+- **(Important, re-graded from Minor) Keyboard focus.** After Save, Undo or Cancel, focus now moves to Edit or Decline instead of falling to the page. The browser check asserts this.
+- **Stale docs.** `docs/api/forecasting-uc20.openapi.json` now has `requestCounts`, `/requests` and `/request-reply`. `docs/database/data-contracts.md` now has a 0019 note.
+- **Test correction.** The request-only row check now uses a subject that truly has no decision. The seed had approved subject 107.
+
+**Deferred minors:**
+- **Excluded subject coming back as a row.** A subject turned off for offering after it was requested comes back as a Pending "not in the forecast" row. Approving it fails with `SUBJECT_EXCLUDED`; declining still works. It needs its own pill.
+- **Subject removed from the curriculum.** Its requests still count, but its dialog returns 422 `DECISION_SUBJECT_NOT_FOUND`.
+- **Live region and Escape.** The declined box uses `role="status"` around its buttons. Escape while typing a decline closes the whole dialog.
+- **Deploy order.** The decision read now queries `offering_request`, so migration 0019 must be applied before this API ships, or Forecasts and Offering History fail.

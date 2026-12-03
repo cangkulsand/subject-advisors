@@ -328,3 +328,4 @@
 .admin-shell .coordinator-request-declined { display: grid; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: #fff1f2; }
 .admin-shell .coordinator-request-declined p { margin: 0; overflow-wrap: anywhere; }
 .admin-shell .coordinator-request-declined-pill { justify-self: start; color: #9f1239; background: #ffe4e6; }
+.admin-shell .coordinator-request-approved-pill { color: #166534; background: #dcfce7; }

@@ -377,6 +377,7 @@ function handleDecisions(state, route, method, url, headers, text) {
     const scope = method === 'PUT' ? body.scope ?? {} : scopeFromQuery(url);
     if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
     if (phase === 'CLOSED') return failure(409, 'SELECTION_CLOSED', 'Selection for this semester has closed; decisions are locked.');
+    if (method === 'PUT' && state.decisions.get(subjectId)?.status === 'APPROVED') return failure(409, 'REQUEST_SUBJECT_APPROVED', 'This subject is approved, so its requests are already accepted.');
     if (method === 'DELETE') state.requestReplies.delete(subjectId);
     else state.requestReplies.set(subjectId, { remark: String(body.remark).trim(), repliedBy: 'user_test', repliedAt: generatedAt });
     return ok({ subjectId, reply: state.requestReplies.get(subjectId) ?? null });
