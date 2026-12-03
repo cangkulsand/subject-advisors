@@ -187,7 +187,7 @@ export function handle(state, request) {
   // Curriculum & Subjects (S3-P004-041): the coordinator's in-scope curricula; DEMO101 is shared with an out-of-scope programme.
   if (url.pathname.startsWith('/api/p001-sprint2/')) {
     const rev = 'b'.repeat(32);
-    const snapshot = { revision: rev, data: { curriculumId: 5, programme: 'DEMO — Fictional programme', version: 'V1', totalCredits: 120, links: [], subjects: [
+    const snapshot = { revision: rev, data: { curriculumId: 5, programme: 'DEMO — Fictional programme', version: 'V1', totalCredits: 120, links: [], requirements: [{ type: 'ELECTIVE_E1', credits: 6, subjects: null }], subjects: [
       { mappingId: 51, subjectId: 1, code: 'DEMO101', name: 'Fictional shared subject', credits: 3, category: 'CORE', compulsory: true, semesterTypes: ['NORMAL'], sharedWith: [{ programmeId: 9, programmeCode: 'OTHER' }], lockedBy: ['OTHER'] },
       { mappingId: 52, subjectId: 2, code: 'DEMO102', name: 'Fictional own subject', credits: 3, category: 'CORE', compulsory: true, semesterTypes: ['NORMAL'], sharedWith: [], lockedBy: [] }] } };
     if (url.pathname === '/api/p001-sprint2/curricula' && method === 'GET') return ok({ curricula: state.noAssignments ? [] : [{ curriculumId: 5, programme: 'DEMO — Fictional programme', version: 'V1' }], subjects: [] });

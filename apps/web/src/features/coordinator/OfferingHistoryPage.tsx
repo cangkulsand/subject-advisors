@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ForecastContext, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { CoordinatorClient } from './client';
-import { PageHeading, semesterLabel, useRead } from './coordinator-ui';
+import { CellLabel, PageHeading, semesterLabel, useRead } from './coordinator-ui';
 import { closedSemesters, historyRows } from './offering-history';
 import { SubjectPickersDialog, type PickerListCache } from './SubjectPickersDialog';
 
-const DESCRIPTION = "Look back at past semesters' offering decisions and how many students picked each subject.";
+const DESCRIPTION = 'Past decisions and student picks.';
 const NO_CLOSED = 'No semester has closed subject selection yet.';
 const NO_DECISIONS = 'No offering decisions were recorded for this programme, learning centre and semester.';
 
@@ -26,21 +26,23 @@ function History({ client, scope }: { client: CoordinatorClient; scope: Forecast
   if (!decisions.data) return <section className="admin-card admin-loading" role="status">Loading offering history…</section>;
   const rows = historyRows(decisions.data);
   return <section className="admin-card" aria-labelledby="coordinator-history-heading">
-    <div className="admin-card-title"><div><h2 id="coordinator-history-heading">Decisions and picks</h2><p className="admin-muted">Read only. Removed subjects were not offered, so nobody could pick them.</p></div></div>
+    <div className="admin-card-title"><div><h2 id="coordinator-history-heading">Decisions and picks</h2></div></div>
     {rows.length === 0 ? <p className="admin-empty" role="status">{NO_DECISIONS}</p>
-      : <div className="admin-table-scroll coordinator-table" role="region" aria-label="Offering history table" tabIndex={0}>
+      : <div className="admin-table-scroll coordinator-table coordinator-cards" role="region" aria-label="Offering history table" tabIndex={0}>
         <table><thead><tr><th scope="col">Subject</th><th scope="col">Credits</th><th scope="col">Decision</th><th scope="col">Picked by</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.code}>
             <th scope="row"><strong>{row.name}</strong><span className="coordinator-subject-code">{row.code}</span></th>
-            <td>{row.credits}</td>
-            <td><span className={'admin-pill ' + (row.decision === 'Approved' ? 'coordinator-pill-success' : 'coordinator-pill-muted')}>{row.decision}</span></td>
-            <td><div className="coordinator-pick-cell"><strong className="coordinator-number">{row.picks ?? '—'}</strong>
-              {row.picks ? <button type="button" className="coordinator-expander coordinator-students-button" aria-haspopup="dialog" aria-label={`View students for ${row.code}`} onClick={() => setViewing({ subjectId: row.subjectId, code: row.code })}>View students</button> : null}</div></td>
+            <td><CellLabel>Credits</CellLabel>{row.credits}</td>
+            <td><CellLabel>Decision</CellLabel><span className={'admin-pill ' + (row.decision === 'Approved' ? 'coordinator-pill-success' : 'coordinator-pill-muted')}>{row.decision === 'Approved' ? 'Approved' : 'Not offered'}</span></td>
+            <td><CellLabel>Picked by</CellLabel>{row.picks
+              ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View students for ${row.code}`} title="View students" onClick={() => setViewing({ subjectId: row.subjectId, code: row.code })}><span className="coordinator-number">{row.picks}</span>{studentsIcon}</button>
+              : <strong className={'coordinator-number' + (row.picks === 0 ? ' coordinator-number-zero' : '')}>{row.picks ?? '—'}</strong>}</td>
           </tr>)}</tbody></table></div>}
     {viewing && <SubjectPickersDialog client={client} scope={scope} subjectId={viewing.subjectId} subjectCode={viewing.code} cache={pickerCache.current} onClose={() => setViewing(null)}/>}
   </section>;
 }
 
+const studentsIcon = <svg className="coordinator-count-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>;
 interface Pair { programmeId: number; learningCentreId: number }
 const assignedPairs = (context: ForecastContext): Pair[] => context.assignedScopes ?? [];
 

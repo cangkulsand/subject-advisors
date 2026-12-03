@@ -218,8 +218,11 @@ else {
       const table = page.getByRole('region', { name: 'Student data snapshots table' }); await table.waitFor();
       const before = await table.locator('tbody tr').count();
       assert.ok(before >= 1, 'the seed has a snapshot');
-      const target = state.imports[0], name = `Delete snapshot ${target.sourceLabel} (import #${target.importBatchId})`;
-      const button = table.getByRole('button', { name, exact: true });
+      const target = state.imports[0], name = new RegExp(`^Delete snapshot ${target.sourceLabel}, `);
+      // Review: snapshots with the same name are told apart by when they were accepted.
+      await table.locator('tbody th[scope="row"]').first().getByText(/\d{4}/).waitFor();
+      assert.equal(await table.getByText(/Import #/).count(), 0, 'no internal import number (S4-P004-010)');
+      const button = table.getByRole('button', { name });
       assert.equal(await button.innerText(), '', 'Delete is an icon button');
       assert.equal(await button.getAttribute('title'), 'Delete snapshot');
       await button.click();
@@ -313,7 +316,11 @@ else {
       assert.ok((await summary.innerText()).includes('Rejected rows'));
       const errors = page.getByRole('region', { name: 'Errors table' }), warnings = page.getByRole('region', { name: 'Warnings table' });
       assert.equal(await errors.locator('tbody tr').count(), 2); assert.equal(await warnings.locator('tbody tr').count(), 1);
-      assert.deepEqual(await errors.locator('thead th').allInnerTexts(), ['Row', 'Field', 'Message', 'Corrective action']);
+      assert.deepEqual(await errors.locator('thead th').allInnerTexts(), ['Row', 'Field', 'Message', 'Fix']);
+      // S4-P004-010: plain field names and no internal codes.
+      const errorText = await errors.innerText();
+      assert.ok(errorText.includes('Subject code') && !errorText.includes('subject_code'), 'plain field name');
+      assert.ok(!/\b[A-Z]+_[A-Z_]+\b/.test(errorText + await warnings.innerText()), 'no internal codes');
       assert.ok((await errors.locator('tbody tr').first().innerText()).includes('Subject code SECJ9999 is not in the curriculum.'));
       assert.ok((await errors.locator('tbody tr').first().innerText()).includes('Use a subject code from the curriculum, or remove the row.'));
       await page.screenshot({ path: shots + 'imports-report-desktop.png', fullPage: true });
@@ -343,7 +350,9 @@ else {
       const text = await section.innerText();
       for (const expected of ['Detected format: coordinator export', 'Rows read', '11204', 'Skipped: other programme', '8120', 'Skipped: other learning centre', '2450', 'Skipped: inactive students (status N)', 'Skipped: rows of inactive students', 'Skipped: in progress, not used yet', 'Older attempts dropped', 'Skipped: subject not in curriculum', 'ULRS1022 (120)', 'ULRF2XX2 (67)']) assert.ok(text.includes(expected), 'missing ' + expected);
       assert.ok(!text.includes('@'), 'no e-mail address is shown');
-      await page.getByRole('region', { name: 'Warnings table' }).getByText('COORDINATOR_SUBJECTS_SKIPPED').waitFor();
+      const warnings = page.getByRole('region', { name: 'Warnings table' });
+      await warnings.getByText(/187 row\(s\) were skipped/).waitFor();
+      assert.ok(!(await warnings.innerText()).includes('COORDINATOR_SUBJECTS_SKIPPED'), 'no internal code (S4-P004-010)');
       await page.screenshot({ path: shots + 'imports-coordinator-report-desktop.png', fullPage: true });
     });
 
@@ -361,7 +370,7 @@ else {
 
     await check('imports: roster shows names as text and loads more students', async page => {
       await mock(page, { seed: 'import' }); await page.goto(base + '/coordinator/imports' + scoped);
-      await page.getByRole('link', { name: 'View roster for September cohort' }).click();
+      await page.getByRole('link', { name: /^View roster for September cohort, / }).click();
       await page.getByRole('heading', { name: 'September cohort', exact: true }).waitFor();
       const roster = page.getByRole('region', { name: 'Student roster table' });
       await roster.getByText('Aisyah <b>binti</b> Ahmad', { exact: true }).waitFor();
@@ -378,7 +387,7 @@ else {
 
     await check('generate forecast from an accepted import opens the decisions screen on that snapshot; a repeat opens the same one', async page => {
       const state = await mock(page, { seed: 'import' }); await page.goto(base + '/coordinator/imports' + scoped);
-      const opener = page.getByRole('button', { name: 'Generate forecast from September cohort' }); await opener.click();
+      const opener = page.getByRole('button', { name: /^Generate forecast from September cohort, / }); await opener.click();
       const dialog = page.getByRole('dialog', { name: 'Generate forecast' }); await dialog.waitFor();
       assert.ok((await dialog.innerText()).includes('not student registration'));
       await dialog.getByRole('button', { name: 'Cancel' }).click(); await dialog.waitFor({ state: 'hidden' });
@@ -389,7 +398,7 @@ else {
       const post = state.bodies.find(item => item.path === '/api/coordinator/forecast-runs');
       assert.deepEqual(post.body, { programmeId: 5, learningCentreId: 1, targetSemesterId: 2, importBatchId: 1, demandAssumption: 'SUPPORTED_ELIGIBLE_POOL' });
       assert.ok(post.headers['idempotency-key']);
-      await page.goBack(); await page.getByRole('button', { name: 'Generate forecast from September cohort' }).click();
+      await page.goBack(); await page.getByRole('button', { name: /^Generate forecast from September cohort, / }).click();
       await page.getByRole('dialog', { name: 'Generate forecast' }).getByRole('button', { name: 'Generate forecast' }).click();
       await forecastReady(page);
       assert.equal(state.runs.size, 1, 'a repeat reuses the same forecast');
@@ -427,7 +436,8 @@ else {
       assert.ok(sent.length > 0 && sent.every(value => value === 'COORDINATOR;programme=5;centre=1'), 'every API call carries the view: ' + JSON.stringify(sent));
       const first = page.getByRole('region', { name: 'Audit history table' }).locator('tbody tr').first();
       await first.getByText('Pending → Approved').waitFor();
-      assert.match(await first.innerText(), /user_test \(System Admin\)/);
+      assert.match(await first.innerText(), /user_test · Admin/);
+      assert.deepEqual(await page.getByRole('region', { name: 'Audit history table' }).locator('thead th').allInnerTexts(), ['When', 'Change', 'Subject', 'By'], 'no Snapshot column (S4-P004-010)');
     });
     await check('View as Coordinator banner fits at 375px', async page => {
       await page.addInitScript(() => sessionStorage.setItem('sa.viewAs', JSON.stringify({ role: 'COORDINATOR', programmeId: 5, learningCentreId: 1, label: 'SECJ, UTMSPACE Kuala Lumpur' })));
@@ -448,18 +458,25 @@ else {
       assert.equal(await page.getByRole('dialog').count(), 0, 'no dialog');
       await waitDecision(page, 'SECJ1013', 'Approved');
       await auditFirst().getByText('Pending → Approved').waitFor();
-      assert.match(await auditFirst().innerText(), /Programming Technique I\s*SECJ1013[\s\S]*user_test\s*—/);
+      assert.match(await auditFirst().innerText(), /Programming Technique I\s*SECJ1013[\s\S]*user_test/);
       await pickAction(page, 'SECD2523', 'Removed');
       await page.getByText('SECD2523 not offered.').waitFor();
+      // S4-P004-010 (owner): the subject animates into the Not offered list.
+      await removed.locator('tr[data-subject="SECD2523"].is-arriving').waitFor();
+      assert.match(await removed.locator('tr[data-subject="SECD2523"]').evaluate(row => getComputedStyle(row).animationName), /coordinator-arrive/);
       assert.equal(await subjects.locator('tr[data-subject="SECD2523"]').count(), 0, 'a removed subject leaves the main table');
       await removed.locator('tr[data-subject="SECD2523"]').waitFor();
       await auditFirst().getByText('Pending → Not offered').waitFor();
       await page.screenshot({ path: shots + 'forecast-decisions-removed-desktop.png', fullPage: true });
       await page.getByRole('button', { name: 'Add back SECD2523' }).click();
       await page.getByText('SECD2523 added back.').waitFor();
+      await subjects.locator('tr[data-subject="SECD2523"].is-arriving').waitFor();
       assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 104, status: 'PENDING', expectedStatus: 'REMOVED', importBatchId: null });
       await subjects.locator('tr[data-subject="SECD2523"]').waitFor(); assert.equal(await decisionOf(page, 'SECD2523'), 'Pending');
-      assert.equal(await removed.count(), 0, 'the Not offered table disappears when empty');
+      assert.equal(await removed.count(), 0, 'the Not offered table empties');
+      // S4-P004-010 (owner): the Not offered list stays, with a 0 count and an empty note.
+      assert.equal((await page.locator('#coordinator-removed-heading').innerText()).replace(/\s+/g, ' ').trim(), 'Not offered 0');
+      await page.locator('.coordinator-removed').getByText('No subjects', { exact: true }).waitFor();
       await auditFirst().getByText('Not offered → Pending').waitFor();
       await pickAction(page, 'SECJ1013', 'Pending');
       await page.getByText('SECJ1013 set back to pending.').waitFor();
@@ -1026,6 +1043,9 @@ else {
       const roster = page.getByRole('region', { name: 'Student roster table' });
       assert.deepEqual(await roster.locator('thead th').allInnerTexts(), ['Name', 'Reference', 'Curriculum', 'Cohort status', 'History', 'Source']);
       assert.ok(await roster.locator('tbody tr').first().innerText().then(value => value.includes('System students')));
+      const rosterText = await roster.innerText();
+      assert.ok(rosterText.includes('Active') && !rosterText.includes('ACTIVE'), 'cohort status in plain words (S4-P004-010)');
+      assert.equal(await page.getByText(/Import #/).count(), 0, 'no internal import number in the detail');
       await page.getByRole('link', { name: '← Back to snapshots' }).click();
       await page.getByRole('region', { name: 'Students in the system + CSV import', exact: true }).waitFor();
       await uploadBoth(page, 'VALIDFILE', 'Again');
@@ -1095,16 +1115,46 @@ else {
       assert.equal(await code.evaluate(el => el.readOnly), true);
       assert.equal(await page.getByLabel('Credit hours', { exact: true }).evaluate(el => el.readOnly), true);
       await page.getByText('Also used by OTHER. Ask its coordinator or the admin.', { exact: true }).waitFor();
-      await page.getByLabel('Classification', { exact: true }).fill('ELECTIVE');
+      // S4-P004-010: plain labels, no use-case codes; the review is a dialog.
+      await page.getByRole('heading', { name: 'Edit subject', exact: true }).waitFor();
+      assert.equal(await page.getByText(/UC\d\d/).count(), 0, 'no use-case codes');
+      await page.getByLabel('Category', { exact: true }).selectOption('ELECTIVE');
+      // Review: the list also offers the curriculum's requirement groups (free-text categories on the server).
+      const categoryOptions = await page.getByLabel('Category', { exact: true }).locator('option').allInnerTexts();
+      assert.ok(categoryOptions.includes('Elective E1') && categoryOptions.includes('Core'), JSON.stringify(categoryOptions));
       await page.getByLabel('I understand that code, name and credit changes affect every curriculum using this subject.').check();
-      await page.getByRole('button', { name: 'Review subject change', exact: true }).click();
-      const review = page.getByRole('region', { name: 'Review change' });
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      const review = page.getByRole('dialog', { name: 'Save subject' });
       await review.getByLabel('Reason (recorded in the audit log)', { exact: true }).fill('Department decision.');
-      await review.getByRole('button', { name: 'Confirm save' }).click(); await page.getByRole('status').filter({ hasText: 'Curriculum change saved.' }).waitFor();
+      await review.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('status').filter({ hasText: 'Curriculum change saved.' }).waitFor();
+      await review.waitFor({ state: 'detached' });
       assert.deepEqual({ code: state.curriculumBodies.at(-1).code, category: state.curriculumBodies.at(-1).category, reason: state.curriculumBodies.at(-1).reason }, { code: 'DEMO101', category: 'ELECTIVE', reason: 'Department decision.' });
-      await page.getByRole('tab', { name: 'Subject List', exact: true }).click();
+      await page.getByRole('tab', { name: 'Subjects', exact: true }).click();
+      const subjects = page.getByRole('region', { name: 'Curriculum subjects' });
+      assert.deepEqual(await subjects.locator('thead th').allInnerTexts().then(list => list.map(text => text.trim()).filter(Boolean).slice(1)), ['Code', 'Name', 'Credits', 'Category', 'Type', 'Semesters', 'Actions']);
+      const demo102 = subjects.locator('tr', { hasText: 'DEMO102' });
+      assert.match(await demo102.innerText(), /Core[\s\S]*Compulsory[\s\S]*Normal/);
+      assert.ok(!(await subjects.innerText()).includes('CORE') && !(await subjects.innerText()).includes('NORMAL'), 'no raw codes in the table');
       await page.getByRole('button', { name: 'Edit subject DEMO102', exact: true }).click();
       assert.equal(await page.getByLabel('Subject code', { exact: true }).evaluate(el => el.readOnly), false, 'a subject only this programme uses stays editable');
+    });
+    await check('curriculum & subjects: leaving unsaved changes asks in the page, not a browser popup (S4-P004-010)', async page => {
+      await mock(page); await page.goto(base + '/coordinator/curriculum');
+      await page.getByLabel('Curriculum', { exact: true }).selectOption('5');
+      await page.getByRole('button', { name: 'Edit subject DEMO102', exact: true }).click();
+      await page.getByLabel('Subject name', { exact: true }).fill('Changed name');
+      await page.getByRole('tab', { name: 'Subjects', exact: true }).click();
+      const discard = page.getByRole('dialog', { name: 'Discard changes?' }); await discard.waitFor();
+      await discard.getByRole('button', { name: 'Keep editing', exact: true }).click(); await discard.waitFor({ state: 'detached' });
+      assert.equal(await page.getByLabel('Subject name', { exact: true }).inputValue(), 'Changed name', 'the draft is kept');
+      await page.getByRole('tab', { name: 'Subjects', exact: true }).click();
+      await discard.getByRole('button', { name: 'Discard', exact: true }).click();
+      await page.getByRole('region', { name: 'Curriculum subjects' }).waitFor();
+      assert.equal(await page.getByRole('tab', { name: 'Subjects', exact: true }).getAttribute('aria-selected'), 'true');
+      await page.getByRole('button', { name: 'Remove subject DEMO102', exact: true }).click();
+      const remove = page.getByRole('dialog', { name: 'Remove subject' }); await remove.waitFor();
+      const box = await remove.boundingBox(); assert.ok(box.y >= 0 && box.y + box.height <= 960, 'the review is on screen');
+      await remove.getByRole('button', { name: 'Back', exact: true }).click(); await remove.waitFor({ state: 'detached' });
     });
     await check('curriculum & subjects: a coordinator with no assignment is told how to get one (S3-P004-041)', async page => {
       await mock(page, { noAssignments: true }); await page.goto(base + '/coordinator/curriculum');
@@ -1126,6 +1176,13 @@ else {
       await page.getByRole('button', { name: 'Create snapshot' }).click(); await page.getByRole('heading', { name: 'Snapshot created' }).waitFor();
       assert.ok(await noOverflow(page));
       if (width === 375) await page.screenshot({ path: shots + 'imports-system-mobile.png', fullPage: true });
+      assert.equal(await page.getByText(/Import #/).count(), 0, 'no internal import number in the result card (S4-P004-010)');
+      // S4-P004-010: snapshots are cards on phones with labelled actions.
+      const snapshots = page.getByRole('region', { name: 'Student data snapshots table' });
+      assert.ok(await snapshots.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no sideways scroll in the snapshots table');
+      const del = snapshots.getByRole('button', { name: /^Delete snapshot / }).first(), delBox = await del.boundingBox();
+      assert.ok(delBox.x >= 0 && delBox.x + delBox.width <= width, 'Delete is on screen');
+      assert.equal((await del.innerText()).trim(), 'Delete', 'actions have a visible label on phones');
       await page.goto(base + '/coordinator/imports' + csvScoped); await page.getByRole('region', { name: 'CSV import', exact: true }).waitFor();
       await upload(page, 'BADROWS', 'Needs fixes'); await page.getByRole('heading', { name: 'Validation report' }).waitFor();
       assert.ok(await noOverflow(page));
@@ -1189,14 +1246,16 @@ else {
       const state = await mock(page, { history: true }); await page.goto(base + '/coordinator');
       await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link', { name: 'Offering History', exact: true }).click();
       await page.getByRole('heading', { name: 'Offering History', exact: true }).first().waitFor();
-      await page.getByText("Look back at past semesters' offering decisions and how many students picked each subject.", { exact: true }).waitFor();
+      await page.getByText('Past decisions and student picks.', { exact: true }).waitFor();
       assert.ok(page.url().endsWith('/coordinator/history'));
       await historyReady(page);
       assert.deepEqual(await page.getByLabel('Semester', { exact: true }).locator('option').allInnerTexts(), ['2026/2027 · Semester 1', '2025/2026 · Semester 3']);
       assert.deepEqual(await historyCodes(page), ['SECJ1013', 'SECJ1023', 'SECJ2203']);
       const rows = page.locator('[aria-label="Offering history table"] tbody tr');
-      assert.match(await rows.nth(0).innerText(), /Approved\s+3\s*View students/);
-      assert.match(await rows.nth(1).innerText(), /Removed\s+—/);
+      assert.match(await rows.nth(0).innerText(), /Approved\s+3/);
+      assert.equal((await rows.nth(0).getByRole('button', { name: 'View students for SECJ1013' }).innerText()).trim(), '3', 'the count is the button (S4-P004-010)');
+      assert.match(await rows.nth(1).innerText(), /Not offered\s+—/);
+      assert.equal(await page.getByText(/^Read only/).count(), 0, 'no explanation line');
       assert.equal(await rows.nth(1).getByRole('button').count(), 0, 'no View students for a removed subject');
       assert.match(await rows.nth(2).innerText(), /Approved\s+0/);
       assert.equal(await rows.nth(2).getByRole('button').count(), 0);
@@ -1248,6 +1307,12 @@ else {
       await mock(page, { history: true });
       await page.goto(base + '/coordinator/history'); await historyReady(page);
       assert.ok(await noOverflow(page));
+      // S4-P004-010: cards on phones; the decision and the picks button are on screen without sideways scrolling.
+      const table = page.getByRole('region', { name: 'Offering history table', exact: true });
+      assert.ok(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no sideways scroll inside the table');
+      const button = page.getByRole('button', { name: 'View students for SECJ1013' }), box = await button.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width);
+      if (width === 375) await page.locator('tr[data-subject="SECJ1013"]').getByText('Picked by', { exact: true }).waitFor();
       await page.screenshot({ path: shots + `history-${width}.png`, fullPage: true });
     }, width);
 

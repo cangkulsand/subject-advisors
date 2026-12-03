@@ -73,16 +73,20 @@ async function mock(page, state = {}) {
 async function check(name, body, width = 1440) {
   const page = await browser.newPage({ viewport: { width, height: 960 } }); const errors = []; page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(() => { window.__confirmResult = true; window.confirm = () => window.__confirmResult; });
   try { await body(page); await assertReadable(page, name); assert.deepEqual(errors, []); passed++; console.log('PASS ' + name); }
   catch (error) { console.error(name, errors, await page.locator('body').innerText()); await page.screenshot({ path: '.wrangler/uc24-horizontal-review/failed-' + name.replace(/\W+/g, '_') + '.png' }); throw error; }
   finally { await page.close(); }
 }
 // S3-P004-041: every curriculum change asks for a reason in the review step.
-async function confirmSave(scope) { await scope.getByLabel('Reason (recorded in the audit log)', { exact: true }).fill('Fictional UC24 change.'); await scope.getByRole('button', { name: 'Confirm save' }).click(); }
-const SECTION_LABELS = { subjects: 'Subject List', create: 'Create Subject', relationships: 'Prerequisite List', prerequisites: 'Manage Prerequisites' };
+// The in-page "Discard changes?" dialog replaces window.confirm: answer it, or do nothing when the form is clean.
+const discardDialog = page => page.getByRole('dialog', { name: 'Discard changes?' });
+async function discardIfAsked(page) { const dialog = discardDialog(page); if (await dialog.count()) await dialog.getByRole('button', { name: 'Discard', exact: true }).click(); }
+async function keepEditing(page) { const dialog = discardDialog(page); await dialog.waitFor(); await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click(); await dialog.waitFor({ state: 'detached' }); }
+async function confirmSave(scope) { await scope.getByLabel('Reason (recorded in the audit log)', { exact: true }).fill('Fictional UC24 change.'); await scope.getByRole('button', { name: /^(Save|Remove)$/ }).click(); }
+const SECTION_LABELS = { subjects: 'Subjects', create: 'Add subject', relationships: 'Prerequisites', prerequisites: 'Add prerequisite' };
 async function chooseSection(page, action) {
   await page.getByRole('tab', { name: SECTION_LABELS[action], exact: true }).click();
+  await discardIfAsked(page);
 }
 const currentSection = async page => (await page.getByRole('tab', { selected: true }).getAttribute('id')).replace('s2-tab-', '');
 async function open(page, action = 'subjects') {
@@ -98,14 +102,14 @@ const fillDraft = async (page, code = 'DEMO900') => {
   await page.getByLabel('Subject code', { exact: true }).fill(code);
   await page.getByLabel('Subject name', { exact: true }).fill('Fictional new subject');
   await page.getByLabel('Credit hours', { exact: true }).fill('3');
-  await page.getByLabel('Classification', { exact: true }).fill('CORE');
-  await page.getByRole('checkbox', { name: 'Normal semester (1 or 2)' }).check();
+  await page.getByLabel('Category', { exact: true }).selectOption('CORE');
+  await page.getByRole('checkbox', { name: 'Normal (1 or 2)' }).check();
 };
 try {
   browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   await check('UC24 integrated: code and name search, multi-select and removal, review and atomic save', async page => {
     const state = await mock(page); await open(page, 'create');
-    await page.getByRole('heading', { name: 'Create subject (UC24)', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Add subject', exact: true }).waitFor();
     await page.getByLabel('Search prerequisites').fill('demo101'); // case-insensitive code search
     await page.getByRole('button', { name: 'Add prerequisite', exact: true }).click();
     await page.getByLabel('Search prerequisites').fill('demo101'); // already-selected subject is not offered again
@@ -119,11 +123,11 @@ try {
     await page.getByRole('button', { name: 'Add prerequisite', exact: true }).click();
     assert.equal(await page.getByRole('list', { name: 'Selected prerequisites' }).getByRole('listitem').count(), 2);
     await fillDraft(page);
-    await page.getByRole('button', { name: 'Review subject change' }).click();
-    const review = page.getByRole('region', { name: 'Review change' });
-    await review.getByRole('heading', { name: 'Review change' }).waitFor();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Save subject' });
+    await review.waitFor();
     const text = await review.innerText();
-    assert.ok(text.includes('Fictional new subject (DEMO900)')); assert.ok(text.includes('3 credit hours'));
+    assert.ok(text.includes('Fictional new subject (DEMO900)')); assert.ok(text.includes('3 credits'));
     assert.ok(text.includes('Fictional Foundations (DEMO101)')); assert.ok(text.includes('Fictional Writing (DEMO103)'));
     await confirmSave(review);
     await page.getByText(/Subject created and saved/).waitFor();
@@ -135,10 +139,10 @@ try {
     await mock(page); await open(page);
     const tabs = page.getByRole('tablist', { name: 'Curriculum actions' });
     assert.equal(await tabs.getAttribute('aria-orientation'), 'horizontal');
-    const subjectsTab = page.getByRole('tab', { name: 'Subject List', exact: true });
-    const createTab = page.getByRole('tab', { name: 'Create Subject', exact: true });
-    const relListTab = page.getByRole('tab', { name: 'Prerequisite List', exact: true });
-    const manageTab = page.getByRole('tab', { name: 'Manage Prerequisites', exact: true });
+    const subjectsTab = page.getByRole('tab', { name: 'Subjects', exact: true });
+    const createTab = page.getByRole('tab', { name: 'Add subject', exact: true });
+    const relListTab = page.getByRole('tab', { name: 'Prerequisites', exact: true });
+    const manageTab = page.getByRole('tab', { name: 'Add prerequisite', exact: true });
     // Horizontal strip: shared top edge, strictly increasing x, 44px controls; all four tabs visible.
     const boxes = [];
     for (const tab of [subjectsTab, createTab, relListTab, manageTab]) { const b = await tab.boundingBox(); assert.ok(b.height >= 44, 'tab shorter than 44px'); boxes.push(b); }
@@ -147,8 +151,8 @@ try {
     assert.equal(await subjectsTab.getAttribute('aria-selected'), 'true');
     assert.equal(await page.getByRole('heading', { name: 'Curriculum subjects' }).isVisible(), true);
     assert.equal(await page.getByLabel('Subject code', { exact: true }).isVisible(), false);
-    assert.equal(await page.getByRole('heading', { name: 'Saved relationships' }).isVisible(), false);
-    assert.equal(await page.getByLabel('Dependent subject', { exact: true }).isVisible(), false);
+    assert.equal(await page.getByRole('heading', { name: 'Prerequisites', exact: true }).isVisible(), false);
+    assert.equal(await page.getByLabel('Subject', { exact: true }).isVisible(), false);
     await assertReadable(page, 'subject list pane');
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: '.wrangler/uc24-horizontal-review/subjects-top-1440.png' });
@@ -160,7 +164,7 @@ try {
     // Regression: switching from the bottom of the long list must land on the new pane
     // and keep focus on the activated tab, with no manual scrolling.
     await createTab.click();
-    const createHeading = page.getByRole('heading', { name: 'Create subject (UC24)' });
+    const createHeading = page.getByRole('heading', { name: 'Add subject' });
     await createHeading.waitFor();
     const chBox = await createHeading.boundingBox();
     const whBox = await page.getByRole('heading', { name: /Fictional programme/ }).boundingBox();
@@ -187,22 +191,22 @@ try {
     await page.keyboard.press('End'); await page.keyboard.press('Enter');
     assert.equal(await manageTab.getAttribute('aria-selected'), 'true');
     // Manage pane: relationship form only, no lists.
-    await page.getByRole('heading', { name: 'Add relationship' }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Saved relationships' }).isVisible(), false);
+    await page.getByRole('heading', { name: 'Add prerequisite', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Prerequisites', exact: true }).isVisible(), false);
     assert.equal(await page.getByRole('heading', { name: 'Curriculum subjects' }).isVisible(), false);
     await assertReadable(page, 'manage pane');
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: '.wrangler/uc24-horizontal-review/manage-viewport-1440.png' });
     // Prerequisite List pane: saved relationships only.
     await relListTab.click();
-    await page.getByRole('heading', { name: 'Saved relationships' }).waitFor();
-    assert.equal(await page.getByLabel('Dependent subject', { exact: true }).isVisible(), false);
+    await page.getByRole('heading', { name: 'Prerequisites', exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Subject', { exact: true }).isVisible(), false);
     await assertReadable(page, 'prerequisite list pane');
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: '.wrangler/uc24-horizontal-review/relationships-viewport-1440.png' });
     // Create pane: subject form only.
     await createTab.click();
-    await page.getByRole('heading', { name: 'Create subject (UC24)' }).waitFor();
+    await page.getByRole('heading', { name: 'Add subject' }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Curriculum subjects' }).isVisible(), false);
     await assertReadable(page, 'create pane');
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -212,33 +216,33 @@ try {
     assert.equal(await createTab.getAttribute('aria-selected'), 'true');
     // Dirty switch declined keeps the pane, draft and controlled selection.
     await page.getByLabel('Subject code', { exact: true }).fill('DEMO950');
-    await page.evaluate(() => { window.__confirmResult = false; });
     await manageTab.click();
+    await keepEditing(page);
     assert.equal(await createTab.getAttribute('aria-selected'), 'true');
     assert.equal(await currentSection(page), 'create');
     assert.equal(await page.getByLabel('Subject code', { exact: true }).inputValue(), 'DEMO950');
     // Accepted clears and switches.
-    await page.evaluate(() => { window.__confirmResult = true; });
     await manageTab.click();
+    await discardIfAsked(page);
     assert.equal(await manageTab.getAttribute('aria-selected'), 'true');
-    assert.equal(await page.getByLabel('Dependent subject', { exact: true }).inputValue(), '');
+    assert.equal(await page.getByLabel('Subject', { exact: true }).inputValue(), '');
     // Editing a subject from the list opens the populated create pane; editing a relationship opens manage.
     await chooseSection(page, 'subjects');
     await page.getByRole('button', { name: 'Edit subject DEMO256' }).click();
-    assert.ok((await page.evaluate(() => document.activeElement?.textContent)).includes('· DEMO'));
-    await page.getByRole('heading', { name: 'Edit existing subject (UC06)', exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes('· DEMO'));
+    await page.getByRole('heading', { name: 'Edit subject', exact: true }).waitFor();
     assert.equal(await currentSection(page), 'create');
-    await page.getByRole('button', { name: 'Cancel changes', visible: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true, visible: true }).click();
     await chooseSection(page, 'relationships');
     await page.getByRole('button', { name: 'Edit relationship 30' }).click();
-    assert.ok((await page.evaluate(() => document.activeElement?.textContent)).includes('· DEMO'));
-    await page.getByRole('heading', { name: 'Edit relationship', exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes('· DEMO'));
+    await page.getByRole('heading', { name: 'Edit prerequisite', exact: true }).waitFor();
     assert.equal(await currentSection(page), 'prerequisites');
     // Same landing from the bottom of the relationship list.
     await chooseSection(page, 'relationships');
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await manageTab.click();
-    const relHeading = page.getByRole('heading', { name: 'Add relationship' });
+    const relHeading = page.getByRole('heading', { name: 'Add prerequisite', exact: true });
     await relHeading.waitFor();
     const rhBox = await relHeading.boundingBox();
     const whBox2 = await page.getByRole('heading', { name: /Fictional programme/ }).boundingBox();
@@ -249,33 +253,33 @@ try {
   await check('UC24 navigation disabled during review; manage relationship saves in place', async page => {
     const state = await mock(page); await open(page, 'create');
     await fillDraft(page);
-    await page.getByRole('button', { name: 'Review subject change' }).click();
-    await page.getByRole('region', { name: 'Review change' }).waitFor();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Save subject' }).waitFor();
     for (const label of Object.values(SECTION_LABELS)) assert.equal(await page.getByRole('tab', { name: label, exact: true }).isDisabled(), true);
-    await page.getByRole('region', { name: 'Review change' }).getByRole('button', { name: 'Back to editing' }).click();
-    assert.equal(await page.getByRole('tab', { name: 'Manage Prerequisites', exact: true }).isDisabled(), false);
-    await page.getByRole('button', { name: 'Cancel changes', visible: true }).click();
+    await page.getByRole('dialog', { name: 'Save subject' }).getByRole('button', { name: 'Back', exact: true }).click();
+    assert.equal(await page.getByRole('tab', { name: 'Add prerequisite', exact: true }).isDisabled(), false);
+    await page.getByRole('button', { name: 'Cancel', exact: true, visible: true }).click();
     // Add a mandatory relationship and stay on the manage pane after saving.
     await chooseSection(page, 'prerequisites');
-    await page.getByLabel('Dependent subject', { exact: true }).selectOption('12');
-    await page.getByLabel('Required or related subject', { exact: true }).selectOption('11');
-    await page.getByRole('button', { name: 'Review relationship change' }).click();
-    const review = page.getByRole('region', { name: 'Review change' });
-    await review.getByRole('heading', { name: 'Review change' }).waitFor();
+    await page.getByLabel('Subject', { exact: true }).selectOption('12');
+    await page.getByLabel('Requires', { exact: true }).selectOption('11');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Save prerequisite' });
+    await review.waitFor();
     assert.ok((await review.innerText()).includes('Fictional Analysis (DEMO102) requires Fictional Foundations (DEMO101)'));
     await confirmSave(review);
     await page.getByText('Curriculum change saved.').waitFor();
     assert.equal(state.depBodies.length, 1);
     assert.deepEqual([state.depBodies[0].from, state.depBodies[0].required, state.depBodies[0].kind], [12, 11, 'MANDATORY']);
-    assert.equal(await page.getByRole('tab', { name: 'Manage Prerequisites', exact: true }).getAttribute('aria-selected'), 'true');
-    assert.equal(await page.getByRole('region', { name: 'Review change' }).count(), 0);
+    assert.equal(await page.getByRole('tab', { name: 'Add prerequisite', exact: true }).getAttribute('aria-selected'), 'true');
+    assert.equal(await page.getByRole('dialog', { name: 'Save prerequisite' }).count(), 0);
   });
   await check('UC24: relationship removal is reviewed and persisted from the list pane; stale create keeps pane and draft', async page => {
     const state = await mock(page); await open(page, 'relationships');
-    await page.getByRole('heading', { name: 'Saved relationships' }).waitFor();
+    await page.getByRole('heading', { name: 'Prerequisites', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Remove relationship 30' }).click();
-    const review = page.getByRole('region', { name: 'Review change' });
-    await review.getByRole('heading', { name: 'Review change' }).waitFor();
+    const review = page.getByRole('dialog', { name: 'Remove prerequisite' });
+    await review.waitFor();
     assert.deepEqual(state.depBodies ?? [], []); // no write until Confirm
     for (const label of Object.values(SECTION_LABELS)) assert.equal(await page.getByRole('tab', { name: label, exact: true }).isDisabled(), true);
     await confirmSave(review);
@@ -289,34 +293,34 @@ try {
     state.createError = { status: 409, code: 'STALE_CURRICULUM', message: 'The curriculum changed since you opened it. Reload before saving.' };
     await chooseSection(page, 'create');
     await fillDraft(page, 'DEMO903');
-    await page.getByRole('button', { name: 'Review subject change' }).click();
-    await confirmSave(page.getByRole('region', { name: 'Review change' }));
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await confirmSave(page.getByRole('dialog', { name: 'Save subject' }));
     await page.getByRole('alert').waitFor();
     assert.equal(await currentSection(page), 'create');
     assert.equal(await page.getByLabel('Subject code', { exact: true }).inputValue(), 'DEMO903');
   });
   await check('UC24: outstanding prerequisite search alone counts as dirty', async page => {
     await mock(page); await open(page, 'create');
-    const subjectsTab = page.getByRole('tab', { name: 'Subject List', exact: true });
-    const createTab = page.getByRole('tab', { name: 'Create Subject', exact: true });
+    const subjectsTab = page.getByRole('tab', { name: 'Subjects', exact: true });
+    const createTab = page.getByRole('tab', { name: 'Add subject', exact: true });
     await page.getByLabel('Search prerequisites').fill('analysis');
-    await page.evaluate(() => { window.__confirmResult = false; });
     await subjectsTab.click();
+    await keepEditing(page);
     assert.equal(await createTab.getAttribute('aria-selected'), 'true');
     assert.equal(await currentSection(page), 'create');
     assert.equal(await page.getByLabel('Search prerequisites').inputValue(), 'analysis');
-    await page.evaluate(() => { window.__confirmResult = true; });
     await subjectsTab.click();
+    await discardIfAsked(page);
     assert.equal(await subjectsTab.getAttribute('aria-selected'), 'true');
     assert.equal(await page.getByLabel('Search prerequisites').inputValue(), '');
   });
   await check('UC24: zero prerequisites allowed and review says so', async page => {
     const state = await mock(page); await open(page, 'create');
-    await page.getByText('No prerequisites selected.').waitFor();
+    await page.getByText('None selected.').waitFor();
     await fillDraft(page, 'DEMO901');
-    await page.getByRole('button', { name: 'Review subject change' }).click();
-    const review = page.getByRole('region', { name: 'Review change' });
-    await review.getByRole('heading', { name: 'Review change' }).waitFor();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Save subject' });
+    await review.waitFor();
     assert.ok((await review.innerText()).includes('No initial prerequisites'));
     await confirmSave(review);
     await page.getByText(/Subject created and saved/).waitFor();
@@ -326,13 +330,13 @@ try {
     const state = await mock(page); await open(page, 'create');
     await fillDraft(page, 'DEMO902');
     await page.getByLabel('Search prerequisites').fill('analysis');
-    await page.getByRole('button', { name: 'Review subject change' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('alert').waitFor();
     assert.ok((await page.getByRole('alert').innerText()).includes('never saved'));
     assert.deepEqual(state.bodies ?? [], []);
     // Real cancel clears the draft and selection without writing.
     await page.getByRole('button', { name: 'Add prerequisite', exact: true }).click();
-    await page.getByRole('button', { name: 'Cancel changes', visible: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true, visible: true }).click();
     assert.equal(await page.getByLabel('Subject code', { exact: true }).inputValue(), '');
     assert.equal(await page.getByRole('list', { name: 'Selected prerequisites' }).count(), 0);
     assert.equal((state.bodies ?? []).length, 0);
@@ -340,15 +344,15 @@ try {
     await fillDraft(page, 'DEMO902');
     await page.getByLabel('Search prerequisites').fill('analysis');
     await page.getByRole('button', { name: 'Add prerequisite', exact: true }).click();
-    await page.getByRole('button', { name: 'Review subject change' }).click();
-    const review = page.getByRole('region', { name: 'Review change' });
-    await review.getByRole('heading', { name: 'Review change' }).waitFor();
-    await review.getByRole('button', { name: 'Back to editing' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Save subject' });
+    await review.waitFor();
+    await review.getByRole('button', { name: 'Back', exact: true }).click();
     assert.equal((state.bodies ?? []).length, 0);
     // A stale-curriculum failure keeps the draft and selection.
     state.createError = { status: 409, code: 'STALE_CURRICULUM', message: 'The curriculum changed since you opened it. Reload before saving.' };
-    await page.getByRole('button', { name: 'Review subject change' }).click();
-    await confirmSave(page.getByRole('region', { name: 'Review change' }));
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await confirmSave(page.getByRole('dialog', { name: 'Save subject' }));
     await page.getByRole('alert').waitFor();
     assert.ok((await page.getByRole('alert').innerText()).includes('changed'));
     assert.equal(await page.getByLabel('Subject code', { exact: true }).inputValue(), 'DEMO902');
@@ -359,12 +363,13 @@ try {
     await page.getByLabel('Search prerequisites').fill('DEMO101');
     await page.getByRole('button', { name: 'Add prerequisite', exact: true }).click();
     await fillDraft(page, 'dup1');
-    await page.getByRole('button', { name: 'Review subject change' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('alert').waitFor();
     assert.ok((await page.getByRole('alert').innerText()).includes('already exists'));
     assert.deepEqual(state.bodies ?? [], []);
     // Switching curricula discards the draft and selection (confirm auto-accepted).
     await page.getByLabel('Curriculum', { exact: true }).selectOption('2');
+    await discardIfAsked(page);
     await page.getByRole('heading', { name: /OTHER/ }).waitFor();
     assert.equal(await currentSection(page), 'subjects');
     await page.getByRole('heading', { name: 'Curriculum subjects', exact: true }).waitFor();
@@ -379,28 +384,28 @@ try {
     assert.equal(await page.getByRole('list', { name: 'Selected prerequisites' }).getByRole('listitem').count(), 1);
     await chooseSection(page, 'subjects');
     await page.getByRole('button', { name: 'Edit subject DEMO101' }).click();
-    await page.getByRole('heading', { name: 'Edit existing subject (UC06)', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Edit subject', exact: true }).waitFor();
     assert.equal(await page.getByRole('list', { name: 'Selected prerequisites' }).count(), 0);
     assert.equal(await page.getByLabel('Search prerequisites').count(), 0);
     await page.getByRole('checkbox', { name: /every curriculum using this subject/ }).check();
-    await page.getByRole('button', { name: 'Review subject change' }).click();
-    const review = page.getByRole('region', { name: 'Review change' });
-    await review.getByRole('heading', { name: 'Review change' }).waitFor();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Save subject' });
+    await review.waitFor();
     assert.ok(!(await review.innerText()).includes('prerequisite'));
   });
   await check('UC24: incomplete drafts never reach review', async page => {
     const state = await mock(page); await open(page, 'create');
     await fillDraft(page);
-    await page.getByRole('checkbox', { name: 'Normal semester (1 or 2)' }).uncheck();
-    await page.getByRole('button', { name: 'Review subject change' }).click();
+    await page.getByRole('checkbox', { name: 'Normal (1 or 2)' }).uncheck();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('alert').waitFor();
     assert.ok((await page.getByRole('alert').innerText()).includes('semester'));
-    assert.equal(await page.getByRole('region', { name: 'Review change' }).count(), 0);
-    await page.getByRole('checkbox', { name: 'Normal semester (1 or 2)' }).check();
+    assert.equal(await page.getByRole('dialog', { name: 'Save subject' }).count(), 0);
+    await page.getByRole('checkbox', { name: 'Normal (1 or 2)' }).check();
     await page.getByLabel('Subject name', { exact: true }).fill('   ');
-    await page.getByRole('button', { name: 'Review subject change' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     assert.ok((await page.getByRole('alert').innerText()).includes('required'));
-    assert.equal(await page.getByRole('region', { name: 'Review change' }).count(), 0);
+    assert.equal(await page.getByRole('dialog', { name: 'Save subject' }).count(), 0);
     assert.deepEqual(state.bodies ?? [], []);
   });
   await check('UC24 workspace at the 768px breakpoint: horizontal tabs, all four panes, no overflow', async page => {
@@ -414,23 +419,23 @@ try {
   await check('curriculum: the review step needs a reason, which is sent with the change (S3-P004-041)', async page => {
     const state = await mock(page); await page.goto(base + '/admin/curriculum?curriculum=1');
     await chooseSection(page, 'prerequisites');
-    await page.getByLabel('Dependent subject', { exact: true }).selectOption('12'); await page.getByLabel('Required or related subject', { exact: true }).selectOption('11');
-    await page.getByRole('button', { name: 'Review relationship change', exact: true }).click();
-    const review = page.getByRole('region', { name: 'Review change' }); await review.waitFor();
-    assert.equal(await review.getByRole('button', { name: 'Confirm save' }).isDisabled(), true, 'no reason yet');
+    await page.getByLabel('Subject', { exact: true }).selectOption('12'); await page.getByLabel('Requires', { exact: true }).selectOption('11');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const review = page.getByRole('dialog', { name: 'Save prerequisite' }); await review.waitFor();
+    assert.equal(await review.getByRole('button', { name: /^(Save|Remove)$/ }).isDisabled(), true, 'no reason yet');
     await review.getByLabel('Reason (recorded in the audit log)', { exact: true }).fill('  Verified programme rule.  ');
-    await review.getByRole('button', { name: 'Confirm save' }).click(); await page.getByRole('status').filter({ hasText: 'Curriculum change saved.' }).waitFor();
+    await review.getByRole('button', { name: /^(Save|Remove)$/ }).click(); await page.getByRole('status').filter({ hasText: 'Curriculum change saved.' }).waitFor();
     assert.equal(state.depBodies.at(-1).reason, 'Verified programme rule.');
   });
   await check('curriculum: Remove subject reviews, removes and reports what was cleared; a subject in use is refused (S3-P004-041)', async page => {
     const state = await mock(page); await page.goto(base + '/admin/curriculum?curriculum=1');
     await page.getByRole('button', { name: 'Remove subject DEMO102', exact: true }).click();
-    let review = page.getByRole('region', { name: 'Review change' }); await review.waitFor();
+    let review = page.getByRole('dialog', { name: 'Remove subject' }); await review.waitFor();
     await review.getByText(/Remove Fictional Analysis \(DEMO102\) from DEMO NOT OFFICIAL — Fictional programme · DEMO\./).waitFor();
     state.inUse = true; await confirmSave(review);
     await page.getByRole('alert').filter({ hasText: "Picked by 6 students in 2026/2027 S1. It can't be removed yet." }).waitFor();
     state.inUse = false;
-    await page.getByRole('button', { name: 'Remove subject DEMO102', exact: true }).click(); review = page.getByRole('region', { name: 'Review change' }); await confirmSave(review);
+    await page.getByRole('button', { name: 'Remove subject DEMO102', exact: true }).click(); review = page.getByRole('dialog', { name: 'Remove subject' }); await confirmSave(review);
     await page.getByRole('status').filter({ hasText: 'Subject removed. 1 prerequisite link and 2 what-if scenario rows were cleared.' }).waitFor();
     assert.deepEqual(state.removals.at(-1), { mappingId: 12, revision: rev, reason: 'Fictional UC24 change.' });
   });
@@ -505,15 +510,14 @@ try {
     await page.screenshot({ path: `.wrangler/uc24-horizontal-review/create-viewport-${width}.png` });
     await assertReadable(page, 'create pane ' + width);
     // Dirty draft switch declined keeps the create tab and draft.
-    await page.evaluate(() => { window.__confirmResult = false; });
-    await chooseSection(page, 'prerequisites');
+    await page.getByRole('tab', { name: SECTION_LABELS.prerequisites, exact: true }).click();
+    await keepEditing(page);
     assert.equal(await currentSection(page), 'create');
     assert.equal(await page.getByLabel('Subject code', { exact: true }).inputValue(), 'DEMO900');
     // Accepted clears and switches to the manage pane.
-    await page.evaluate(() => { window.__confirmResult = true; });
     await chooseSection(page, 'prerequisites');
     assert.equal(await currentSection(page), 'prerequisites');
-    const relBox = await page.getByRole('heading', { name: 'Add relationship' }).boundingBox();
+    const relBox = await page.getByRole('heading', { name: 'Add prerequisite', exact: true }).boundingBox();
     assert.ok(relBox.y < page.viewportSize().height, 'relationship form requires scrolling at ' + width);
     await assertReadable(page, 'manage pane ' + width);
     await page.evaluate(() => window.scrollTo(0, 0));
