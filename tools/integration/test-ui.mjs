@@ -93,7 +93,8 @@ try{
   const coordinator=await mock(page,{role:'COORDINATOR'});await page.goto(base+'/coordinator');await page.getByRole('heading',{name:'Overview',exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Data Imports',exact:true}).count(),0);
   await page.getByRole('link',{name:'Offering History',exact:true}).click();await page.getByRole('heading',{name:'Offering History',exact:true}).waitFor();
-  assert.deepEqual(coordinator.requests.filter(request=>request.path.startsWith('/api/')).map(request=>request.path),['/api/me','/api/coordinator/forecast-context']);
+  // S4-P004-011: the Overview reads the context for its status cards, then Offering History reads it again.
+  assert.deepEqual(coordinator.requests.filter(request=>request.path.startsWith('/api/')).map(request=>request.path),['/api/me','/api/coordinator/forecast-context','/api/coordinator/forecast-context']);
   assert.equal(await page.getByRole('combobox',{name:'Workspace view'}).count(),0);
  },1440);
  await check('a revoked role cannot be selected using an older account snapshot',async page=>{

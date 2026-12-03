@@ -23,7 +23,7 @@ const statusClass: Record<OfferingDecisionStatus, string> = { PENDING: 'coordina
 const plural = (count: number, one: string, many = one + 's') => `${count} ${count === 1 ? one : many}`;
 
 /** One row of the decisions table: a live forecast subject merged with its stored decision (no decision = Pending). Subjects decided earlier but absent from the live forecast have no counts. */
-interface SubjectRow {
+export interface SubjectRow {
   subjectId: number; subjectCode: string; subjectName: string; creditHours: number; classType: ClassType;
   status: OfferingDecisionStatus; inForecast: boolean; run: LiveSubject | null;
   /** Students whose curriculum has the subject and who have not passed it; null without a breakdown or outside the forecast. */
@@ -31,7 +31,7 @@ interface SubjectRow {
   /** Supported eligible students; null when the subject is not in the live forecast. */
   eligible: number | null;
 }
-function buildRows(forecast: LiveForecast, decisions: OfferingDecision[], requestCounts: OfferingDecisionSet['requestCounts'] = []): SubjectRow[] {
+export function buildRows(forecast: LiveForecast, decisions: OfferingDecision[], requestCounts: OfferingDecisionSet['requestCounts'] = []): SubjectRow[] {
   const decided = new Map(decisions.map(decision => [decision.subjectId, decision]));
   const rows: SubjectRow[] = forecast.subjects.filter(subject => !subject.excluded && !subject.semesterTypeExcluded).map(subject => ({
     subjectId: subject.subjectId, subjectCode: subject.subjectCode, subjectName: subject.subjectName, creditHours: subject.creditHours, classType: subject.classType,
@@ -202,7 +202,8 @@ function phaseText(set: OfferingDecisionSet) {
   return `Closed ${when(selectionClosesAt)}`;
 }
 /** Selection badge, decision counts as chips, and when the numbers were calculated. Once closed, Pending counts as Not offered. */
-function StateBar({ set, rows, calculatedAt }: { set: OfferingDecisionSet; rows: SubjectRow[]; calculatedAt: string }) {
+/** Also used by the Overview cards (S4-P004-011), without the update time. */
+export function StateBar({ set, rows, calculatedAt }: { set: OfferingDecisionSet; rows: SubjectRow[]; calculatedAt?: string }) {
   const closed = set.phase === 'CLOSED', count = (status: OfferingDecisionStatus) => rows.filter(row => row.status === status).length;
   const pending = count('PENDING'), approved = count('APPROVED'), notOffered = count('REMOVED') + (closed ? pending : 0);
   return <div className="coordinator-state-row">
@@ -214,7 +215,7 @@ function StateBar({ set, rows, calculatedAt }: { set: OfferingDecisionSet; rows:
         {notOffered > 0 && <li>{notOffered} not offered</li>}
       </ul>
     </div>
-    <span className="coordinator-updated">Updated {when(calculatedAt)}</span>
+    {calculatedAt && <span className="coordinator-updated">Updated {when(calculatedAt)}</span>}
   </div>;
 }
 /** The live forecast of one scope, with the decision of every subject (S3-P004-032). The semester is always the next Normal one (`targetSemesterId`); there is no snapshot or semester choice. */
@@ -301,7 +302,8 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       <div className="coordinator-setup-section">{scopeFields}</div>
       {set && rows && live && <div className="coordinator-setup-section"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
     </section>
-    {set?.editable && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}/>}
+    {set?.editable && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
+      decide={subjectId => { const row = rows?.find(item => item.subjectId === subjectId); return row ? <DecisionToggle row={row} saving={saving !== null} onDecide={request}/> : null; }}/>}
     <section className="admin-card" aria-labelledby="coordinator-subjects-heading">
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Subjects</h2></div>
         <IconButton icon="refresh" label="Refresh" onClick={refresh}/></div>
@@ -329,7 +331,7 @@ export function ForecastsPage({ client, search }: { client: CoordinatorClient; s
   const scope = context.data ? chooseScope(context.data, programmeId, learningCentreId) : null;
   const fields = (data: ForecastContext) => <ScopeFields context={data} path="/coordinator/forecasts" programmeId={programmeId} learningCentreId={learningCentreId}/>;
   return <>
-    <PageHeading title="Class Offering Forecast" text="Decide which subjects run next semester."/>
+    <PageHeading title="Offering Forecast" text="Decide which subjects run next semester."/>
     <Panel error={context.error} retry={context.retry} label="forecast scope">{context.data && (scope
       ? <Forecast key={`${scope.programmeId}-${scope.learningCentreId}`} client={client} scope={scope} scopeFields={fields(context.data)}/>
       : <section className="admin-card coordinator-setup" aria-label="Forecast scope">
