@@ -2,7 +2,7 @@
 
 - **Status:** on branch `feature/subject-requests-student`, not merged yet.
 - **Requirement owner:** P002 (Idham), FR-C7, Sprint 4. **Built by:** P004, for handover to Idham.
-- **Depends on:** S4-P004-004 (shared rules, migration 0019, coordinator side). It is merged to `main` locally. **Migration 0019 must be applied to the shared database before either is deployed.**
+- **Depends on:** S4-P004-004 (shared rules, migration 0019, coordinator side). It is merged to `main` locally. Migration 0019 was applied to the Neon development branch on 2026-12-03 (verify 79 PASS).
 - **Design:** `docs/superpowers/specs/2026-12-03-subject-requests-design.md`.
 - **Plan:** `docs/superpowers/plans/2026-12-03-subject-requests-2-student.md`.
 - **Requirements:** `docs/requirements/srs-amendment-2026-12-03-subject-requests.md`.
