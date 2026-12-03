@@ -1,5 +1,5 @@
-import { malaysiaToday, semesterDateProblems, semesterPastProblems, semesterWarnings } from '../../../../../packages/shared/src/admin/semester-rules';
-import { useState } from 'react';
+import { malaysiaToday, semesterAutoDates, semesterDateLimits, semesterDateProblems, semesterLengthWeeks, semesterPastProblems, semesterProblemsByField, SEMESTER_GUIDE } from '../../../../../packages/shared/src/admin/semester-rules';
+import { useEffect, useRef, useState } from 'react';
 import type { AcademicSetupClient } from './academic-client';
 import { ReasonDialog } from './AdminUserManagement';
 import * as C from '../../../../../packages/shared/src/admin/academic-setup';
@@ -18,11 +18,20 @@ function semesterFromValues(v: Values) {
     maxSubjects: Number(v.maxSubjects), maxCredits: Number(v.maxCredits), startDate: v.startDate || null, endDate: v.endDate || null,
     selectionOpensAt: localToIso(v.selectionOpensAt ?? ''), selectionClosesAt: localToIso(v.selectionClosesAt ?? '') };
 }
-/** Unusual length or limits (S3-P004-051): shown while typing; saving is still allowed. */
-function SemesterWarningList({ values }: { values: Values }) {
-  if (!values.semesterNo) return null;
-  const warnings = semesterWarnings(semesterFromValues(values));
-  return warnings.length ? <div role="note" className="admin-notice">{warnings.map(w => <p key={w}>{w}</p>)}<p>You can still save.</p></div> : null;
+const AUTO_KEYS = ['endDate', 'selectionOpensAt', 'selectionClosesAt'] as const;
+const earlier = (a: string, b?: string) => (b && b < a ? b : a), later = (a: string, b?: string) => (b && b > a ? b : a);
+/** Length and limits as small chips beside the field (S4-P004-008); unusual values only warn, saving is still allowed. */
+function semesterNote(key: string, v: Values) {
+  const guide = SEMESTER_GUIDE[v.semesterNo === '3' ? 'SHORT' : 'NORMAL'];
+  if (key === 'endDate') {
+    const weeks = semesterLengthWeeks(v.startDate, v.endDate);
+    if (weeks === null) return null;
+    const odd = weeks > guide.maxWeeks ? ' · longer than usual' : weeks < guide.minWeeks ? ' · shorter than usual' : '';
+    return <span className={'admin-field-chip' + (odd ? ' is-warning' : '')}>{weeks} weeks{odd}</span>;
+  }
+  if (key === 'maxCredits' && v.semesterNo && (Number(v.maxSubjects) > guide.maxSubjects || Number(v.maxCredits) > guide.maxCredits))
+    return <span className="admin-field-chip is-warning">Usually at most {guide.maxSubjects} subjects and {guide.maxCredits} credits</span>;
+  return null;
 }
 
 export function SemestersPage({ client }: { client: AcademicSetupClient }) {
@@ -30,11 +39,37 @@ export function SemestersPage({ client }: { client: AcademicSetupClient }) {
   const [edit, setEdit] = useState<C.AcademicSemester | 'new' | null>(null), [current, setCurrent] = useState<C.AcademicSemester | null>(null), [success, setSuccess] = useState(''), [query, setQuery] = useState('');
   const done = () => { setEdit(null); setCurrent(null); setSuccess('Semester configuration saved.'); state.refresh(); };
   const next = state.data?.current ? nextSemesterAfter(String(state.data.current.semesterId), state.data.semesters.map(s => ({ ...s, semesterId: String(s.semesterId) }))) : null;
+  // Dates the form filled in itself: a field still holding its automatic value follows the start date; a typed one is kept.
+  const autoFilled = useRef<Record<string, string>>({});
+  useEffect(() => { autoFilled.current = {}; }, [edit]);
+  const others = state.data?.semesters ?? [], previous = edit === null || edit === 'new' ? undefined : edit;
   const initial: Values = edit === null || edit === 'new' ? {} : Object.fromEntries(Object.entries(edit).map(([k, v]) => [k, v === null ? '' : k === 'selectionOpensAt' || k === 'selectionClosesAt' ? toLocalInput(String(v)) : String(v)]));
-  const baseFields: Field[] = [{ key: 'academicYear', label: 'Academic year (YYYY/YYYY)', maxLength: 9 }, { key: 'semesterNo', label: 'Semester number', options: [1, 2, 3].map(n => ({ value: String(n), label: String(n) })) }, { key: 'maxSubjects', label: 'Maximum subjects', type: 'number' }, { key: 'maxCredits', label: 'Maximum credits', type: 'number' }, { key: 'startDate', label: 'Start date', type: 'date', optional: true }, { key: 'endDate', label: 'End date', type: 'date', optional: true }, { key: 'selectionOpensAt', label: 'Selection opens', type: 'datetime-local', optional: true }, { key: 'selectionClosesAt', label: 'Selection closes', type: 'datetime-local', optional: true }];
+  const baseFields: Field[] = [{ key: 'academicYear', label: 'Academic year (YYYY/YYYY)', maxLength: 9 }, { key: 'semesterNo', label: 'Semester number', options: [1, 2, 3].map(n => ({ value: String(n), label: n === 3 ? '3 · Short' : n + ' · Regular' })) }, { key: 'maxSubjects', label: 'Maximum subjects', type: 'number' }, { key: 'maxCredits', label: 'Maximum credits', type: 'number' }, { key: 'startDate', label: 'Start date', type: 'date', optional: true }, { key: 'endDate', label: 'End date', type: 'date', optional: true }, { key: 'selectionOpensAt', label: 'Selection opens', type: 'datetime-local', optional: true }, { key: 'selectionClosesAt', label: 'Selection closes', type: 'datetime-local', optional: true }];
   // Pickers start at today; a saved earlier date stays selectable so an unchanged semester still saves.
   const today = malaysiaToday(new Date());
   const fields = baseFields.map(f => f.type === 'date' || f.type === 'datetime-local' ? { ...f, min: [f.type === 'date' ? today : today + 'T00:00', initial[f.key]].filter(Boolean).sort()[0] } : f);
+  // S4-P004-008: date pickers stay inside the academic year (a saved date outside it stays selectable).
+  const fieldLimits = (v: Values) => {
+    const year = semesterDateLimits(v.academicYear ?? '', new Date());
+    if (!year) return {};
+    return Object.fromEntries((['startDate', 'endDate'] as const).map(key => [key, { min: earlier(year.min, initial[key]), max: later(year.max, initial[key]) }]));
+  };
+  const fieldProblems = (v: Values) => {
+    if (!v.semesterNo || !/^\d{4}\/\d{4}$/.test(v.academicYear ?? '')) return {};
+    const candidate = { ...semesterFromValues(v), ...(previous ? { semesterId: previous.semesterId } : {}) };
+    const grouped: Record<string, string[]> = {};
+    for (const problem of semesterProblemsByField(candidate, others, previous, new Date())) (grouped[problem.field] ??= []).push(problem.message);
+    return grouped;
+  };
+  // Picking a start date fills the end date and the selection window (owner 2026-12-03: 18 or 8 weeks; selection 4 to 1 weeks before).
+  const onFieldChange = (key: string, v: Values) => {
+    if (key !== 'startDate' && key !== 'semesterNo' && key !== 'academicYear') return v;
+    const auto = semesterAutoDates({ startDate: v.startDate ?? '', semesterType: v.semesterNo === '3' ? 'SHORT' : 'NORMAL', academicYear: v.academicYear ?? '' }, new Date());
+    if (!auto) return v;
+    const next = { ...v }, values = { endDate: auto.endDate, selectionOpensAt: toLocalInput(auto.selectionOpensAt), selectionClosesAt: toLocalInput(auto.selectionClosesAt) };
+    for (const field of AUTO_KEYS) if (!next[field] || next[field] === autoFilled.current[field]) { next[field] = values[field]; autoFilled.current[field] = values[field]; }
+    return next;
+  };
   const shownSemesters = (state.data?.semesters ?? []).filter(row => searchMatch(query, label(row), row.academicYear, row.semesterType, typeLabels[row.semesterType]));
   return <SetupCard title="Semesters" description="Set the current semester, subject and credit limits, dates and the selection window." {...state} success={success} action={<button className="admin-primary admin-semesters-add" disabled={!state.data} onClick={() => setEdit('new')}><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 3v14M3 10h14" /></svg><span>Add semester</span></button>}>
     <div className="admin-semesters">
@@ -44,14 +79,14 @@ export function SemestersPage({ client }: { client: AcademicSetupClient }) {
     </div>
     {!state.data?.semesters.length ? <p>No semesters configured.</p> : <><SetupSearch value={query} onChange={setQuery} shown={shownSemesters.length} total={state.data.semesters.length} one="semester" many="semesters"/><SetupTable numbered count={{ total: state.data.semesters.length, one: 'semester', many: 'semesters' }} label="Academic semesters" headings={['Semester', 'Type', 'Limits', 'Dates', 'Selection', 'Current', 'Actions']}>{shownSemesters.map(row => <tr key={row.semesterId} className={row.isCurrent ? 'admin-semester-current-row' : undefined}><td>{label(row)}</td><td>{typeLabels[row.semesterType] ?? row.semesterType}</td><td>{row.maxSubjects} subjects / {row.maxCredits} credits</td><td>{dates(row)}</td><td>{selection(row)}</td><td>{row.isCurrent ? <span className="admin-semester-current-badge">Current</span> : '—'}</td><td><div className="admin-semester-actions"><button aria-label={'Edit ' + label(row)} onClick={() => setEdit(row)}>Edit</button>{!row.isCurrent && <button aria-label={'Set current ' + label(row)} onClick={() => setCurrent(row)}>Set current</button>}</div></td></tr>)}</SetupTable></>}
     </div>
-    {edit && <SetupForm title={edit === 'new' ? 'Add semester' : 'Edit semester'} fields={fields} initial={initial} onClose={() => setEdit(null)} onSave={async (v, reason) => {
+    {edit && <SetupForm title={edit === 'new' ? 'Add semester' : 'Edit semester'} fields={fields} initial={initial} fieldLimits={fieldLimits} fieldProblems={fieldProblems} fieldNote={semesterNote} onFieldChange={onFieldChange} onClose={() => setEdit(null)} onSave={async (v, reason) => {
       const input = checked(C.validateCreateSemesterRequest({ ...semesterFromValues(v), reason }));
       // Date rules block saving (S3-P004-051); the server checks them again.
       const candidate = { ...input, ...(edit === 'new' ? {} : { semesterId: edit.semesterId }) };
       const problems = [...semesterDateProblems(candidate, state.data?.semesters ?? []), ...semesterPastProblems(candidate, edit === 'new' ? undefined : edit, new Date())];
       if (problems.length) throw new AdminApiError(400, 'INVALID_REQUEST', problems.join(' '));
       if (edit === 'new') await client.createSemester(input); else await client.updateSemester(edit.semesterId, input); done();
-    }}>{v => <><SemesterWarningList values={v}/><p>Semesters 1 and 2 are regular semesters; semester 3 is a short semester.</p><p>Students can pick from the opening time until the closing time. Coordinator decisions lock at the closing time.</p></>}</SetupForm>}
+    }}/>}
     {current && <ReasonDialog title="Set current semester" description={<>Set {label(current)} as the system current semester. Offerings will target the next configured semester after it.</>} confirmLabel="Set current" onCancel={() => setCurrent(null)} onSubmit={async reason => { await client.setCurrentSemester({ semesterId: current.semesterId, reason }); done(); }}/>} 
   </SetupCard>;
 }

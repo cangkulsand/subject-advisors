@@ -43,23 +43,39 @@ export function SetupCard({ title, description, data, error, refresh, children, 
     {error ? <div><p role="alert" className="admin-form-error">{error}</p><button onClick={refresh}>Retry</button></div> : !data ? <p role="status">Loading academic setup…</p> : children}
   </section></>;
 }
-export function SetupForm({ title, fields, initial, onSave, onClose, children, canSave }: { title: string; fields: Field[]; initial: Values; onSave: (v: Values, reason: string) => Promise<void>; onClose: () => void; canSave?: (v: Values) => boolean; children?: (v: Values, set: (key: string, value: string) => void) => ReactNode }) {
+/**
+ * Optional field hooks (S4-P004-008): `fieldLimits` sets a picker's min/max, `fieldProblems` shows blocking problems under their
+ * field (and keeps Save off), `fieldNote` adds a small note after a field, and `onFieldChange` may fill other fields.
+ */
+export interface SetupFormHooks {
+  fieldLimits?: (v: Values) => Record<string, { min?: string; max?: string }>;
+  fieldProblems?: (v: Values) => Record<string, string[]>;
+  fieldNote?: (key: string, v: Values) => ReactNode;
+  onFieldChange?: (key: string, v: Values) => Values;
+}
+export function SetupForm({ title, fields, initial, onSave, onClose, children, canSave, fieldLimits, fieldProblems, fieldNote, onFieldChange }: SetupFormHooks & { title: string; fields: Field[]; initial: Values; onSave: (v: Values, reason: string) => Promise<void>; onClose: () => void; canSave?: (v: Values) => boolean; children?: (v: Values, set: (key: string, value: string) => void) => ReactNode }) {
   const [values, setValues] = useState(initial), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null), alive = useRef(true), flight = useRef(false), id = useId();
   useLayoutEffect(() => {
     const opener = document.activeElement as HTMLElement | null; alive.current = true; dialog.current?.showModal(); dialog.current?.querySelector<HTMLElement>('input,select,textarea')?.focus();
     return () => { alive.current = false; dialog.current?.close(); if (opener?.isConnected) opener.focus(); else document.getElementById('admin-action-status')?.focus(); };
   }, []);
-  const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
+  // onFieldChange runs once per edit, outside the state updater (updaters may run twice in development).
+  const set = (key: string, value: string) => { if (!onFieldChange) { setValues(old => ({ ...old, [key]: value })); return; } setValues(onFieldChange(key, { ...values, [key]: value })); };
+  const limits = fieldLimits?.(values) ?? {}, problems = fieldProblems?.(values) ?? {};
+  const blocked = Object.values(problems).some(list => list.length > 0);
   return <dialog ref={dialog} className="admin-reason-dialog" aria-modal="true" aria-labelledby={id} onCancel={e => { e.preventDefault(); if (!flight.current) onClose(); }}><form onSubmit={async event => {
     event.preventDefault(); if (flight.current) return; const clean = normaliseReason(reason); if (!clean) { setError('A reason is required.'); return; }
     flight.current = true; setBusy(true); setError('');
     try { await onSave(values, clean); } catch (failure) { if (alive.current) setError(errorText(failure)); } finally { flight.current = false; if (alive.current) setBusy(false); }
   }}><DialogHead onClose={onClose} disabled={busy}><h2 id={id}>{title}</h2></DialogHead><fieldset disabled={busy} className="admin-setup-fields">
-    {fields.map(f => <div className="admin-field" key={f.key}><label htmlFor={id + f.key}>{f.label}</label>{f.options ? <select id={id + f.key} required={!f.optional} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}><option value="">{f.optional ? 'None' : 'Choose…'}</option>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select> : <input id={id + f.key} type={f.type ?? 'text'} required={!f.optional} maxLength={f.maxLength} min={f.type === 'number' ? 0 : f.min} max={f.type === 'number' ? 32767 : undefined} step={f.type === 'number' ? 1 : undefined} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}/>}</div>)}
+    {fields.map(f => { const issues = problems[f.key] ?? [], errorId = id + f.key + '-error'; const invalid = issues.length > 0 ? true : undefined; const described = invalid ? errorId : undefined;
+      return <div className={'admin-field' + (invalid ? ' admin-field-invalid' : '')} key={f.key}><label htmlFor={id + f.key}>{f.label}</label>{f.options ? <select id={id + f.key} required={!f.optional} aria-invalid={invalid} aria-describedby={described} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}><option value="">{f.optional ? 'None' : 'Choose…'}</option>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select> : <input id={id + f.key} type={f.type ?? 'text'} required={!f.optional} aria-invalid={invalid} aria-describedby={described} maxLength={f.maxLength} min={f.type === 'number' ? 0 : limits[f.key]?.min ?? f.min} max={f.type === 'number' ? 32767 : limits[f.key]?.max} step={f.type === 'number' ? 1 : undefined} value={values[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}/>}
+        {fieldNote?.(f.key, values)}
+        {invalid && <div id={errorId} className="admin-field-error">{issues.map(issue => <p key={issue}>{issue}</p>)}</div>}</div>; })}
     {children?.(values, set)}
     <div className="admin-field"><label htmlFor={id + 'reason'}>Reason (recorded in the audit log)</label><textarea id={id + 'reason'} required maxLength={ADMIN_REASON_MAX_LENGTH} value={reason} onChange={e => setReason(e.target.value)}/><small>{reason.trim().length} / {ADMIN_REASON_MAX_LENGTH} characters · required</small></div></fieldset>
-    {error && <p role="alert" className="admin-form-error">{error}</p>}<div className="admin-dialog-actions"><button type="button" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="admin-primary" disabled={busy || !normaliseReason(reason) || (canSave ? !canSave(values) : false)} aria-busy={busy}>{busy ? 'Working…' : 'Save'}</button></div></form></dialog>;
+    {error && <p role="alert" className="admin-form-error">{error}</p>}<div className="admin-dialog-actions"><button type="button" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="admin-primary" disabled={busy || blocked || !normaliseReason(reason) || (canSave ? !canSave(values) : false)} aria-busy={busy}>{busy ? 'Working…' : 'Save'}</button></div></form></dialog>;
 }
 /** On phones each row stacks with a visible label per value (S3-P004-025), so every cell gets its column heading as data-label. */
 /** Stacked rows use display: block on phones, which makes some browsers drop table semantics; explicit roles keep rows and cells announced (S3-P004-026). */
