@@ -5,7 +5,7 @@ import { ToastStack } from '../../components/feedback/ToastStack';
 import { useToastNotifications } from '../../components/feedback/useToastNotifications';
 import { CoordinatorApiError, type CoordinatorClient } from './client';
 import {
-  ActionIcon, LoadMore, PageHeading, Panel, ScopeFields, chooseScope, errorText, readScope, usePagedList, useRead, when,
+  ActionDialog, ActionIcon, LoadMore, PageHeading, Panel, ScopeFields, chooseScope, errorText, readScope, usePagedList, useRead, when,
   type ChosenScope,
 } from './coordinator-ui';
 import { SubjectPickersDialog, type PickerListCache } from './SubjectPickersDialog';
@@ -77,9 +77,10 @@ const restoreIcon = <ActionIcon><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3
  * A subject's decision (S4-P004-009): two toggle buttons, Approved and Not offered, applied at once. Pressing the pressed one
  * again sets the subject back to Pending (neither pressed).
  */
-function DecisionToggle({ row, onDecide }: { row: SubjectRow; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void }) {
-  const button = (status: 'APPROVED' | 'REMOVED') => <button type="button" className={'coordinator-decision-option is-' + status.toLowerCase()} aria-pressed={row.status === status}
-    onClick={() => onDecide(row, row.status === status ? 'PENDING' : status)}>{status === 'APPROVED' && checkIcon}{statusLabels[status]}</button>;
+function DecisionToggle({ row, saving, onDecide }: { row: SubjectRow; saving: boolean; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void }) {
+  // While a save runs the buttons are aria-disabled (not disabled), so keyboard focus stays where it was.
+  const button = (status: 'APPROVED' | 'REMOVED') => <button type="button" className={'coordinator-decision-option is-' + status.toLowerCase()} aria-pressed={row.status === status} aria-disabled={saving || undefined}
+    onClick={() => { if (!saving) onDecide(row, row.status === status ? 'PENDING' : status); }}>{status === 'APPROVED' && checkIcon}{statusLabels[status]}</button>;
   return <div className="coordinator-decision" role="group" aria-label={`Decision for ${row.subjectCode}`}>{button('APPROVED')}{button('REMOVED')}</div>;
 }
 const checkIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4.5 4.5L19 7"/></svg>;
@@ -105,7 +106,7 @@ function RemovedSubjects({ rows, editable, onRestore, picked, requests }: { rows
   </aside>;
 }
 
-function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestCache, editable, closed, pickCounts, requestCounts, onDecide, onApproveAll, search }: { search?: { q: string; seq: number } | null; client: CoordinatorClient; scope: ForecastScope; rows: SubjectRow[]; studentCache: StudentListCache; pickerCache: PickerListCache; requestCache: RequestListCache; editable: boolean; closed: boolean; pickCounts: Map<number, number>; requestCounts: Map<number, number>; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void; onApproveAll: (rows: SubjectRow[]) => void }) {
+function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestCache, editable, closed, pickCounts, requestCounts, onDecide, onApproveAll, search, saving }: { saving: string | null; search?: { q: string; seq: number } | null; client: CoordinatorClient; scope: ForecastScope; rows: SubjectRow[]; studentCache: StudentListCache; pickerCache: PickerListCache; requestCache: RequestListCache; editable: boolean; closed: boolean; pickCounts: Map<number, number>; requestCounts: Map<number, number>; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void; onApproveAll: (rows: SubjectRow[]) => void }) {
   const [studentsFor, setStudentsFor] = useState<SubjectRow | null>(null), [pickersFor, setPickersFor] = useState<SubjectRow | null>(null), [requestsFor, setRequestsFor] = useState<SubjectRow | null>(null);
   const requestCell = (row: SubjectRow) => {
     const count = requestCounts.get(row.subjectId) ?? 0;
@@ -113,12 +114,14 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
       ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View requests for ${row.subjectCode}`} onClick={() => setRequestsFor(row)}><span className="coordinator-number">{count}</span></button>
       : <span className="coordinator-requests-none">—</span>;
   };
-  // Removed subjects leave the main table and are listed beside it, where they can be added back.
-  const subjects = rows.filter(row => row.status !== 'REMOVED'), removed = sortRows(rows.filter(row => row.status === 'REMOVED'), 'name');
+  // Not offered subjects leave the main table and are listed beside it, where they can be added back. Once selection has closed,
+  // a subject still Pending was never offered, so it is listed there too and the count matches the chip (S4-P004-009 review).
+  const notOffered = (row: SubjectRow) => row.status === 'REMOVED' || (closed && row.status === 'PENDING');
+  const subjects = rows.filter(row => !notOffered(row)), removed = sortRows(rows.filter(notOffered), 'name');
   const [filters, setFilters] = useState(NO_FILTERS), [requested, setPage] = useState(1), filtering = filters.q !== '' || filters.type !== '' || filters.status !== '';
   const matching = sortRows(subjects.filter(row => matchesFilters(row, filters)), filters.sort);
   // S4-P004-009: approve every pending subject the filters show (all pages), one request each.
-  const pendingShown = matching.filter(row => row.status === 'PENDING');
+  const pendingShown = matching.filter(row => row.status === 'PENDING' && row.inForecast);
   const pages = Math.max(1, Math.ceil(matching.length / SUBJECT_PAGE_SIZE)), page = Math.min(requested, pages);
   const change = (patch: Partial<SubjectFilters>) => { setFilters(current => ({ ...current, ...patch })); setPage(1); };
   const clear = () => { setFilters(current => ({ ...NO_FILTERS, sort: current.sort })); setPage(1); };
@@ -146,13 +149,13 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
     {filtering && <ClearFilters onClear={clear}/>}
   </TableToolbar>;
   const bulk = editable && pendingShown.length > 0 && <div className="coordinator-bulk">
-    <button type="button" className="admin-button coordinator-approve-all" onClick={() => onApproveAll(pendingShown)}>{checkIcon}Approve {pendingShown.length} pending</button></div>;
+    <button type="button" className="admin-button coordinator-approve-all" aria-disabled={saving !== null || undefined} onClick={() => { if (saving === null) onApproveAll(pendingShown); }}>{checkIcon}{saving ? `Approving ${saving}…` : `Approve ${pendingShown.length} pending`}</button></div>;
   const side = removed.length > 0 && <RemovedSubjects rows={removed} editable={editable} onRestore={row => onDecide(row, 'PENDING')} picked={picked} requests={requestCell}/>;
   const requestsDialog = requestsFor && <SubjectRequestsDialog client={client} scope={scope} subjectId={requestsFor.subjectId} subjectCode={requestsFor.subjectCode} editable={editable} approved={requestsFor.status === 'APPROVED'} cache={requestCache} onClose={() => setRequestsFor(null)}/>;
   const pickersDialog = pickersFor && <SubjectPickersDialog client={client} scope={scope} subjectId={pickersFor.subjectId} subjectCode={pickersFor.subjectCode} cache={pickerCache} onClose={() => setPickersFor(null)}/>;
   const studentsDialog = studentsFor && <SubjectStudentsDialog load={signal => client.getLiveSubjectStudents(scope, studentsFor.subjectId, signal)} cacheKey={String(studentsFor.subjectId)} subjectCode={studentsFor.subjectCode} expectedCounted={studentsFor.eligible ?? 0} cache={studentCache} onClose={() => setStudentsFor(null)}/>;
   if (matching.length === 0) return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}<div className="admin-empty" role="status"><p>{subjects.length === 0 ? 'Every subject is set to not offered.' : 'No subjects match these filters.'}</p>{filtering && <button type="button" onClick={clear}>Clear filters</button>}</div></div>{side}{studentsDialog}{pickersDialog}{requestsDialog}</div>;
-  return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}{bulk}<div className="admin-table-scroll coordinator-table coordinator-subjects coordinator-decisions" role="region" aria-label="Subjects table" tabIndex={0}>
+  return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}{bulk}<div className="admin-table-scroll coordinator-table coordinator-subjects coordinator-decisions" role="region" aria-label="Subjects table" aria-busy={saving !== null} tabIndex={0}>
     <table><thead><tr><th scope="col">Subject</th><th scope="col"><Help label="Not taken yet" text={HELP.notTakenYet}/></th><th scope="col"><Help label="Eligible to take" text={HELP.eligible}/></th><th scope="col"><Help label="Decision" text={HELP.action}/></th>{SUBJECT_REQUESTS_VISIBLE && <th scope="col">Requests</th>}{closed && <th scope="col"><Help label="Picked" text={HELP.picked}/></th>}</tr></thead>
       <tbody>{matching.slice((page - 1) * SUBJECT_PAGE_SIZE, page * SUBJECT_PAGE_SIZE).map(row => <tr key={row.subjectId} data-subject={row.subjectCode}>
         <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span><span className="admin-audit-id">{classTypeLabel(row.classType)} · {row.creditHours} credit hours</span>
@@ -162,7 +165,7 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
           ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View students for ${row.subjectCode}`} title="View students" onClick={() => setStudentsFor(row)}>
             <span className="coordinator-number">{row.eligible ?? 0}</span>{studentsIcon}</button>
           : <strong className="coordinator-number">{row.eligible ?? '—'}</strong>}</td>
-        <td className="coordinator-decision-cell">{editable ? <DecisionToggle row={row} onDecide={onDecide}/> : <StatusPill status={row.status} closed={closed}/>}</td>
+        <td className="coordinator-decision-cell">{editable ? <DecisionToggle row={row} saving={saving !== null} onDecide={onDecide}/> : <StatusPill status={row.status} closed={closed}/>}</td>
         {SUBJECT_REQUESTS_VISIBLE && <td className="coordinator-requests-cell">{requestCell(row)}</td>}
         {closed && <td className="coordinator-picked-cell"><CellLabel>Picked</CellLabel>{row.status === 'APPROVED'
           ? <><strong className="coordinator-number">{pickCounts.get(row.subjectId) ?? 0}</strong>
@@ -221,6 +224,21 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   const audit = usePagedList<OfferingDecisionAuditEntry>(signal => client.listDecisionAudit(scope, { limit: 20 }, signal), cursor => client.listDecisionAudit(scope, { limit: 20, cursor }), 'decision-audit|' + scopeKey);
   const studentCache = useRef<StudentListCache>(new Map()), pickerCache = useRef<PickerListCache>(new Map()), requestCache = useRef<RequestListCache>(new Map()), busy = useRef(false);
   const [adviceSearch, setAdviceSearch] = useState<{ q: string; seq: number } | null>(null);
+  /** Null when idle; '' while one decision saves; "3/12" during Approve all (S4-P004-009 review). */
+  const [saving, setSaving] = useState<string | null>(null);
+  type Confirm = { kind: 'withdraw'; row: SubjectRow; status: OfferingDecisionStatus; picks: number } | { kind: 'bulk'; rows: SubjectRow[] };
+  const [confirming, setConfirming] = useState<Confirm | null>(null);
+  const pickCountOf = (subjectId: number) => decisions.data?.pickCounts.find(item => item.subjectId === subjectId)?.pickCount ?? 0;
+  /** While selection is open, taking away an approved subject that students picked withdraws their picks: ask first. */
+  function request(row: SubjectRow, status: OfferingDecisionStatus) {
+    const picks = pickCountOf(row.subjectId);
+    if (decisions.data?.phase === 'OPEN' && row.status === 'APPROVED' && status !== 'APPROVED' && picks > 0) setConfirming({ kind: 'withdraw', row, status, picks });
+    else void decide(row, status);
+  }
+  function requestAll(list: SubjectRow[]) {
+    if (list.length > 1) setConfirming({ kind: 'bulk', rows: list });
+    else if (list[0]) void decide(list[0], 'APPROVED');
+  }
   const live = forecast.data, set = decisions.data;
   // Student and picker lists hold personal data: memory only, dropped when the scope changes or the page is left (Refresh clears them too).
   useEffect(() => { const students = studentCache.current, pickers = pickerCache.current, requests = requestCache.current; students.clear(); pickers.clear(); requests.clear(); return () => { students.clear(); pickers.clear(); requests.clear(); }; }, [scopeKey]);
@@ -228,19 +246,21 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   /** One click applies the change: no dialog, no reason. A toast confirms it; a stale or locked answer reloads the decisions. */
   async function decide(row: SubjectRow, status: OfferingDecisionStatus) {
     if (busy.current) return;
-    busy.current = true;
-    if (!await save(row, status)) { busy.current = false; return; }
-    try { await Promise.all([decisions.reload(), audit.refresh()]); } finally { busy.current = false; }
+    busy.current = true; setSaving('');
+    try {
+      if (await save(row, status)) await Promise.all([decisions.reload(), audit.refresh()]);
+    } finally { busy.current = false; setSaving(null); }
   }
   /** Approves the given pending subjects one by one (S4-P004-009), stopping at the first failure; one reload at the end. */
   async function approveAll(list: SubjectRow[]) {
-    if (list.length === 1 && list[0]) return decide(list[0], 'APPROVED');
     if (busy.current) return;
     busy.current = true;
     let done = 0;
-    for (const row of list) { if (!await save(row, 'APPROVED', true)) break; done++; }
-    if (done > 0) notify(`${plural(done, 'subject')} approved.`);
-    try { await Promise.all([decisions.reload(), audit.refresh()]); } finally { busy.current = false; }
+    try {
+      for (const row of list) { setSaving(`${done + 1}/${list.length}`); if (!await save(row, 'APPROVED', true)) break; done++; }
+      if (done > 0) notify(`${plural(done, 'subject')} approved.`);
+      await Promise.all([decisions.reload(), audit.refresh()]);
+    } finally { busy.current = false; setSaving(null); }
   }
   /** One decision; false when it failed in a way that needs no reload. `quiet` skips the success toast (bulk approval). */
   async function save(row: SubjectRow, status: OfferingDecisionStatus, quiet = false): Promise<boolean> {
@@ -277,10 +297,16 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       <Panel error={forecast.error ?? decisions.error} retry={() => { forecast.retry(); decisions.retry(); }} label="forecast">{rows && live && set && <>
         {live.studentsInScope === 0 && <p className="admin-empty">No students in this programme and learning centre yet.</p>}
         {rows.length === 0 ? live.studentsInScope > 0 && <p className="admin-empty">No subjects are forecast for this scope.</p>
-        : <SubjectTable client={client} scope={scope} rows={rows} studentCache={studentCache.current} pickerCache={pickerCache.current} requestCache={requestCache.current} editable={set.editable} closed={set.phase === 'CLOSED'} pickCounts={new Map(set.pickCounts.map(item => [item.subjectId, item.pickCount]))} requestCounts={new Map(set.requestCounts.map(item => [item.subjectId, item.requestCount]))} onDecide={(row, status) => void decide(row, status)} onApproveAll={list => void approveAll(list)} search={adviceSearch}/>}</>}
+        : <SubjectTable client={client} scope={scope} rows={rows} studentCache={studentCache.current} pickerCache={pickerCache.current} requestCache={requestCache.current} editable={set.editable} closed={set.phase === 'CLOSED'} pickCounts={new Map(set.pickCounts.map(item => [item.subjectId, item.pickCount]))} requestCounts={new Map(set.requestCounts.map(item => [item.subjectId, item.requestCount]))} onDecide={request} onApproveAll={requestAll} saving={saving} search={adviceSearch}/>}</>}
       </Panel>
     </section>
     <AuditTable audit={audit}/>
+    {confirming?.kind === 'withdraw' && <ActionDialog title={`Withdraw ${confirming.row.subjectCode}?`} confirmLabel="Withdraw" danger reasonLabel={null}
+      description={`${plural(confirming.picks, 'student')} picked it. They will see a note.`} onCancel={() => setConfirming(null)}
+      onSubmit={async () => { const { row, status } = confirming; setConfirming(null); await decide(row, status); }}/>}
+    {confirming?.kind === 'bulk' && <ActionDialog title={`Approve ${confirming.rows.length} subjects?`} confirmLabel="Approve" reasonLabel={null}
+      description={decisions.data?.phase === 'OPEN' ? 'Students can pick them straight away.' : confirming.rows.map(row => row.subjectCode).join(', ')} onCancel={() => setConfirming(null)}
+      onSubmit={async () => { const { rows } = confirming; setConfirming(null); await approveAll(rows); }}/>}
     <ToastStack toasts={toasts} onDismiss={dismissToast} onExitAnimationEnd={onToastAnimationEnd}/>
   </>;
 }

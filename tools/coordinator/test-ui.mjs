@@ -498,6 +498,9 @@ else {
       const state = await mock(page, { seed: 'import' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
       await page.getByRole('button', { name: 'Approve 4 pending', exact: true }).click();
+      const confirm = page.getByRole('dialog', { name: 'Approve 4 subjects?' }); await confirm.waitFor();
+      assert.equal(posts().length, 0, 'nothing sent before confirming');
+      await confirm.getByRole('button', { name: 'Approve', exact: true }).click();
       await page.getByText('4 subjects approved.').waitFor();
       assert.equal(posts().length, 4);
       assert.ok(posts().every(item => item.body.status === 'APPROVED' && item.body.expectedStatus === 'PENDING'));
@@ -591,7 +594,10 @@ else {
       assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
       assert.equal(await page.getByRole('button', { name: /^Approve \d+ pending$/ }).count(), 0, 'no Approve all');
       assert.match(await page.locator('tr[data-subject="SECJ1013"]').innerText(), /Approved/);
-      assert.match(await page.locator('tr[data-subject="SCSJ1013"]').innerText(), /Not offered/);
+      const notOffered = page.getByRole('region', { name: 'Not offered table' });
+      await notOffered.locator('tr[data-subject="SCSJ1013"]').waitFor();
+      assert.equal(await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SCSJ1013"]').count(), 0, 'pending moves to Not offered once closed');
+      assert.equal((await page.locator('#coordinator-removed-heading').innerText()).replace(/\s+/g, ' ').trim(), 'Not offered 3', 'the list count matches the chip');
       assert.equal(await page.getByRole('search', { name: 'Filter and sort subjects' }).getByRole('button', { name: 'Pending', exact: true }).count(), 0, 'no Pending tab once closed');
       assert.equal(state.bodies.filter(item => item.method === 'POST' && item.path.includes('offering-decisions')).length, 0);
     });
@@ -600,7 +606,14 @@ else {
       const state = await mock(page, { seed: 'decided', phase: 'open' }); state.picks.set(101, pickers);
       await page.goto(base + forecastUrl); await forecastReady(page);
       assert.match(await stateText(page), /^Open until /);
+      // S4-P004-009 review: one tap no longer withdraws picks; a dialog asks first, and Keep sends nothing.
       await pickAction(page, 'SECJ1013', 'Removed');
+      const confirm = page.getByRole('dialog', { name: 'Withdraw SECJ1013?' }); await confirm.waitFor();
+      await confirm.getByText('3 students picked it. They will see a note.').waitFor();
+      await confirm.getByRole('button', { name: 'Cancel' }).click(); await confirm.waitFor({ state: 'detached' });
+      assert.equal(state.decisions.get(101).status, 'APPROVED', 'nothing sent on Cancel');
+      await pickAction(page, 'SECJ1013', 'Removed');
+      await confirm.getByRole('button', { name: 'Withdraw', exact: true }).click(); await confirm.waitFor({ state: 'detached' });
       await page.getByText('SECJ1013 withdrawn. 3 students who picked it will see a note.').waitFor();
       assert.equal(await page.getByText('SECJ1013 removed.').count(), 0, 'one toast: the withdrawn one');
       assert.equal(state.picks.has(101), false, 'the picks were withdrawn on the server');
@@ -613,6 +626,8 @@ else {
       const state = await mock(page, { seed: 'decided', phase: 'open' }); state.picks.set(101, pickers.slice(0, 1));
       await page.goto(base + forecastUrl); await forecastReady(page);
       await pickAction(page, 'SECJ1013', 'Pending');
+      const confirm = page.getByRole('dialog', { name: 'Withdraw SECJ1013?' }); await confirm.getByText('1 student picked it. They will see a note.').waitFor();
+      await confirm.getByRole('button', { name: 'Withdraw', exact: true }).click();
       await page.getByText('SECJ1013 withdrawn. 1 student who picked it will see a note.').waitFor();
     });
     const subjectRequests = () => new Map([
@@ -640,7 +655,7 @@ else {
       assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
       await page.getByRole('columnheader', { name: /^Picked/ }).waitFor();
       assert.equal((await page.locator('tr[data-subject="SECJ1013"] td').nth(3).innerText()).replace(/\s+/g, ' ').trim().startsWith('3'), true, 'approved subject shows its count');
-      assert.equal((await page.locator('tr[data-subject="SCSJ1013"] td').nth(3).innerText()).trim(), '—', 'a pending subject shows a dash');
+      assert.equal(await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SCSJ1013"]').count(), 0, 'a pending subject is listed as Not offered');
       await page.screenshot({ path: shots + 'forecast-closed-picked-desktop.png' });
       const pickerRequests = () => state.requests.filter(item => /offering-decisions\/101\/pickers/.test(JSON.stringify(item))).length;
       await page.getByRole('button', { name: 'View pickers for SECJ1013' }).click();
