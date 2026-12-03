@@ -3,6 +3,7 @@ import type { ForecastContext, ForecastScope } from '../../../../../packages/sha
 import type { CoordinatorClient } from './client';
 import { CellLabel, PageHeading, semesterLabel, useRead } from './coordinator-ui';
 import { closedSemesters, historyRows } from './offering-history';
+import { ClearFilters, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { SubjectPickersDialog, type PickerListCache } from './SubjectPickersDialog';
 
 const DESCRIPTION = 'Past decisions and student picks.';
@@ -19,15 +20,24 @@ function History({ client, scope }: { client: CoordinatorClient; scope: Forecast
   const decisions = useRead(signal => client.getDecisions(scope, signal), 'history|' + key);
   const pickerCache = useRef<PickerListCache>(new Map());
   const [viewing, setViewing] = useState<{ subjectId: number; code: string } | null>(null);
+  const [decision, setDecision] = useState(''), [query, setQuery] = useState('');
   // Picker lists hold personal data: memory only. Chooser remounts History per scope (key), so each scope or
   // semester gets a fresh cache and dialog state; a late response from an old scope lands in a discarded cache.
   useEffect(() => { const cache = pickerCache.current; return () => cache.clear(); }, []);
   if (decisions.error) return <ErrorBox message={decisions.error} retry={decisions.retry}/>;
   if (!decisions.data) return <section className="admin-card admin-loading" role="status">Loading offering history…</section>;
-  const rows = historyRows(decisions.data);
+  // S4-P004-011: the shared toolbar filters by decision and searches code or name.
+  const all = historyRows(decisions.data), needle = query.trim().toLowerCase(), filtering = decision !== '' || needle !== '';
+  const rows = all.filter(row => (!decision || row.decision === decision) && (!needle || row.code.toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle)));
   return <section className="admin-card" aria-labelledby="coordinator-history-heading">
     <div className="admin-card-title"><div><h2 id="coordinator-history-heading">Decisions and picks</h2></div></div>
-    {rows.length === 0 ? <p className="admin-empty" role="status">{NO_DECISIONS}</p>
+    {all.length > 0 && <TableToolbar label="Filter offering history">
+      <SegmentedFilter label="Decision" value={decision} onChange={setDecision} options={[{ value: '', label: 'All' }, { value: 'Approved', label: 'Approved' }, { value: 'Removed', label: 'Not offered' }]}/>
+      <SearchField label="Search subjects" value={query} placeholder="Search subject code or name" maxLength={100} onChange={setQuery}/>
+      {filtering && <ClearFilters onClear={() => { setDecision(''); setQuery(''); }}/>}
+    </TableToolbar>}
+    {all.length === 0 ? <p className="admin-empty" role="status">{NO_DECISIONS}</p>
+      : rows.length === 0 ? <p className="admin-empty" role="status">No subjects match these filters.</p>
       : <div className="admin-table-scroll coordinator-table coordinator-cards" role="region" aria-label="Offering history table" tabIndex={0}>
         <table><thead><tr><th scope="col">Subject</th><th scope="col">Credits</th><th scope="col">Decision</th><th scope="col">Picked by</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.code}>

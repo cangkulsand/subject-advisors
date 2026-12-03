@@ -14,7 +14,7 @@ const AlertIcon = () => <Svg size={14}><path d="M12 4 2.5 20h19z"/><path d="M12 
 
 const GROUPS: Array<{ group: AdviceGroup; title: string; hint: string; icon: ReactNode }> = [
   { group: 'NEAR_GRADUATION', title: 'Run first', hint: 'Students near graduation need these', icon: <CapIcon/> },
-  { group: 'FILLS_CLASS', title: 'Run: fills a class', hint: 'Enough students for a class', icon: <ClassIcon/> },
+  { group: 'FILLS_CLASS', title: 'Fills a class', hint: 'Enough students for a class', icon: <ClassIcon/> },
   { group: 'COULD_WAIT', title: 'Could wait', hint: 'Below the class minimum', icon: <WaitIcon/> },
 ];
 
@@ -46,7 +46,7 @@ function meta(s: AdviceSubject): string {
 }
 /** The stored decision, shown only where it differs from the advice. */
 function differs(s: AdviceSubject): string | null {
-  if (s.status === 'REMOVED' && s.group !== 'COULD_WAIT') return 'Removed';
+  if (s.status === 'REMOVED' && s.group !== 'COULD_WAIT') return 'Not offered';
   if (s.status === 'APPROVED' && s.group === 'COULD_WAIT') return 'Approved';
   return null;
 }
@@ -55,7 +55,8 @@ function differs(s: AdviceSubject): string | null {
  * Coordinator AI advice (S4-P004-001). The groups and numbers come from the rules on the server; the AI only words them.
  * Nothing here changes a decision. One request at a time; a scope change discards the answer.
  */
-export function AdvicePanel({ client, scope, editable, onPick }: { client: CoordinatorClient; scope: ForecastScope; editable: boolean; onPick: (subjectCode: string) => void }) {
+/** `decide` renders the subject's decision buttons inside each advice item (S4-P004-011); null when it can't be decided here. */
+export function AdvicePanel({ client, scope, editable, onPick, decide }: { client: CoordinatorClient; scope: ForecastScope; editable: boolean; onPick: (subjectCode: string) => void; decide?: (subjectId: number) => ReactNode }) {
   const [advice, setAdvice] = useState<OfferingAdvice | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const [open, setOpenState] = useState(storedOpen);
@@ -83,8 +84,6 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
         aria-label={open ? 'Hide AI advice' : 'Show AI advice'} title={open ? 'Hide AI advice' : 'Show AI advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
     <div id="coordinator-advice-body" className="coordinator-advice-body" data-open={open} inert={!open}><div className="coordinator-advice-inner">
-    {!editable ? <p className="admin-muted">Decisions are locked</p>
-      : !advice && !loading && <p className="admin-muted">Order this semester&apos;s subjects: near-graduation students first, then full classes.</p>}
     {error && <p className="admin-form-error" role="alert">{error}</p>}
     {loading && !advice && <div className="coordinator-advice-skeleton" aria-hidden="true"><span/><span/><span/></div>}
     {advice && <div className="coordinator-advice-result" role="status">
@@ -95,7 +94,7 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
           <div className="coordinator-advice-lane-head"><span className="coordinator-advice-lane-icon">{icon}</span>
             <div><h3>{title}</h3><p>{hint}</p></div><span className="coordinator-advice-lane-count">{advice.ranking.counts[group]}</span></div>
           <ul>{advice.ranking.subjects.filter(s => s.group === group).map((s, index) => {
-            const note = advice.notes[s.subjectCode], decided = differs(s);
+            const note = advice.notes[s.subjectCode], decided = differs(s), control = decide?.(s.subjectId) ?? null;
             return <li key={s.subjectCode} data-subject={s.subjectCode} style={{ '--advice-delay': `${Math.min(index, 8) * 60}ms` } as CSSProperties}>
               <button type="button" className="coordinator-advice-subject" onClick={() => onPick(s.subjectCode)}>
                 <span className="coordinator-advice-code">{s.subjectCode}</span> <span className="coordinator-advice-name">{s.subjectName}</span></button>
@@ -103,8 +102,9 @@ export function AdvicePanel({ client, scope, editable, onPick }: { client: Coord
               <p className="coordinator-advice-meta">
                 {meta(s) && <span>{meta(s)}</span>}
                 {s.group === 'NEAR_GRADUATION' && s.belowMinimum && <span className="coordinator-advice-flag"><AlertIcon/>Below minimum</span>}
-                {decided && <span className="admin-pill coordinator-pill-muted">{decided}</span>}
+                {decided && !control && <span className="admin-pill coordinator-pill-muted">{decided}</span>}
               </p>
+              {control && <div className="coordinator-advice-decide">{control}</div>}
               {note && <details className="coordinator-advice-why"><summary>Why</summary><p>{note.ai && <AiLabel/>}<span>{note.text}</span></p></details>}
             </li>;
           })}</ul>

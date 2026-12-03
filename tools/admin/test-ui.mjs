@@ -117,13 +117,12 @@ else {
     await check('coordinator quick links: every link opens a built workspace; Data Quality and Decision Audit are gone', async page => {
       const state = await mock(page, { roles: ['COORDINATOR'] }); await page.goto(base + '/coordinator');
       await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
-      const quicklinks = page.locator('.coordinator-quicklinks');
-      assert.deepEqual((await quicklinks.getByRole('link').locator('strong').allInnerTexts()).map(text => text.trim()), ['Offering Forecast', 'Offering History', 'Curriculum & Subjects']);
-      assert.equal(await quicklinks.getByText('Planned workspace').count(), 0);
+      // S4-P004-011: the Overview shows status cards per assignment instead of links that repeat the menu.
+      assert.equal(await page.locator('.coordinator-quicklinks').count(), 0, 'no launcher links');
+      assert.equal(await page.getByText('Open workspace').count(), 0);
       const overviewText = await page.locator('main').innerText();
       assert.ok(!/snapshot/i.test(overviewText), 'the Overview no longer talks about importing snapshots (S3-P004-032)');
       assert.ok(!overviewText.includes('separate from student academic records'), 'the live forecast reads student records');
-      assert.ok(!/\b\d+\b/.test(await quicklinks.innerText()));
       await page.screenshot({ path: '.wrangler/staff-menu-review/coordinator-desktop.png', fullPage: true });
       const navigation = page.getByRole('navigation', { name: 'Coordinator navigation' });
       for (const label of ['Data Quality', 'Decision Audit']) assert.equal(await navigation.getByRole('link', { name: label, exact: true }).count(), 0);
@@ -131,7 +130,7 @@ else {
         await page.goto(base + path); await page.getByRole('heading', { name: 'Page not found' }).first().waitFor();
         assert.equal(await page.getByText('This workspace is planned.', { exact: false }).count(), 0);
       }
-      assert.ok(state.requests.every(request => request.path === '/api/me' && request.method === 'GET'));
+      assert.ok(state.requests.every(request => request.method === 'GET' && (request.path === '/api/me' || request.path.startsWith('/api/coordinator/'))), 'reads only');
     });
     await check('nested admin route keeps Users active and RoleSwitcher matches staff workspace', async page => {
       await mock(page); await page.goto(base + '/admin/users/1'); await page.getByRole('heading', { name: 'Account details', exact: true }).waitFor();
