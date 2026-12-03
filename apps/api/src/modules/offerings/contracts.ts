@@ -3,6 +3,7 @@ import type { OfferingContext, OfferingSelection, OfferingWindow, WithdrawnOffer
 import type { EligibilityHistory } from '../../../../../packages/shared/src/offerings/eligibility';
 import type { PlanningRepository } from '../planning/repository';
 import type { OfferingsAdviceWriter } from './ai-advice';
+import type { SubjectRequestsRepository } from './subject-requests-repository';
 
 export interface StudentOfferingContext extends OfferingContext {
   /** Resolved by P001 from the verified Clerk ID, never from request parameters. */
@@ -41,5 +42,7 @@ export interface OfferingDependencies {
   /** Student AI advice (S4-P004-002): the planning input the engine runs on, and the AI wording. */
   planning?: PlanningRepository;
   adviceWriter?: OfferingsAdviceWriter;
+  /** Subject requests (S4-P004-005). */
+  requests?: SubjectRequestsRepository;
   now?: () => Date;
 }

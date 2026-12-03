@@ -103,3 +103,10 @@ it('dispatches the offerings advice route to P002 (S4-P004-002)',async()=>{
   const request=new Request('https://example.test/api/semester-offerings/advice',{method:'POST'});
   expect(await (await dispatchIntegratedRequest(request,deps)).json()).toEqual({owner:'P002'});expect(deps.offerings).toHaveBeenCalledWith(request);
 });
+it('dispatches the subject request routes to P002 (S4-P004-005)',async()=>{
+  for(const [path,method] of [['/api/subject-requests','GET'],['/api/subject-requests','POST'],['/api/subject-requests/12','DELETE']]){
+    const deps=services();deps.offerings=vi.fn(async()=>Response.json({owner:'P002'}));
+    const request=new Request('https://example.test'+path,{method});
+    expect(await (await dispatchIntegratedRequest(request,deps)).json()).toEqual({owner:'P002'});expect(deps.offerings).toHaveBeenCalledWith(request);
+  }
+});
