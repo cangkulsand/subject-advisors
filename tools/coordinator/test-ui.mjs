@@ -71,15 +71,29 @@ else {
     await page.getByLabel('CSV file', { exact: true }).setInputFiles(csv(marker));
     await page.getByRole('button', { name: 'Upload and validate' }).click();
   }
-  // Subject action dropdown: open the row's menu and pick a status (labels: Pending, Approved, Removed).
+  // S4-P004-009: each row has two toggle buttons, Approved and Not offered; pressing the pressed one again sets it back to Pending.
+  const decision = (page, code) => page.getByRole('group', { name: `Decision for ${code}`, exact: true });
   async function pickAction(page, code, label) {
-    await page.getByRole('button', { name: new RegExp(`^Action for ${code}: `) }).click();
-    await page.getByRole('menu', { name: `Action for ${code}` }).getByRole('menuitemradio', { name: label, exact: true }).click();
+    const group = decision(page, code);
+    if (label === 'Pending') await group.locator('button[aria-pressed="true"]').click();
+    else await group.getByRole('button', { name: label === 'Removed' ? 'Not offered' : label, exact: true }).click();
   }
+  /** The pressed button of a row's decision ('Approved', 'Not offered') or 'Pending' when neither is pressed. */
+  async function decisionOf(page, code) {
+    const pressed = await decision(page, code).locator('button[aria-pressed="true"]').allInnerTexts();
+    return pressed.length ? pressed[0].trim() : 'Pending';
+  }
+  async function waitDecision(page, code, expected) {
+    for (let i = 0; i < 50 && await decisionOf(page, code) !== expected; i++) await page.waitForTimeout(100);
+    assert.equal(await decisionOf(page, code), expected, code);
+  }
+  /** Badge and count chips above the table (S4-P004-009). */
+  const stateBar = page => page.locator('.coordinator-state');
+  const stateText = async page => (await stateBar(page).innerText()).replace(/\s+/g, ' ').trim();
   /** The decisions screen is ready when its subjects table and the decision set are loaded. */
   async function forecastReady(page) {
     await page.getByRole('region', { name: 'Subjects table', exact: true }).waitFor();
-    await page.getByRole('status').filter({ hasText: /^Selection / }).waitFor();
+    await stateBar(page).waitFor();
   }
   const subjectCodes = page => page.locator('[aria-label="Subjects table"] tbody tr').evaluateAll(rows => rows.map(row => row.dataset.subject));
   async function uploadBoth(page, marker, label = 'Combined export') {
@@ -271,7 +285,7 @@ else {
       await page.getByRole('dialog', { name: 'Generate forecast' }).getByRole('button', { name: 'Generate forecast' }).click();
       await forecastReady(page);
       assert.ok(page.url().includes('snapshot=1'));
-      await page.getByText(/^Live student data · calculated /).waitFor();
+      await page.getByText(/^Updated /).waitFor();
       await page.screenshot({ path: shots + 'forecast-system-desktop.png', fullPage: true });
     });
 
@@ -387,14 +401,14 @@ else {
       assert.equal(state.liveReads, 1, 'one live read');
       assert.equal(await page.getByLabel('Student data snapshot', { exact: true }).count(), 0, 'no snapshot field');
       assert.equal(await page.getByRole('link', { name: 'Go to Data Imports' }).count(), 0, 'no data import step');
-      await page.getByText(/^Live student data · calculated /).waitFor();
+      await page.getByText(/^Updated /).waitFor();
       assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECJ1013', 'SECD2523', 'SECJ1023']);
       const table = page.getByRole('region', { name: 'Subjects table', exact: true });
-      assert.deepEqual(await table.locator('thead th').allInnerTexts(), ['Subject', 'Not taken yet', 'Eligible to take', 'Action'], 'no Uncertain column in the main table');
+      assert.deepEqual(await table.locator('thead th').allInnerTexts(), ['Subject', 'Not taken yet', 'Eligible to take', 'Decision'], 'no Uncertain column in the main table');
       assert.deepEqual(await table.locator('tr[data-subject="SCSJ1013"] .coordinator-number').allInnerTexts(), ['78', '71'], 'not taken yet = in curriculum minus passed; eligible to take');
       assert.deepEqual(await page.locator('tr[data-subject="SECJ1013"] th > *').evaluateAll(items => items.map(item => item.textContent.trim())), ['Programming Technique I', 'SECJ1013', 'Lab · 3 credit hours'], 'name first, then code and class type');
       assert.ok(!(await page.locator('body').innerText()).includes('Potential demand'), 'the potential demand label is gone');
-      assert.equal(await page.getByRole('button', { name: /^Action for SECJ1013: Pending$/ }).count(), 1);
+      assert.equal(await decisionOf(page, 'SECJ1013'), 'Pending', 'neither button pressed');
       await page.screenshot({ path: shots + 'forecast-decisions-desktop.png', fullPage: true });
     });
 
@@ -422,31 +436,31 @@ else {
       assert.ok(await noOverflow(page));
       await page.screenshot({ path: shots + 'view-as-coordinator-375.png' });
     }, 375);
-    await check('forecast: choosing Approved, Removed and Pending takes effect at once with a toast and an audit row, no dialog, no reason', async page => {
+    await check('forecast: Approved, Not offered and back to Pending take effect at once with a toast and an audit row, no dialog, no reason', async page => {
       const state = await mock(page, { seed: 'import' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
-      const subjects = page.getByRole('region', { name: 'Subjects table', exact: true }), removed = page.getByRole('region', { name: 'Removed subjects table' });
+      const subjects = page.getByRole('region', { name: 'Subjects table', exact: true }), removed = page.getByRole('region', { name: 'Not offered table' });
       const auditFirst = () => page.getByRole('region', { name: 'Audit history table' }).locator('tbody tr').first();
       await pickAction(page, 'SECJ1013', 'Approved');
       await page.getByText('SECJ1013 approved.').waitFor();
       assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 101, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: null });
       assert.ok(posts().at(-1).headers['idempotency-key']);
       assert.equal(await page.getByRole('dialog').count(), 0, 'no dialog');
-      await page.getByRole('button', { name: /^Action for SECJ1013: Approved$/ }).waitFor();
+      await waitDecision(page, 'SECJ1013', 'Approved');
       await auditFirst().getByText('Pending → Approved').waitFor();
       assert.match(await auditFirst().innerText(), /Programming Technique I\s*SECJ1013[\s\S]*user_test\s*—/);
       await pickAction(page, 'SECD2523', 'Removed');
-      await page.getByText('SECD2523 removed.').waitFor();
+      await page.getByText('SECD2523 not offered.').waitFor();
       assert.equal(await subjects.locator('tr[data-subject="SECD2523"]').count(), 0, 'a removed subject leaves the main table');
       await removed.locator('tr[data-subject="SECD2523"]').waitFor();
-      await auditFirst().getByText('Pending → Removed').waitFor();
+      await auditFirst().getByText('Pending → Not offered').waitFor();
       await page.screenshot({ path: shots + 'forecast-decisions-removed-desktop.png', fullPage: true });
       await page.getByRole('button', { name: 'Add back SECD2523' }).click();
       await page.getByText('SECD2523 added back.').waitFor();
       assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 104, status: 'PENDING', expectedStatus: 'REMOVED', importBatchId: null });
-      await subjects.locator('tr[data-subject="SECD2523"]').getByRole('button', { name: /^Action for SECD2523: Pending$/ }).waitFor();
-      assert.equal(await removed.count(), 0, 'the Removed subjects table disappears when empty');
-      await auditFirst().getByText('Removed → Pending').waitFor();
+      await subjects.locator('tr[data-subject="SECD2523"]').waitFor(); assert.equal(await decisionOf(page, 'SECD2523'), 'Pending');
+      assert.equal(await removed.count(), 0, 'the Not offered table disappears when empty');
+      await auditFirst().getByText('Not offered → Pending').waitFor();
       await pickAction(page, 'SECJ1013', 'Pending');
       await page.getByText('SECJ1013 set back to pending.').waitFor();
       assert.equal(await page.getByRole('dialog').count(), 0, 'no dialog');
@@ -454,18 +468,40 @@ else {
       assert.equal(state.decisionAudit.length, 4);
     });
 
-    await check('forecast: the status line counts pending subjects and warns during planning', async page => {
+    await check('forecast: a state badge and count chips replace the status sentences (S4-P004-009)', async page => {
       const state = await mock(page, { seed: 'decided' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.equal((await page.getByRole('status').filter({ hasText: /^Selection / }).innerText()).trim(), 'Selection not scheduled · 2 subjects still pending');
-      await page.getByText("2 subjects still pending; they won't be shown to students unless approved.").waitFor();
-      await pickAction(page, 'SCSJ1013', 'Approved');
-      await page.getByText("1 subject still pending; it won't be shown to students unless approved.").waitFor();
-      assert.equal((await page.getByRole('status').filter({ hasText: /^Selection / }).innerText()).trim(), 'Selection not scheduled · 1 subject still pending');
+      assert.equal(await stateText(page), 'Not scheduled 2 pending 2 approved 1 not offered');
+      assert.equal(await page.getByText(/still pending/).count(), 0, 'no warning sentence');
+      assert.equal(await page.getByText(/Choose an action|Eligible students are a forecast/).count(), 0, 'no explanation under Subjects');
+      await pickAction(page, 'SCSJ1013', 'Approved'); await page.getByText('SCSJ1013 approved.').waitFor();
+      await stateBar(page).getByText('1 pending', { exact: true }).waitFor();
       assert.equal(state.decisions.get(103).status, 'APPROVED');
-      await pickAction(page, 'SECD2523', 'Approved');
+      await pickAction(page, 'SECD2523', 'Approved'); await page.getByText('SECD2523 approved.').waitFor();
+      await stateBar(page).getByText('4 approved', { exact: true }).waitFor();
+      assert.equal(await stateText(page), 'Not scheduled 0 pending 4 approved 1 not offered');
+    });
+    await check('forecast: Approve all approves the pending subjects shown, one request each (S4-P004-009)', async page => {
+      const state = await mock(page, { seed: 'decided' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
+      await page.getByRole('search', { name: 'Filter and sort subjects' }).getByLabel('Search subjects').fill('SCSJ');
+      await page.getByRole('button', { name: 'Approve 1 pending', exact: true }).click();
+      await page.getByText('SCSJ1013 approved.').waitFor();
+      assert.deepEqual(posts().map(item => item.body.subjectId), [103]);
+      await page.getByRole('search', { name: 'Filter and sort subjects' }).getByLabel('Search subjects').fill('');
+      await page.getByRole('button', { name: 'Approve 1 pending', exact: true }).click();
       await page.getByText('SECD2523 approved.').waitFor();
-      assert.equal(await page.getByText(/still pending; (it|they) won't be shown/).count(), 0, 'no warning when nothing is pending');
-      assert.equal((await page.getByRole('status').filter({ hasText: /^Selection / }).innerText()).trim(), 'Selection not scheduled · 0 subjects still pending');
+      assert.deepEqual(posts().map(item => item.body.subjectId), [103, 104]);
+      assert.equal(await page.getByRole('button', { name: /^Approve \d+ pending$/ }).count(), 0, 'gone when nothing is pending');
+      await page.getByRole('button', { name: 'Refresh' }).waitFor();
+    });
+    await check('forecast: Approve all sends every pending subject and shows one toast (S4-P004-009)', async page => {
+      const state = await mock(page, { seed: 'import' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
+      await page.getByRole('button', { name: 'Approve 4 pending', exact: true }).click();
+      await page.getByText('4 subjects approved.').waitFor();
+      assert.equal(posts().length, 4);
+      assert.ok(posts().every(item => item.body.status === 'APPROVED' && item.body.expectedStatus === 'PENDING'));
+      assert.equal(await stateText(page), 'Not scheduled 0 pending 4 approved');
     });
 
     await check('AI advice: groups in order, AI and rules notes, unavailable notice, pick fills the table search, locked state (S4-P004-001)', async page => {
@@ -526,11 +562,10 @@ else {
       await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'visible' });
       assert.equal(await panel.getByRole('button', { name: 'Hide AI advice', exact: true }).getAttribute('aria-expanded'), 'true', 'getting advice opens the panel');
     });
-    await check('AI advice: locked when selection has closed (S4-P004-001)', async page => {
+    await check('AI advice: hidden once selection has closed (S4-P004-009)', async page => {
       await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
-      assert.equal(await panel.getByRole('button', { name: 'Get AI advice', exact: true }).isDisabled(), true);
-      await panel.getByText('Decisions are locked', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('region', { name: 'AI advice', exact: true }).count(), 0);
+      assert.equal(await page.getByText('Decisions are locked').count(), 0);
     });
     await check('AI advice fits at 375px (S4-P004-001)', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
@@ -541,28 +576,30 @@ else {
     }, 375);
     await check('forecast: the status line shows when selection opens', async page => {
       await mock(page, { seed: 'decided', scheduled: true }); await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.match(await page.getByRole('status').filter({ hasText: /^Selection / }).innerText(), /^Selection opens .+ · 2 subjects still pending$/);
-      await page.getByText("2 subjects still pending; they won't be shown to students unless approved.").waitFor();
+      assert.match(await stateText(page), /^Opens .+ 2 pending 2 approved 1 not offered$/);
     });
     await check('forecast: while selection is open there is no planning warning and the dropdown stays enabled', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.match(await page.getByRole('status').filter({ hasText: /^Selection / }).innerText(), /^Selection open until .+ · 2 subjects still pending$/);
-      assert.equal(await page.getByText(/still pending; (it|they) won't be shown/).count(), 0);
-      assert.equal(await page.getByRole('button', { name: /^Action for / }).count(), 4);
+      assert.match(await stateText(page), /^Open until .+ 2 pending 2 approved 1 not offered$/);
+      assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 4);
     });
     await check('forecast: after selection closes the decisions are read-only', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.match(await page.getByRole('status').filter({ hasText: /^Selection / }).innerText(), /^Selection closed .+ · 2 subjects still pending$/);
-      assert.equal(await page.getByRole('button', { name: /^Action for / }).count(), 0, 'no dropdown');
+      // S4-P004-009: once closed, pending subjects were never shown to students, so they count and show as Not offered.
+      assert.match(await stateText(page), /^Closed .+ 2 approved 3 not offered$/);
+      assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 0, 'no decision buttons');
       assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
+      assert.equal(await page.getByRole('button', { name: /^Approve \d+ pending$/ }).count(), 0, 'no Approve all');
       assert.match(await page.locator('tr[data-subject="SECJ1013"]').innerText(), /Approved/);
+      assert.match(await page.locator('tr[data-subject="SCSJ1013"]').innerText(), /Not offered/);
+      assert.equal(await page.getByRole('search', { name: 'Filter and sort subjects' }).getByRole('button', { name: 'Pending', exact: true }).count(), 0, 'no Pending tab once closed');
       assert.equal(state.bodies.filter(item => item.method === 'POST' && item.path.includes('offering-decisions')).length, 0);
     });
 
     await check('forecast: while selection is open, removing an approved subject reports the affected students and the change goes live', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open' }); state.picks.set(101, pickers);
       await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.match(await page.getByRole('status').filter({ hasText: /^Selection / }).innerText(), /^Selection open until /);
+      assert.match(await stateText(page), /^Open until /);
       await pickAction(page, 'SECJ1013', 'Removed');
       await page.getByText('SECJ1013 withdrawn. 3 students who picked it will see a note.').waitFor();
       assert.equal(await page.getByText('SECJ1013 removed.').count(), 0, 'one toast: the withdrawn one');
@@ -599,7 +636,7 @@ else {
     await check('forecast: after selection closes the Picked column shows counts and the pickers dialog lists names, matric numbers and emails', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'closed' }); state.picks.set(101, pickers);
       await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.equal(await page.getByRole('button', { name: /^Action for / }).count(), 0, 'no dropdown');
+      assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 0, 'no decision buttons');
       assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
       await page.getByRole('columnheader', { name: /^Picked/ }).waitFor();
       assert.equal((await page.locator('tr[data-subject="SECJ1013"] td').nth(3).innerText()).replace(/\s+/g, ' ').trim().startsWith('3'), true, 'approved subject shows its count');
@@ -642,12 +679,12 @@ else {
 
     await check('forecast: decisions show on the live forecast and a decided subject missing from it is marked', async page => {
       await mock(page, { seed: 'decided' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      await page.locator('tr[data-subject="SECJ1013"]').getByRole('button', { name: /^Action for SECJ1013: Approved$/ }).waitFor();
+      assert.equal(await decisionOf(page, 'SECJ1013'), 'Approved');
       const missing = page.locator('tr[data-subject="SECJ2203"]');
       assert.ok((await missing.innerText()).includes('not in the forecast'));
       assert.deepEqual(await missing.locator('.coordinator-number').allInnerTexts(), ['—', '—'], 'not taken yet and eligible show dashes');
       assert.equal(await missing.getByRole('button', { name: /View students/ }).count(), 0, 'no student list without a snapshot count');
-      await page.getByRole('region', { name: 'Removed subjects table' }).locator('tr[data-subject="SECJ1023"]').waitFor();
+      await page.getByRole('region', { name: 'Not offered table' }).locator('tr[data-subject="SECJ1023"]').waitFor();
       await page.screenshot({ path: shots + 'forecast-decisions-carry-over-desktop.png', fullPage: true });
     });
 
@@ -687,7 +724,7 @@ else {
       state.staleDecision = true;
       await pickAction(page, 'SECJ1013', 'Approved');
       await page.getByText('This subject was changed by someone else; reloaded.').waitFor();
-      await page.getByRole('region', { name: 'Removed subjects table' }).locator('tr[data-subject="SECJ1013"]').waitFor();
+      await page.getByRole('region', { name: 'Not offered table' }).locator('tr[data-subject="SECJ1013"]').waitFor();
       assert.equal(reads(), before + 1, 'the decisions were read again');
       assert.equal(state.decisions.get(101).status, 'REMOVED', 'the other session\'s decision is what is shown');
     });
@@ -697,7 +734,7 @@ else {
       state.failNext = { status: 503, code: 'FORECASTING_UNAVAILABLE', message: 'Forecasting data is unavailable. Please retry.' };
       await pickAction(page, 'SECJ1013', 'Approved');
       await page.getByText('Forecasting data is unavailable. Please retry.').waitFor();
-      await page.getByRole('button', { name: /^Action for SECJ1013: Pending$/ }).waitFor();
+      await waitDecision(page, 'SECJ1013', 'Pending');
       assert.equal(state.decisions.size, 0);
     });
 
@@ -776,7 +813,7 @@ else {
       await page.goto(base + forecastUrl); await forecastReady(page);
       const lab = page.locator('tr[data-subject="SECJ1013"]'), button = lab.getByRole('button', { name: 'View students for SECJ1013' });
       await button.waitFor();
-      assert.deepEqual((await page.getByRole('region', { name: 'Subjects table' }).locator('thead th').allInnerTexts()).map(text => text.trim()).slice(0, 4), ['Subject', 'Not taken yet', 'Eligible to take', 'Action'], 'the main table hides Uncertain');
+      assert.deepEqual((await page.getByRole('region', { name: 'Subjects table' }).locator('thead th').allInnerTexts()).map(text => text.trim()).slice(0, 4), ['Subject', 'Not taken yet', 'Eligible to take', 'Decision'], 'the main table hides Uncertain');
       assert.equal((await button.innerText()).trim(), '46', 'the eligible count is the View students button');
       assert.equal(await lab.getByText(/uncertain · View students/).count(), 0, 'no separate uncertain button text');
       await button.click();
@@ -982,7 +1019,7 @@ else {
       await page.getByRole('button', { name: 'Generate forecast' }).first().click();
       await page.getByRole('dialog', { name: 'Generate forecast' }).getByRole('button', { name: 'Generate forecast' }).click();
       await forecastReady(page);
-      await page.getByText(/^Live student data · calculated /).waitFor();
+      await page.getByText(/^Updated /).waitFor();
       await page.screenshot({ path: shots + 'forecast-combined-desktop.png', fullPage: true });
     });
 
@@ -1026,9 +1063,16 @@ else {
 
     await check('curriculum & subjects: menu, in-scope curricula, shared subject fields locked, category still editable (S3-P004-041)', async page => {
       const state = await mock(page); await page.goto(base + '/coordinator');
+      await page.getByRole('navigation', { name: 'Coordinator navigation' }).getByRole('link', { name: 'Curriculum & Subjects', exact: true }).waitFor();
+      await page.screenshot({ path: shots + 'overview-desktop.png', fullPage: true });
       await page.getByRole('navigation', { name: 'Coordinator navigation' }).getByRole('link', { name: 'Curriculum & Subjects', exact: true }).click();
       await page.waitForURL('**/coordinator/curriculum');
       const picker = page.getByLabel('Curriculum', { exact: true }); await picker.waitFor();
+      await picker.selectOption('5'); await page.getByRole('button', { name: 'Edit subject DEMO101', exact: true }).waitFor();
+      await page.screenshot({ path: shots + 'curriculum-desktop.png', fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: shots + 'curriculum-mobile.png', fullPage: true });
+      await page.goto(base + '/coordinator'); await page.waitForLoadState('networkidle'); await page.screenshot({ path: shots + 'overview-mobile.png', fullPage: true });
+      await page.setViewportSize({ width: 1440, height: 960 }); await page.goto(base + '/coordinator/curriculum'); await picker.waitFor();
       assert.deepEqual(await picker.locator('option').allInnerTexts(), ['Select an existing curriculum', 'DEMO — Fictional programme · V1']);
       await picker.selectOption('5');
       await page.getByRole('button', { name: 'Edit subject DEMO101', exact: true }).click();
@@ -1078,14 +1122,18 @@ else {
       await page.keyboard.press('Escape');
       await page.goto(base + forecastUrl); await forecastReady(page);
       assert.ok(await noOverflow(page));
+      // S4-P004-009: on phones each subject is a card; the counts and the decision fit without sideways scrolling.
       const table = page.getByRole('region', { name: 'Subjects table', exact: true });
-      assert.ok(await table.evaluate(element => element.scrollWidth >= element.clientWidth)); // local horizontal scrolling only
+      assert.ok(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no sideways scroll inside the table');
       if (width === 375) await page.screenshot({ path: shots + 'forecast-mobile.png', fullPage: true });
-      await page.getByRole('button', { name: /^Action for SECJ1013: / }).click();
-      const menu = page.getByRole('menu', { name: 'Action for SECJ1013' }); await menu.waitFor();
-      const menuBox = await menu.boundingBox(); assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= width, 'action menu inside the viewport');
+      const row = page.locator('tr[data-subject="SECJ1013"]');
+      for (const control of [row.getByRole('button', { name: 'View students for SECJ1013' }), decision(page, 'SECJ1013').getByRole('button', { name: 'Not offered', exact: true })]) {
+        const box = await control.boundingBox(); assert.ok(box && box.x >= 0 && box.x + box.width <= width, 'inside the viewport');
+        assert.ok(box.height >= 40, 'a comfortable touch target');
+      }
+      await row.getByText('Eligible', { exact: true }).waitFor();
+      await pickAction(page, 'SECJ1013', 'Approved'); await waitDecision(page, 'SECJ1013', 'Approved');
       assert.ok(await noOverflow(page));
-      await page.keyboard.press('Escape');
     }, width);
 
     const noAssignmentText = 'You are not assigned to any programme and learning centre yet. Ask a system administrator to assign you in Coordinators.';
@@ -1137,7 +1185,7 @@ else {
       assert.equal(await rows.nth(1).getByRole('button').count(), 0, 'no View students for a removed subject');
       assert.match(await rows.nth(2).innerText(), /Approved\s+0/);
       assert.equal(await rows.nth(2).getByRole('button').count(), 0);
-      assert.equal(await page.getByRole('button', { name: /^Action for / }).count(), 0, 'read only');
+      assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 0, 'read only');
       await page.getByRole('button', { name: 'View students for SECJ1013' }).click();
       const dialog = page.getByRole('dialog'); await dialog.waitFor();
       await dialog.getByText('Aisyah binti Ahmad').waitFor(); await dialog.getByText('A22EC0051').waitFor(); await dialog.getByText('Chong Wei').waitFor();

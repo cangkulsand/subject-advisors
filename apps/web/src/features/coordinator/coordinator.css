@@ -144,19 +144,8 @@
 .admin-shell .coordinator-meta svg { flex: none; width: 16px; height: 16px; color: var(--color-brand); }
 .admin-shell .coordinator-meta-hint { color: var(--color-muted-text); }
 
-/* Forecast status dropdown (StatusMenu): burgundy button, radio items with a helper line. */
-.coordinator-status-menu { position: relative; }
-.admin-shell button.coordinator-status-button { display: inline-flex; align-items: center; gap: 6px; }
-.admin-shell .coordinator-status-popover { position: absolute; right: 0; z-index: 20; width: 16rem; max-width: calc(100vw - 32px); margin: 6px 0 0; padding: 8px; list-style: none; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 12px 24px -6px rgb(16 24 40 / 0.18); }
-.admin-shell button.coordinator-status-option { display: flex; gap: 10px; width: 100%; min-height: var(--control-min-height); padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--color-heading); text-align: left; font-weight: 400; cursor: pointer; }
-.admin-shell button.coordinator-status-option:hover:not([aria-disabled="true"]), .admin-shell button.coordinator-status-option:focus-visible { background: #f3f4f6; outline: none; }
-.admin-shell button.coordinator-status-option[aria-disabled="true"] { cursor: not-allowed; opacity: 0.55; }
-.coordinator-status-radio { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1px solid #9ca3af; border-radius: 50%; background: #fff; }
-[aria-checked="true"] > .coordinator-status-radio { border: 5px solid var(--color-brand); }
-.coordinator-status-label { display: block; margin-bottom: 2px; font-size: var(--font-size-control); font-weight: 600; }
-.coordinator-status-help { display: block; color: var(--color-muted-text); font-size: var(--font-size-small); }
 
-/* Subjects table with the Removed subjects table beside it (stacked below 1100px). */
+/* Subjects table with the Not offered table beside it (stacked below 1100px). */
 .coordinator-subjects-layout { display: grid; gap: 20px; align-items: start; }
 .coordinator-subjects-main { min-width: 0; }
 @media (min-width: 1100px) { .coordinator-subjects-layout:has(> .coordinator-removed) { grid-template-columns: minmax(0, 1fr) 22rem; } }
@@ -167,9 +156,6 @@
 .admin-shell .coordinator-icon-button-danger:hover { border-color: #b42318; background: #fef3f2; color: #b42318; }
 
 /* Subject action dropdown (ActionMenu): the decision pill is the button face; the popover has no helper lines. */
-.admin-shell .coordinator-status-popover-compact { width: 12rem; }
-.admin-shell button.coordinator-decision-button { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-min-height); padding: 4px 8px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: var(--color-heading); cursor: pointer; }
-.admin-shell button.coordinator-decision-button:hover, .admin-shell button.coordinator-decision-button[aria-expanded="true"] { border-color: var(--color-brand); color: var(--color-brand); }
 
 /* Decisions table (Class Offering Forecast): Subject | Not taken yet | Eligible to take | Action. Counts right-aligned, action left. */
 .admin-shell .coordinator-decisions :is(th, td):nth-child(n+2):nth-child(-n+3) { text-align: right; }
@@ -329,3 +315,47 @@
 .admin-shell .coordinator-request-declined p { margin: 0; overflow-wrap: anywhere; }
 .admin-shell .coordinator-request-declined-pill { justify-self: start; color: #9f1239; background: #ffe4e6; }
 .admin-shell .coordinator-request-approved-pill { color: #166534; background: #dcfce7; }
+
+/* Forecast decisions (S4-P004-009): state badge and chips, Approved / Not offered toggle, Approve all, and cards on phones. */
+.coordinator-state-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.coordinator-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.coordinator-state-badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; font-size: var(--font-size-label); font-weight: 700; color: var(--color-heading); background: var(--color-surface-subtle); }
+.coordinator-state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-muted); }
+.coordinator-state-badge.is-open { color: #166534; background: #f0fdf4; }
+.coordinator-state-badge.is-open .coordinator-state-dot { background: #16a34a; box-shadow: 0 0 0 3px #bbf7d0; }
+.coordinator-state-badge.is-closed { color: #57534e; background: #f5f5f4; }
+.coordinator-state-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.coordinator-state-chips li { padding: 3px 10px; border: 1px solid var(--color-outline); border-radius: 999px; font-size: var(--font-size-small); font-weight: 650; color: var(--color-body); background: #fff; }
+.coordinator-state-chips li.is-pending { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+.coordinator-state-chips li.is-approved { color: #166534; border-color: #bbf7d0; }
+.coordinator-updated { color: var(--color-muted-text); font-size: var(--font-size-small); }
+.coordinator-decision { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: #f3f4f6; }
+.admin-shell .coordinator-decision-option { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 120px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--color-muted-text); font: inherit; font-size: var(--font-size-small); font-weight: 650; white-space: nowrap; cursor: pointer; }
+.admin-shell .coordinator-decision-option:hover { background: transparent; color: var(--color-heading); }
+.admin-shell .coordinator-decision-option svg { display: none; }
+.admin-shell .coordinator-decision-option.is-approved[aria-pressed="true"] { color: #fff; background: #15803d; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.15); }
+.admin-shell .coordinator-decision-option.is-approved[aria-pressed="true"] svg { display: block; }
+.admin-shell .coordinator-decision-option.is-removed[aria-pressed="true"] { color: var(--color-heading); background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1), 0 1px 3px rgba(16, 24, 40, 0.08); }
+.admin-shell .coordinator-decision-option:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.coordinator-bulk { display: flex; justify-content: flex-end; margin: -4px 0 12px; }
+.admin-shell .coordinator-approve-all { display: inline-flex; align-items: center; gap: 8px; }
+.coordinator-cell-label { display: none; }
+@media (max-width: 760px) {
+  .coordinator-subjects.coordinator-decisions table { min-width: 0; }
+  .coordinator-decisions thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .coordinator-decisions tbody { display: grid; gap: 10px; }
+  .admin-shell .coordinator-decisions tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; border: 1px solid var(--color-outline); border-radius: 12px; background: #fff; }
+  .admin-shell .coordinator-table.coordinator-decisions tbody tr:not(.coordinator-row-pending):nth-child(even), .admin-shell .coordinator-table.coordinator-decisions tbody tr:not(.coordinator-row-pending):hover { background: #fff; }
+  .admin-shell .admin-table-scroll.coordinator-decisions { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+  .admin-shell .coordinator-decision-cell .coordinator-decision-option { min-width: 0; }
+  .admin-shell .coordinator-decisions tbody th[scope="row"], .admin-shell .coordinator-decisions tbody td { padding: 0; border: 0; }
+  .admin-shell .coordinator-decisions tbody th[scope="row"] { grid-column: 1 / -1; }
+  .admin-shell .coordinator-decisions tbody td { display: grid; align-content: start; justify-items: start; gap: 2px; }
+  .coordinator-decisions .coordinator-cell-label { display: block; color: var(--color-muted-text); font-size: var(--font-size-table); font-weight: 600; }
+  .admin-shell .coordinator-decisions td.coordinator-decision-cell { grid-column: 1 / -1; justify-items: stretch; }
+  .coordinator-decision-cell .coordinator-decision { display: flex; }
+  .admin-shell .coordinator-decision-cell .coordinator-decision-option { flex: 1 1 0; min-height: 44px; }
+  .admin-shell .coordinator-decisions td.coordinator-picked-cell { grid-column: 1 / -1; }
+  .coordinator-bulk { justify-content: stretch; margin-top: 0; }
+  .admin-shell .coordinator-approve-all { flex: 1; justify-content: center; }
+}
