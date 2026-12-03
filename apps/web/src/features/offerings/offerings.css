@@ -289,3 +289,6 @@
   .offerings-advice-spin, .offerings-advice-skeleton span { animation: none; }
   .offerings-advice-body, .offerings-advice-toggle svg { transition: none; }
 }
+
+/* Subject requests link (S4-P004-005) sits beside the profile link. */
+.offerings-links { display: flex; flex-wrap: wrap; gap: 4px 8px; }

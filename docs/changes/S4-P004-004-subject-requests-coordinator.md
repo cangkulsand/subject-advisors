@@ -42,7 +42,10 @@
 
 ## Migration
 
-`0019_subject_requests.sql` must be applied to the shared database by the owner before this is deployed. Agents never touch the shared database.
+`0019_subject_requests.sql` was applied to the Neon **development** branch (`br-shy-cherry-azuzy9v5`) on 2026-12-03 at the owner's request. This is the only database the app uses; there is no separate production database. It ran over `--websocket`; status shows 0000–0019 applied, and verify passed 79 checks with 0 failures.
+
+- The table inventory check (`db/checks/005_multi_role_access.sql`) now expects 43 tables.
+- A new structural check, `db/checks/025_subject_requests.sql`, is registered in `tools/db/cli.mjs`, `tools/db/review.mjs` and `tools/admin/test-academic-database.mjs`.
 
 ## Rulings
 

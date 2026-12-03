@@ -15,6 +15,7 @@ export function AppRoutes() {
   if (path === '/student/profile') return <StudentRoutes area="profile" />;
   if (path === '/student' || path === '/student/records') return <StudentRoutes area="records" />;
   if (path === '/student/offerings') return <StudentRoutes area="offerings" />;
+  if (path === '/student/subject-requests') return <StudentRoutes area="requests" />;
   if (path === '/student/pathway') return <StudentRoutes area="pathway" />;
   if (path === '/student/progress') return <StudentRoutes area="progress" />;
   if (path === '/student/graduation') return <StudentRoutes area="graduation" />;

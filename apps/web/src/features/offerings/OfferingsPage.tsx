@@ -203,7 +203,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     </section>}
     {!loading && !loadError && data && !stateCard && <>
       {!semester ? <section className="offerings-card"><h2>No semesters configured</h2><p>Semester setup is needed before you can report offerings. No subject availability has been assumed.</p></section> : <>
-        <p className="offerings-current-semester"><a href="/student/profile">Edit academic profile</a></p>
+        <div className="offerings-links"><p className="offerings-current-semester"><a href="/student/profile">Edit academic profile</a></p><p><a href="/student/subject-requests">Request a subject</a></p></div>
         {!closed && <ol className="offerings-steps" aria-label="Save offerings steps">
           {['Select subjects', 'Review & confirm', 'Saved'].map((label, index) => {
             const current = mode === 'select' ? 0 : mode === 'review' ? 1 : 2;

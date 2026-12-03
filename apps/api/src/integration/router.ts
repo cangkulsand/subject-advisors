@@ -39,7 +39,7 @@ export async function dispatchIntegratedRequest(request: Request, services: Inte
     return authJson({ error: { code: 'FEATURE_NOT_INSTALLED', message: 'This academic service is not available yet.' } }, 503);
   }
   const profileRoute = path === '/api/profile' || path === '/api/profile/options' || path === '/api/academic-records' || /^\/api\/academic-records\/[^/]+$/.test(path);
-  const offeringRoute = path === '/api/semester-offerings' || path === '/api/semester-offerings/advice';
+  const offeringRoute = path === '/api/semester-offerings' || path === '/api/semester-offerings/advice' || path === '/api/subject-requests' || /^\/api\/subject-requests\/[1-9]\d{0,9}$/.test(path);
   const pathwayRoute = path === '/api/pathway/graph';
   const handler = profileRoute ? services.profile : offeringRoute ? services.offerings : pathwayRoute ? services.pathway : undefined;
   if (profileRoute || offeringRoute || pathwayRoute) {

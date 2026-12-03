@@ -326,3 +326,13 @@ test('0019 follows 0018 and only adds the subject request tables (S4-P004-004)',
  const applied=entries.slice(0,-1).map(m=>({version:m.version,filename:m.file,sha256:m.sha256}));
  assert.deepEqual((await migrationStatus(client({applied}),entries)).pending.map(m=>m.version),['0019']);
 });
+
+test('0019 structural check is registered and the table inventory counts the two request tables (S4-P004-004)',async()=>{
+ const check=await readFile('db/checks/025_subject_requests.sql','utf8');
+ for(const table of ['offering_request','offering_request_reply'])assert.match(check,new RegExp('public\.'+table));
+ assert.match(check,/offering_request_student_subject_unique/);assert.match(check,/grantee=0/);
+ for(const file of ['tools/db/cli.mjs','tools/db/review.mjs','tools/admin/test-academic-database.mjs'])
+  assert.match(await readFile(file,'utf8'),/'025_subject_requests\.sql'/,file);
+ const inventory=await readFile('db/checks/005_multi_role_access.sql','utf8');
+ assert.match(inventory,/<> 43 THEN/);assert.match(inventory,/the 0019 subject request tables/);
+});

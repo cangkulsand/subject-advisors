@@ -7,6 +7,7 @@ import { evaluateOfferingEligibility } from '../../../../../packages/shared/src/
 import { OFFERING_NOT_APPROVED_MESSAGE, PICKS_CLOSED_MESSAGE, PICKS_NOT_OPEN_MESSAGE, SEMESTER_NOT_TARGET_MESSAGE } from './messages';
 import { offeringsAdviceRules, OFFERINGS_ADVICE_STATUS_TEXT, type OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
 import { mergeOfferingsAdvice, offeringsAdviceAiInput, type OfferingsAdviceWriterResult } from './ai-advice';
+import { handleSubjectRequests, isSubjectRequestsPath } from './subject-requests-routes';
 
 export const OFFERINGS_ADVICE_PATH = '/api/semester-offerings/advice';
 const ADVICE_UNAVAILABLE = { code: 'ADVICE_UNAVAILABLE', message: 'AI advice could not be loaded. Please retry.' };
@@ -66,6 +67,7 @@ async function advice(request: Request, url: URL, deps: OfferingDependencies): P
 export async function handleOfferingRequest(request: Request, deps: OfferingDependencies): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname === OFFERINGS_ADVICE_PATH) return await advice(request, url, deps);
+  if (isSubjectRequestsPath(url.pathname)) return await handleSubjectRequests(request, url, deps);
   if (url.pathname !== '/api/semester-offerings') return null;
   try {
     if (request.method !== 'GET' && request.method !== 'PUT') {

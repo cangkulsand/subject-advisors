@@ -332,3 +332,56 @@ describe('read-only offering context adapter', () => {
     await expect(f.reader('verified-user-a')).rejects.toThrow('Invalid configured compulsory flag');
   });
 });
+
+describe('coordinator target for subject requests (S4-P004-005)', () => {
+  // Current 202: the student target is the Short semester 203; coordinators skip it and plan 204.
+  const typed = [
+    { semester_id: 201, academic_year: '2026/2027', semester_no: 1, semester_type: 'NORMAL', is_current: false, max_subjects: 6, max_credits: 18, selection_opens_at: null, selection_closes_at: null },
+    { semester_id: 202, academic_year: '2026/2027', semester_no: 2, semester_type: 'NORMAL', is_current: true, max_subjects: 6, max_credits: 18, selection_opens_at: null, selection_closes_at: null },
+    { semester_id: 203, academic_year: '2026/2027', semester_no: 3, semester_type: 'SHORT', is_current: false, max_subjects: 3, max_credits: 6, selection_opens_at: '2026-11-01T00:00:00.000Z', selection_closes_at: null },
+    { semester_id: 204, academic_year: '2027/2028', semester_no: 1, semester_type: 'NORMAL', is_current: false, max_subjects: 6, max_credits: 18, selection_opens_at: '2026-12-01T00:00:00.000Z', selection_closes_at: null },
+  ];
+  const curriculumRows = [
+    { curriculum_subject_id: 101, subject_id: 501, subject_code: 'FIX101', subject_name: 'Approved', credit_hours: 3, include_in_offering_forecast: true },
+    { curriculum_subject_id: 102, subject_id: 502, subject_code: 'FIX102', subject_name: 'Pending', credit_hours: 3, include_in_offering_forecast: false },
+  ];
+  const typedFixture = () => {
+    const f = fixture(); const base = f.query.getMockImplementation()!;
+    f.query.mockImplementation(async (sql, parameters) => {
+      if (sql.includes('FROM academic_semester')) return typed;
+      if (sql.includes('SELECT d.subject_id FROM offering_decision')) return [{ subject_id: 501 }];
+      if (sql.includes('JOIN subject') && !sql.includes('offering_pick_withdrawal')) return curriculumRows;
+      return base(sql, parameters);
+    });
+    return f;
+  };
+
+  it('skips a Short semester and targets the next regular one', async () => {
+    const f = typedFixture();
+    const result = await f.reader('verified-user-a', { includePrerequisites: true, target: 'coordinator' });
+    expect(result?.window).toMatchObject({ status: 'NOT_OPEN', targetSemesterId: '204', selectionOpensAt: '2026-12-01T00:00:00.000Z' });
+    const decisionCall = f.query.mock.calls.find(([sql]) => sql.includes('SELECT d.subject_id FROM offering_decision'))!;
+    expect(decisionCall[1]).toEqual(['501', '601', '204']);
+  });
+
+  it('returns the whole curriculum with the offering flag and the approved ids, even before selection opens', async () => {
+    const result = await typedFixture().reader('verified-user-a', { includePrerequisites: true, target: 'coordinator' });
+    expect(result?.curriculumSubjects?.map(subject => [subject.code, subject.includeInOfferingForecast, subject.prerequisites?.status])).toEqual([['FIX101', true, 'available'], ['FIX102', false, 'available']]);
+    expect(result?.approvedSubjectIds).toEqual(['501']);
+  });
+
+  it('keeps the student target unchanged by default', async () => {
+    const result = await typedFixture().reader('verified-user-a', { includePrerequisites: true });
+    expect(result?.window).toMatchObject({ targetSemesterId: '203', status: 'OPEN' });
+    expect(result?.curriculumSubjects).toBeUndefined();
+    expect(result?.approvedSubjectIds).toBeUndefined();
+  });
+});
+
+it('reads the offering flag only for the coordinator target (S4-P004-005)', async () => {
+  const f = fixture();
+  await f.reader('verified-user-a', { includePrerequisites: true });
+  expect(f.query.mock.calls.some(([sql]) => sql.includes('include_in_offering_forecast'))).toBe(false);
+  // The real-database acceptance fixture has no semester_type column (review).
+  expect(f.query.mock.calls.some(([sql]) => sql.includes('semester_type'))).toBe(false);
+});
