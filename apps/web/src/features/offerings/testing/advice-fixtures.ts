@@ -21,7 +21,7 @@ export const readyAdvice: OfferingsAdvice = {
       credits: 6, completion: completion('2028/2029 – Semester 1', 5), differenceFromBest: 1 },
   ],
   warnings: [{ curriculumSubjectId: 101, subjectCode: 'DEMO101', subjectName: 'Programming foundations',
-    message: 'If you do not take DEMO101 in 2026/2027 – Semester 1, your earliest completion moves from 2027/2028 – Semester 2 to 2028/2029 – Semester 1. This assumes later semesters offer every subject.' }],
+    message: 'If you do not take DEMO101 in 2026/2027 – Semester 1, your earliest completion moves from 2027/2028 – Semester 2 to 2028/2029 – Semester 1. This assumes later semesters offer every subject.', semestersLater: 2 }],
   alsoPossible: [{ curriculumSubjectId: '105', subjectCode: 'DEMO203', subjectName: 'Computer networks' }],
   summary: 'Take Programming foundations, Discrete structures and Database fundamentals to finish soonest.', summaryAi: true,
   notes: {

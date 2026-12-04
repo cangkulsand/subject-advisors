@@ -188,7 +188,8 @@ export function readOfferingsAdvice(value: unknown): OfferingsAdvice {
     alternatives: list(advice.alternatives).map(readOption),
     warnings: list(advice.warnings).map(row => {
       const w = object(row);
-      return { curriculumSubjectId: num(w.curriculumSubjectId), subjectCode: text(w.subjectCode), subjectName: text(w.subjectName), message: text(w.message) };
+      return { curriculumSubjectId: num(w.curriculumSubjectId), subjectCode: text(w.subjectCode), subjectName: text(w.subjectName), message: text(w.message),
+        semestersLater: w.semestersLater === null || w.semestersLater === undefined ? null : num(w.semestersLater) };
     }),
     alsoPossible: list(advice.alsoPossible).map(row => {
       const a = object(row);

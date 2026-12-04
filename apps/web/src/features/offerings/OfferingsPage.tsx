@@ -133,7 +133,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     setDraft(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
     setSaveError(''); setConfirmed(false);
   }
-  /** AI advice Select these (S4-P004-002): replace the draft and return to choosing; never saves. */
+  /** AI advice "Use these picks" (S4-P004-002, S4-P004-017): replace the draft and return to choosing; never saves. */
   function selectAdvised(ids: string[]) {
     setDraft(ids); setMode('select'); setConfirmed(false); setLimitMessage(''); setSaveError('');
     requestAnimationFrame(() => summaryPanel.current?.scrollIntoView({ block: 'nearest' }));

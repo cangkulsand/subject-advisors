@@ -20,7 +20,11 @@ export interface RecommendationOption {
   /** Semesters later than the best option; 0 for the best one; null when either cannot complete. */
   differenceFromBest: number | null;
 }
-export interface BottleneckWarning { curriculumSubjectId: number; subjectCode: string; subjectName: string; message: string }
+export interface BottleneckWarning {
+  curriculumSubjectId: number; subjectCode: string; subjectName: string; message: string;
+  /** How many semesters later the earliest finish moves without this subject (same scale as differenceFromBest); null when that plan cannot finish. */
+  semestersLater: number | null;
+}
 export interface Recommendations {
   status: 'READY' | 'NO_CANDIDATES' | 'DONE';
   semester: { label: string; semesterType: 'NORMAL' | 'SHORT'; maxSubjects: number; maxCredits: number } | null;
@@ -136,6 +140,7 @@ export function recommend(input: PlanningInput, options: RecommendOptions = {}):
     const to = without.completion?.label ?? 'a semester that cannot be planned yet';
     warnings.push({
       curriculumSubjectId: s.curriculumSubjectId, subjectCode: s.subjectCode, subjectName: s.subjectName,
+      semestersLater: without.completion && best.completion ? without.completion.index - best.completion.index : null,
       message: `If you do not take ${s.subjectCode} in ${label}, your earliest completion moves from ${best.completion?.label ?? '—'} to ${to}. ` +
         `This assumes later semesters offer every subject.`,
     });

@@ -38,6 +38,7 @@ const consoleErrors = [];
 try {
   browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   async function check(name, body, width = 1280) {
+    if (process.env.OFFERINGS_CHECK && !name.includes(process.env.OFFERINGS_CHECK)) return;
     const context = await browser.newContext({ viewport: { width, height: 1000 } });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
@@ -703,57 +704,78 @@ try {
     await page.getByText('No picks yet', { exact: true }).waitFor();
     assert.equal(await subject(page).isChecked(), false);
   });
-  await check('AI advice: best set, AI and rules notes, Select these fills the draft without saving, unavailable and none states (S4-P004-002)', async page => {
+  // Redesigned panel (S4-P004-017, fable mock): one card, a tile with the set and one button, one subject list; no Other options.
+  await check('AI advice: one card with the set, Use these picks with Undo, short warning, model credit, offline and none states (S4-P004-017)', async page => {
     await page.goto(base + '/test?scenario=advice');
     await subject(page).waitFor();
     const panel = page.locator('section.offerings-advice');
-    await panel.getByRole('button', { name: 'Get AI advice' }).waitFor();
+    await panel.getByText('See the fastest way to graduate.', { exact: true }).waitFor();
+    await panel.getByRole('button', { name: 'Get advice', exact: true }).waitFor();
     // Two presses in the same moment send one request.
     await page.evaluate(() => { const button = document.querySelector('.offerings-advice-run'); button.click(); button.click(); });
-    await panel.getByRole('button', { name: 'Getting advice…' }).waitFor();
+    await panel.getByRole('button', { name: 'Thinking…' }).waitFor();
     await panel.getByText('Best for next semester', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__offeringAdviceCalls.length), 1, 'one request at a time');
-    for (const chip of ['3 subjects', '9 credits', 'Finish 2027/2028 – Semester 2']) await panel.locator('.offerings-advice-chips').getByText(chip, { exact: true }).waitFor();
-    assert.equal(await panel.locator('.offerings-advice-ai').count(), 3, 'summary + two AI notes carry the AI mark');
-    assert.equal(await panel.locator('.offerings-advice-ai').first().getAttribute('title'), 'Written by AI');
-    await panel.getByText("Don't postpone DEMO101", { exact: true }).waitFor();
+    await panel.getByText('3 subjects', { exact: true }).waitFor();
+    assert.deepEqual(await panel.locator('.offerings-advice-stats dd').allInnerTexts(), ['9', '2027/2028 – Semester 2']);
+    assert.equal(await panel.getByRole('button', { name: 'Get advice', exact: true }).count(), 0, 'one primary button after a result');
+    await panel.getByRole('button', { name: 'Refresh advice' }).waitFor();
+    // No summary paragraph, no Other options, no per-line AI marks; the model is credited once.
+    assert.equal(await panel.getByText(/^Take Programming foundations/).count(), 0, 'no summary paragraph');
+    assert.equal(await panel.getByText('Other options').count(), 0);
+    assert.equal(await panel.locator('.offerings-advice-ai').count(), 0);
+    await panel.getByText('Powered by Claude Haiku 5.5 via OpenRouter', { exact: true }).waitFor();
+    // One list; the warning is a badge and one short line on its subject.
+    const rows = panel.getByRole('list', { name: 'Suggested subjects' }).getByRole('listitem');
+    assert.equal(await rows.count(), 3);
+    const first = rows.filter({ hasText: 'Programming foundations' });
+    await first.getByText("Don't postpone", { exact: true }).waitFor();
+    await first.getByText('Skip it and you finish 2 semesters later.', { exact: true }).waitFor();
+    assert.equal(await panel.getByText(/If you do not take/).count(), 0, 'no long warning sentence');
     await panel.getByText('Check with your coordinator', { exact: true }).waitFor();
-    assert.match(await panel.innerText(), /DEMO203/);
-    await panel.locator('.offerings-advice-option').filter({ hasText: '1 semester later' }).filter({ hasText: 'DEMO102' }).waitFor();
+    await panel.locator('.offerings-advice-chip').filter({ hasText: 'Computer networks' }).waitFor();
     await noOverflow(page);
     await page.screenshot({ path: resolve(artifacts, 'advice-desktop.png'), fullPage: true });
-    // A different pick, then Review, then Select these: back to choosing with exactly the advised set, nothing saved.
+    // A different pick, then Review, then Use these picks: the advised set replaces the picks; Undo brings the old picks back.
     await subject(page, 'DEMO304').check();
-    await panel.getByText('Differs from your picks').waitFor();
     await page.getByRole('button', { name: 'Review offerings' }).click();
     await page.getByRole('checkbox', { name: /I confirm these are my picks/ }).waitFor();
-    await panel.getByRole('button', { name: 'Select these' }).click();
+    await panel.getByRole('button', { name: 'Use these picks' }).click();
     await subject(page, 'DEMO101').waitFor();
     for (const code of ['DEMO101', 'DEMO102', 'DEMO202']) assert.equal(await subject(page, code).isChecked(), true, code + ' ticked');
     assert.equal(await subject(page, 'DEMO304').isChecked(), false, 'previous pick replaced');
-    await panel.getByText('Not saved yet. Review and save.').waitFor();
-    await panel.getByText('Matches your picks').waitFor();
+    await panel.getByText('Added to your picks', { exact: true }).waitFor();
+    await panel.getByText('Not saved yet.', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0, 'nothing saved');
+    await panel.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await subject(page, 'DEMO304').isChecked(), true, 'Undo restores the previous picks');
+    assert.equal(await subject(page, 'DEMO101').isChecked(), false);
+    await panel.getByRole('button', { name: 'Use these picks' }).waitFor();
+    assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0, 'still nothing saved');
     await page.goto(base + '/test?scenario=advice-unavailable');
-    await page.locator('section.offerings-advice').getByRole('button', { name: 'Get AI advice' }).click();
+    await page.locator('section.offerings-advice').getByRole('button', { name: 'Get advice', exact: true }).click();
     await page.getByText('AI is offline. Showing standard advice.').waitFor();
-    assert.equal(await page.locator('section.offerings-advice .offerings-advice-ai').count(), 0);
+    assert.equal(await page.getByText(/^Powered by/).count(), 0, 'no model credit without AI text');
     await page.goto(base + '/test?scenario=advice-none');
-    await page.locator('section.offerings-advice').getByRole('button', { name: 'Get AI advice' }).click();
+    await page.locator('section.offerings-advice').getByRole('button', { name: 'Get advice', exact: true }).click();
     await page.getByText('No approved subjects to advise on yet.').waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Select these' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Use these picks' }).count(), 0);
     assert.equal(await page.getByText('AI is offline. Showing standard advice.').count(), 0);
     await page.goto(base + '/test?scenario=closed');
     await page.getByText(/Selection closed on/).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Get AI advice' }).count(), 0, 'hidden when selection is not open');
+    assert.equal(await page.getByRole('button', { name: 'Get advice', exact: true }).count(), 0, 'hidden when selection is not open');
   });
-  await check('AI advice fits mobile 375px (S4-P004-002)', async page => {
+  for (const dark of [false, true]) await check('AI advice fits mobile 375px' + (dark ? ' in dark mode' : '') + ' (S4-P004-017)', async page => {
     await page.goto(base + '/test?scenario=advice');
     await subject(page).waitFor();
-    await page.getByRole('button', { name: 'Get AI advice' }).click();
+    if (dark) await page.evaluate(() => document.body.classList.add('student-dark'));
+    await page.getByRole('button', { name: 'Get advice', exact: true }).click();
     await page.getByText('Best for next semester', { exact: true }).waitFor();
     await noOverflow(page);
-    await page.screenshot({ path: resolve(artifacts, 'advice-mobile.png'), fullPage: true });
+    // The tile stacks above the list on phones.
+    const tile = await page.locator('.offerings-advice-plan').boundingBox(), list = await page.getByRole('list', { name: 'Suggested subjects' }).boundingBox();
+    assert.ok(tile.y + tile.height <= list.y + 1, 'tile above the list');
+    await page.screenshot({ path: resolve(artifacts, dark ? 'advice-mobile-dark.png' : 'advice-mobile.png'), fullPage: true });
   }, 375);
   assert.deepEqual(consoleErrors, []);
   console.log(`${passed} browser checks passed. Screenshots: dist-offerings/review/. Fictional fixtures only.`);
