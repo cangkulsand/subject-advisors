@@ -49,6 +49,7 @@ export async function handleSprint2Request(request: Request, deps: Sprint2Depend
       if (!snapshot) throw new P001Error(404,'CURRICULUM_NOT_FOUND','The curriculum is unavailable.');
       const saved = item===null ? undefined : snapshot.data.subjects.find(s=>s.mappingId===item);
       if (item!==null && !saved) throw new P001Error(404,'SUBJECT_NOT_FOUND','The mapped subject is unavailable.');
+      if (item===null && input.existingSubjectId!==null && snapshot.data.subjects.some(subject=>subject.subjectId===input.existingSubjectId)) throw new P001Error(409,'SUBJECT_ALREADY_IN_CURRICULUM','That subject is already in this curriculum. Edit it from the subject list.');
       // Option 1 (owner, 2026-11-28): code, name and credits are shared; a coordinator changes them only when every programme using the subject is in scope.
       if (scope && saved && (input.code!==saved.code || input.name!==saved.name || input.credits!==saved.credits)) {
         const outside = (saved.sharedWith ?? []).filter(other=>!scope.includes(other.programmeId)).map(other=>other.programmeCode);
