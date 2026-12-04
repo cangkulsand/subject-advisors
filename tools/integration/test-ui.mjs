@@ -591,7 +591,7 @@ try{
   state.plan={...planFixture,baselineVersion:'b'.repeat(64)};
   await page.getByRole('button',{name:'Move DEMB1013',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Move Fictional DEMB1013'});await dialog.getByRole('group',{name:'Move to'}).getByRole('button',{name:'2027/2028 – Semester 2',exact:true}).click();
-  await page.locator('.planning-stale').getByText('Plan is out of date.',{exact:true}).waitFor();
+  await page.locator('.planning-stale').getByText("Plan is out of date. Your changes weren't saved.",{exact:true}).waitFor();
   // Student batch 1: one banner, no repeat toast or second notice.
   assert.equal(await page.getByLabel('Notifications',{exact:true}).getByText(/out of date/).count(),0);
   assert.equal(await page.locator('.planning-postpone-zone').count(),0);
@@ -601,11 +601,11 @@ try{
   await page.getByRole('button',{name:'Refresh plan',exact:true}).first().click();
   const confirm=page.getByRole('dialog',{name:'Refresh the plan?'});await confirm.waitFor();
   await confirm.getByRole('button',{name:'Cancel',exact:true}).click();await confirm.waitFor({state:'hidden'});
-  await page.locator('.planning-stale').getByText('Plan is out of date.',{exact:true}).waitFor();
+  await page.locator('.planning-stale').getByText("Plan is out of date. Your changes weren't saved.",{exact:true}).waitFor();
   await page.getByRole('button',{name:'Refresh plan',exact:true}).first().click();
   await page.getByRole('dialog',{name:'Refresh the plan?'}).getByRole('button',{name:'Refresh plan',exact:true}).click();
   await page.locator('.planning-postpone-zone').waitFor();
-  assert.equal(await page.locator('.planning-stale').getByText('Plan is out of date.',{exact:true}).count(),0);
+  assert.equal(await page.locator('.planning-stale').getByText("Plan is out of date. Your changes weren't saved.",{exact:true}).count(),0);
   assert.equal(state.scenarioWrites.length,1);
  });
  await check('Comparison reports projected requirements and never fabricates completion',async page=>{

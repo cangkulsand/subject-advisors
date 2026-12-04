@@ -62,7 +62,7 @@ function SemesterPanel({ panel, editable, blocked, onMove, estimate = false }: {
       <h4>{semester.label}</h4>
       <span className="planning-semester-type">{short ? <ShortIcon /> : <NormalIcon />}{short ? 'Short semester' : 'Normal semester'}</span>
       {estimate && <span className="planning-estimate-note" role="note">Estimate</span>}
-      <span className="planning-semester-load">{semester.subjects.length}/{semester.maxSubjects} subjects · {semester.credits}/{semester.maxCredits} credits{full && <span className="planning-full">Full</span>}</span>
+      <span className="planning-semester-load">{semester.subjects.length}/{semester.maxSubjects} subjects · {semester.credits}/{semester.maxCredits} credits{full && <> <span className="planning-full">Full</span></>}</span>
     </div>
     <ul className="planning-cards" data-key={keyOf(semester)} aria-label={semester.label + ' subjects'}>
       {semester.subjects.map(s => <SubjectCard key={s.curriculumSubjectId + (s.failedAttempt ? '-failed' : '')} subject={s} editable={editable} onMove={onMove} />)}

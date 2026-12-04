@@ -110,4 +110,28 @@ New or updated checks:
 - Pathway, p001, offerings and unit (`plan-view`) expectations follow the new copy.
 
 Results:
-- <!-- results -->
+- integration 83 (one check removed with the page search, one added for the device theme), offerings 68, pathway 9, auth 13;
+- p001 62 (run with `P001_SKIP` on "saved grade editing stays outside", which already fails on `main`);
+- coordinator 81, admin 84;
+- `npm test` 2290;
+- lint, typecheck and `check:cloudflare` pass.
+
+## Review
+
+A fresh reviewer found no critical issues and two important ones, both fixed:
+- **Dark mode:** a keyboard-focused toolbar menu option was light grey with light text. `:focus-visible` now gets the dark background. No student screen uses a toolbar menu yet, so no browser test covers it.
+- **First profile setup:** it no longer said the programme and intake year are permanent. It now does ("Programme and intake year: Can't be changed after saving."), and the programme and intake fields reference that line. Test written first and watched fail.
+
+Minor fixes from the same review:
+- The elective heading reads "Elective E1, 2 of 4 chosen" to screen readers (it was run together), and the plan panel reads "… credits Full".
+- The out-of-date banner says "Plan is out of date. Your changes weren't saved."
+- Offerings no longer renders an empty save-state line.
+- The plan title and actions wrap again on phones.
+- The account-menu switcher selector is fixed.
+
+Deferred minors:
+- heading levels skip (h1 → h3) on Pathway, Plan → Dependencies and the Offerings empty states;
+- duplicate landmark names ("Study Plan" main and section; the Dependencies section and table regions);
+- "5 of 4 chosen" is possible when a student over-picks;
+- "Recommended · Recommended" in pathway details;
+- the Offerings `heading` ref is still unattached (this predates the batch).

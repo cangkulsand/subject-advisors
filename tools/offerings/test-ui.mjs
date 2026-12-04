@@ -161,7 +161,7 @@ try {
   await check('empty offerings state remains explicit', async page => {
     await open(page);
     await page.getByText('No picks yet', { exact: true }).waitFor();
-    assert.equal(await page.locator('.offerings-save-state').innerText(), '');
+    assert.equal(await page.locator('.offerings-save-state').count(), 0, 'no empty save-state line');
     assert.equal(await subject(page).isChecked(), false);
     await noOverflow(page);
     await page.screenshot({ path: resolve(artifacts, 'desktop.png'), fullPage: true });

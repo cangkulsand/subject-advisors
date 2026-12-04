@@ -310,7 +310,7 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
             electiveGroups.filter(electiveGroup => electiveGroup.subjects.length > 0).map(electiveGroup => {
               const chosen = electiveGroup.subjects.filter(row => (selections[String(row.subjectId)] ?? null) !== null).length;
               return <section key={electiveGroup.category} className="p001-elective-group" aria-label={electiveGroup.category}>
-              <h2>{electiveGroup.category}{electiveGroup.requiredSubjects !== null && <span className="p001-group-chip">{chosen} of {electiveGroup.requiredSubjects} chosen</span>}</h2>
+              <h2>{electiveGroup.category}{electiveGroup.requiredSubjects !== null && <><span className="p001-sr-only">, </span><span className="p001-group-chip">{chosen} of {electiveGroup.requiredSubjects} chosen</span></>}</h2>
               {electiveGroup.subjects.length ? <SubjectRecordsTable rows={electiveGroup.subjects} selections={selections} onSelectionChange={changeSelection} pending={saving}
                 onDetails={(row, opener) => { const record = currentFor(Number(row.subjectId));
                   if (record) openDetails(record.subjectId, record.status, opener);

@@ -182,7 +182,7 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
     {error && <div role="alert" className="planning-error"><p>{error}</p><button type="button" className="planning-button" onClick={() => setRefresh(n => n + 1)}>Try again</button></div>}
     {!input && !error && <p role="status">Loading…</p>}
     {input && baseline && shown && <>
-      {outdated && <div className="planning-stale" role="status"><WarningIcon /><span>Plan is out of date.</span>
+      {outdated && <div className="planning-stale" role="status"><WarningIcon /><span>Plan is out of date. Your changes weren&apos;t saved.</span>
         <button type="button" className="planning-button" disabled={saving} onClick={event => requestRefresh(event.currentTarget)}>Refresh plan</button></div>}
       {stale && <p className="planning-stale" role="status"><WarningIcon />Some saved changes no longer apply and were removed.</p>}
       <PlanNotices plan={shown}/>

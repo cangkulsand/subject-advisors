@@ -305,7 +305,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                   <button className="offerings-cancel" type="button" disabled={saving} onClick={cancel}>Cancel changes</button></>}
                 {mode === 'saved' && !closed && <button className="offerings-primary" type="button" onClick={() => { setMode('select'); heading.current?.focus(); }}>Edit offerings</button>}
               </div>
-              <p className="offerings-save-state">{closed ? (saved.length ? 'Read-only · picks as saved' : 'No picks were saved for this semester') : mode === 'saved' ? '✓ Saved' : dirty ? '● Unsaved changes' : ''}</p>
+              {(closed || mode === 'saved' || dirty) && <p className="offerings-save-state">{closed ? (saved.length ? 'Read-only · picks as saved' : 'No picks were saved for this semester') : mode === 'saved' ? '✓ Saved' : '● Unsaved changes'}</p>}
             </section>
 
          </aside>

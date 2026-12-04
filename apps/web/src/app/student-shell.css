@@ -119,7 +119,7 @@
   .student-mobile-brand { min-width:0; overflow:hidden; }
   .student-mobile-brand .student-brand-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .student-header-actions { flex:none; }
-  .student-account-menu .role-switcher, .student-account-menu select { width:100%; }
+  .student-account-menu .auth-role-switcher, .student-account-menu select { width:100%; }
   .student-sidebar-close { display:grid; align-self:flex-end; margin:-16px -4px 16px 0; }
   .student-content .offerings-summary { position:static; }
 }
@@ -142,5 +142,5 @@
 .student-dark .table-toolbar .tt-search input[type="search"] { color: var(--color-heading); }
 .student-dark .table-toolbar .tt-segmented { background: var(--color-surface-subtle); }
 .student-dark .table-toolbar .tt-segment[aria-pressed="true"] { background: var(--color-surface); color: var(--color-heading); }
-.student-dark .table-toolbar :is(.tt-option:hover, .tt-option[aria-checked="true"], .tt-menu-button:hover) { background: var(--color-surface-subtle); }
+.student-dark .table-toolbar :is(.tt-option:hover, .tt-option:focus-visible, .tt-option[aria-checked="true"], .tt-menu-button:hover) { background: var(--color-surface-subtle); }
 .student-dark .p001-undo { border-left-color: var(--color-accent); background: var(--color-surface-subtle); color: var(--color-heading); }

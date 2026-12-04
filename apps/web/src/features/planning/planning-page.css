@@ -229,6 +229,6 @@
 /* Student batch 1: a 44px hit area on chip remove buttons; title and refresh stay on one row on phones; the plan footnote. */
 .planning-chip-remove { position: relative; }
 .planning-chip-remove::after { content: ''; position: absolute; inset: -8px; }
-@media (max-width: 640px) { .planning-head { flex-wrap: nowrap; align-items: center; } .planning-head > div:first-child { min-width: 0; } }
+@media (max-width: 640px) { .planning-head { align-items: center; } .planning-head .planning-header-actions { margin-left: auto; } }
 .planning-about ul { margin: 8px 0 0; padding-left: 20px; }
 .planning-about details summary { width: fit-content; min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; color: var(--pl-accent); font-weight: 600; }

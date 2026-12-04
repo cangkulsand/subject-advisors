@@ -133,12 +133,12 @@ export function ProfilePage({ api, setup = false, onSetupComplete = () => { navi
           ? <label>Matric number<input name="matricNo" readOnly value={initial.matricNo} aria-describedby="profile-matric-help" /></label>
           : <label>Matric number<input name="matricNo" required maxLength={30} pattern="\s*([A-Za-z0-9]\s*){4,30}" title="4 to 30 letters or digits, for example SX232315ECJHF04" autoCapitalize="characters" spellCheck={false} aria-describedby="profile-matric-help" value={draft.matricNo} onChange={e => typeMatric(e.target.value)} /></label>}
         {savedProgramme === null
-          ? <label>Programme<select aria-label="Programme" required value={programme} onChange={e => selectProgramme(e.target.value)}>
+          ? <label>Programme<select aria-label="Programme" required aria-describedby="profile-setup-permanent" value={programme} onChange={e => selectProgramme(e.target.value)}>
             <option value="">Select a programme</option>{programmes.map(c => <option key={c.programmeId} value={c.programmeId}>{c.programmeCode} — {c.programmeName}</option>)}
           </select></label>
           : <label>Programme<input name="programme" readOnly value={savedProgramme} aria-describedby="profile-programme-help" /></label>}
         {saved && savedProgramme !== null && <label>Intake and curriculum<input name="intakeCurriculum" readOnly value={savedIntakeSummary(saved, options.curricula)} aria-describedby="profile-programme-help" /></label>}
-        {intakeEditable && <label>Intake year<select aria-label="Intake year" required value={draft.intakeYear} aria-describedby={[savedProgramme === null ? '' : 'profile-intake-help', intakeFilled ? 'profile-intake-filled' : ''].filter(Boolean).join(' ') || undefined} onChange={e => selectIntake(e.target.value)}>
+        {intakeEditable && <label>Intake year<select aria-label="Intake year" required value={draft.intakeYear} aria-describedby={[savedProgramme === null ? 'profile-setup-permanent' : 'profile-intake-help', intakeFilled ? 'profile-intake-filled' : ''].filter(Boolean).join(' ') || undefined} onChange={e => selectIntake(e.target.value)}>
           <option value="">Select your intake year</option>{years.map(year => <option key={year} value={year}>{year}</option>)}
         </select></label>}
         {resolution?.kind === 'choose' && <label>Curriculum<select aria-label="Curriculum" required aria-describedby="profile-curriculum-help" value={resolution.selected ? String(resolution.selected.curriculumId) : ''} onChange={e => field('curriculumId', e.target.value)}>
@@ -149,6 +149,8 @@ export function ProfilePage({ api, setup = false, onSetupComplete = () => { navi
         </select></label>
         </div>
         {intakeEditable && intakeFilled && <p className="p001-help" id="profile-intake-filled">From your matric number.</p>}
+        {/* Review fix: first setup still says programme and intake are permanent. */}
+        {savedProgramme === null && <p className="p001-help" id="profile-setup-permanent">Programme and intake year: Can't be changed after saving.</p>}
         {savedProgramme !== null && intakeEditable && <p className="p001-help" id="profile-intake-help">Can't be changed after saving.</p>}
         {resolution?.kind === 'single' && <p className="p001-curriculum" role="status">Curriculum: {curriculumOptionText(resolution.curriculum)}</p>}
         {resolution?.kind === 'choose' && <p className="p001-help" id="profile-curriculum-help">The curriculum you were admitted under. Can't be changed after saving.</p>}
