@@ -9,6 +9,7 @@ import { ImportsPage } from './ImportsPage';
 import { OfferingHistoryPage } from './OfferingHistoryPage';
 import { CurriculumPage } from '../p001-sprint2/CurriculumPage';
 import { CoordinatorOverview } from './CoordinatorOverview';
+import { StudentPicksPage } from './StudentPicksPage';
 import { createSprint2Client, type Sprint2Client } from '../p001-sprint2/client';
 import type { Catalogue } from '../../../../api/src/modules/p001-sprint2/contracts';
 import { useEffect, useMemo, useState } from 'react';
@@ -18,6 +19,8 @@ const groups: StaffNavigationGroup[] = [
   // Data Imports left the menu (S3-P004-032): the forecast reads live student data. The page stays reachable by its URL for the hidden CSV import.
   // One link per group: single-link groups render as plain menu links with no group heading.
   { label: 'Offering Forecast', links: [{ href: '/coordinator/forecasts', label: 'Offering Forecast', icon: 'forecast' }] },
+  // S4-P004-015: who picked what for the target semester.
+  { label: 'Student Picks', links: [{ href: '/coordinator/student-picks', label: 'Student Picks', icon: 'picks' }] },
   { label: 'Offering History', links: [{ href: '/coordinator/history', label: 'Offering History', icon: 'history' }] },
   // S3-P004-041: subjects of the curricula in the coordinator's scope.
   { label: 'Curriculum & Subjects', links: [{ href: '/coordinator/curriculum', label: 'Curriculum & Subjects', icon: 'curriculum' }] },
@@ -26,6 +29,7 @@ const groups: StaffNavigationGroup[] = [
 const pages: Record<string, { title: string }> = {
   '/coordinator/imports': { title: 'Data Imports' },
   '/coordinator/forecasts': { title: 'Offering Forecast' },
+  '/coordinator/student-picks': { title: 'Student Picks' },
   '/coordinator/history': { title: 'Offering History' },
   '/coordinator/curriculum': { title: 'Curriculum & Subjects' },
 };
@@ -49,7 +53,7 @@ function Workspace() {
   const page = pages[path];
   const title = page?.title ?? (path === '/coordinator' ? 'Overview' : 'Page not found');
   return <StaffNavigationShell path={path} title={title} workspace="Coordinator" roleLabel="Academic coordinator" home="/coordinator" navLabel="Coordinator navigation" groups={groups} variant="coordinator">
-    <div key={[userId, sessionId, path].join('|')}>{path === '/coordinator' ? <CoordinatorOverview client={client}/> : path === '/coordinator/imports' ? <ImportsPage client={client} search={location.search}/> : path === '/coordinator/forecasts' ? <ForecastsPage client={client} search={location.search}/> : path === '/coordinator/history' ? <OfferingHistoryPage client={client}/> : path === '/coordinator/curriculum' ? <CoordinatorCurriculum api={curriculum}/> : <section className="admin-card"><h1>Page not found</h1><p>Choose a page from the coordinator menu.</p></section>}</div>
+    <div key={[userId, sessionId, path].join('|')}>{path === '/coordinator' ? <CoordinatorOverview client={client}/> : path === '/coordinator/imports' ? <ImportsPage client={client} search={location.search}/> : path === '/coordinator/forecasts' ? <ForecastsPage client={client} search={location.search}/> : path === '/coordinator/student-picks' ? <StudentPicksPage client={client} search={location.search}/> : path === '/coordinator/history' ? <OfferingHistoryPage client={client}/> : path === '/coordinator/curriculum' ? <CoordinatorCurriculum api={curriculum}/> : <section className="admin-card"><h1>Page not found</h1><p>Choose a page from the coordinator menu.</p></section>}</div>
   </StaffNavigationShell>;
 }
 

@@ -458,3 +458,33 @@
 .coordinator-audit.is-open .coordinator-audit-heading svg { transform: rotate(180deg); }
 .coordinator-audit.is-open #coordinator-audit-body { margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { .admin-shell .coordinator-audit-heading svg { transition: none; } }
+/* Student Picks (S4-P004-015): code chips, "n / max" counts, an in-place detail row; cards on phones. */
+.coordinator-picks table { min-width: 720px; }
+.coordinator-picks th:nth-child(2) { width: 46%; }
+.coordinator-pick-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.admin-shell .coordinator-pick-chip { padding: 3px 9px; border: 1px solid var(--color-outline); border-radius: 7px; background: #fff; color: var(--color-heading); font-size: var(--font-size-table); font-weight: 600; letter-spacing: 0.02em; }
+.coordinator-picks-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.coordinator-picks-count strong { font-size: var(--font-size-body); color: var(--color-heading); }
+.coordinator-picks-max { color: var(--color-muted-text); font-size: var(--font-size-table); }
+.coordinator-picks-count.is-over strong { color: var(--coord-danger-text); }
+.coordinator-picks-toggle { width: 56px; text-align: right; }
+.admin-shell .coordinator-expand { display: inline-grid; place-items: center; width: var(--control-min-height); height: var(--control-min-height); padding: 0; border: 1px solid var(--color-outline); border-radius: 8px; background: #fff; color: var(--color-heading); cursor: pointer; }
+.admin-shell .coordinator-expand:hover { border-color: var(--color-brand); color: var(--color-brand); }
+.coordinator-expand svg { transition: transform 0.2s ease; }
+.coordinator-expand[aria-expanded="true"] svg { transform: rotate(180deg); }
+.admin-shell .coordinator-picks-detail > td { padding: 0 16px 16px; background: var(--color-surface-subtle); }
+.coordinator-picks-detail ul { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-outline); border-radius: 10px; background: #fff; }
+.coordinator-picks-detail li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; font-size: var(--font-size-table); }
+.coordinator-picks-detail li + li { border-top: 1px solid var(--color-outline); }
+.coordinator-picks-detail li > span:first-child { display: grid; }
+.admin-shell .coordinator-picks-email { margin: 12px 0 8px; color: var(--color-muted-text); font-size: var(--font-size-table); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .coordinator-expand svg { transition: none; } }
+@media (max-width: 760px) {
+  .admin-shell .coordinator-picks table { min-width: 0; }
+  .admin-shell .coordinator-cards.coordinator-picks tbody tr[data-student] { position: relative; }
+  .admin-shell .coordinator-cards.coordinator-picks tbody tr[data-student] th[scope="row"] { padding-right: 56px; }
+  .admin-shell .coordinator-cards.coordinator-picks tbody td:nth-child(2) { grid-column: 1 / -1; }
+  .admin-shell .coordinator-cards.coordinator-picks td.coordinator-picks-toggle { position: absolute; top: 10px; right: 10px; width: auto; }
+  .admin-shell .coordinator-cards.coordinator-picks tbody tr.coordinator-picks-detail { display: block; margin-top: -10px; padding: 0 14px 14px; border-top: 0; border-radius: 0 0 12px 12px; }
+  .admin-shell .coordinator-cards.coordinator-picks tbody tr.coordinator-picks-detail > td { display: block; grid-column: 1 / -1; width: 100%; padding: 0; background: transparent; }
+}

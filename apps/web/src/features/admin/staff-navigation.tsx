@@ -22,6 +22,7 @@ const paths: Record<string, ReactNode> = {
   quality: <><path d="M12 3 3 20h18L12 3Zm0 6v5m0 3h.01"/></>,
   forecast: <><path d="M3 20V4m0 16h18M6 16l4-5 4 2 6-8"/></>,
   history: <><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></>,
+  picks: <><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.4-3.3 2.7-5.5 6-5.5 1.6 0 3 .5 4 1.4M15 17l2 2 4-4"/></>,
 };
 function Icon({ name }: { name: string }) { return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{paths[name] ?? paths.data}</svg>; }
 

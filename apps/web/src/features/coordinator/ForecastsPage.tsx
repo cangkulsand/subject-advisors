@@ -198,7 +198,8 @@ function AuditTable({ audit }: { audit: ReturnType<typeof usePagedList<OfferingD
 }
 
 /** The selection badge (S4-P004-009): "Not scheduled" / "Opens …" / "Open until …" / "Closed …". */
-function phaseText(set: OfferingDecisionSet) {
+/** Also used by Student Picks (S4-P004-015). */
+export function phaseText(set: Pick<OfferingDecisionSet, 'phase' | 'semester'>) {
   const { selectionOpensAt, selectionClosesAt } = set.semester;
   if (set.phase === 'PLANNING') return selectionOpensAt ? `Opens ${when(selectionOpensAt)}` : 'Not scheduled';
   if (set.phase === 'OPEN') return selectionClosesAt ? `Open until ${when(selectionClosesAt)}` : 'Open';
