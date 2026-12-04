@@ -7,9 +7,9 @@ const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) =>
   <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 const SparkIcon = ({ size = 18 }: { size?: number }) => <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><path d="m6.5 6.5 2 2M15.5 15.5l2 2M17.5 6.5l-2 2M8.5 15.5l-2 2"/></Svg>;
 const ChevronIcon = () => <Svg><path d="m6 9 6 6 6-6"/></Svg>;
+const RefreshIcon = () => <Svg size={16}><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></Svg>;
 const CheckIcon = () => <Svg size={14}><path d="m5 12 4.5 4.5L19 7"/></Svg>;
-/** A small sparkle that marks AI-written text; screen readers hear "AI". */
-const AiLabel = () => <span className="offerings-advice-ai" title="Written by AI"><SparkIcon size={14}/><span className="offerings-advice-sr">AI</span></span>;
+const InfoIcon = () => <Svg size={16}><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></Svg>;
 
 /** Open or collapsed, remembered in this browser (a convenience only; storage may be unavailable). */
 const OPEN_KEY = 'sa.student.offeringsAdviceOpen';
@@ -17,84 +17,105 @@ function storedOpen(): boolean { try { return window.localStorage.getItem(OPEN_K
 function storeOpen(open: boolean) { try { window.localStorage.setItem(OPEN_KEY, String(open)); } catch { /* not stored */ } }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-function laterText(difference: number | null): string {
-  if (difference === null) return 'Finish not known';
-  return difference === 0 ? 'Same finish' : `${plural(difference, 'semester')} later`;
+const title = (word: string) => word ? word[0]!.toUpperCase() + word.slice(1) : word;
+/** "anthropic/claude-haiku-5.5" → "Claude Haiku 5.5"; other models keep their own name. */
+export function modelName(model: string): string {
+  const [vendor, name = vendor] = model.includes('/') ? model.split('/', 2) as [string, string] : ['', model];
+  return vendor === 'anthropic' || name.startsWith('claude-') ? name.split('-').map(title).join(' ') : name;
 }
+/** The finish semester itself: a semester count would include Short semesters and overstate a one-year slip (review). */
+function delayText(laterFinish: string | null): string {
+  return laterFinish ? `Skip it and you finish ${laterFinish}.` : "Skip it and your finish can't be planned yet.";
+}
+const sameSet = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every(id => right.includes(id));
 
 /**
- * Student AI advice on Semester offerings (S4-P004-002). The engine on the server picks the subjects; the AI only explains
- * them. Select these only fills the pick list: the student still reviews and saves. One request at a time.
+ * Student AI advice on Semester offerings (S4-P004-002; redesigned in S4-P004-017 from the fable mock). The engine on the server
+ * picks the subjects; the AI only words the reasons. One card: a tile with the set and one button, then one subject list.
+ * Use these picks replaces the pick list (Undo puts the previous picks back); the student still reviews and saves. One request at a time.
  */
-export function OfferingsAdvicePanel({ client, draft, onSelect }: { client: Required<Pick<OfferingsClient, 'advise'>>; draft: readonly string[]; onSelect: (curriculumSubjectIds: string[]) => void }) {
+export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { client: Required<Pick<OfferingsClient, 'advise'>>; draft: readonly string[]; unsaved: boolean; onSelect: (curriculumSubjectIds: string[]) => void }) {
   const [advice, setAdvice] = useState<OfferingsAdvice | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState(false);
+  const [previous, setPrevious] = useState<string[] | null>(null);
   const [open, setOpenState] = useState(storedOpen);
   const controller = useRef<AbortController | null>(null);
+  // The button that replaces the pressed one gets focus, so keyboard users are not sent to the top of the page (review).
+  const focusNext = useRef<'undo' | 'use' | 'run' | null>(null);
+  const undoRef = useRef<HTMLButtonElement>(null), pickRef = useRef<HTMLButtonElement>(null), runRef = useRef<HTMLButtonElement>(null);
   const setOpen = (next: boolean) => { setOpenState(next); storeOpen(next); };
   useEffect(() => () => { controller.current?.abort(); controller.current = null; }, []);
   const run = async () => {
     if (controller.current) return;
     const current = new AbortController(); controller.current = current;
-    setLoading(true); setError(null); setSelected(false); setOpen(true);
-    try { const data = await client.advise(current.signal); if (!current.signal.aborted) setAdvice(data); }
-    catch (reason) { if (!current.signal.aborted) setError(reason instanceof OfferingApiError ? reason.message : 'AI advice could not be loaded. Please retry.'); }
+    setLoading(true); setError(null); setOpen(true);
+    focusNext.current = document.activeElement === runRef.current ? 'run' : null;
+    // A failed Refresh keeps the old advice and its Undo; a new result starts fresh (review).
+    try { const data = await client.advise(current.signal); if (!current.signal.aborted) { setAdvice(data); setPrevious(null); } }
+    catch (reason) { if (!current.signal.aborted) setError(reason instanceof OfferingApiError ? reason.message : 'Advice could not be loaded. Please retry.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
   };
   const best = advice?.status === 'READY' ? advice.best : null;
   const bestIds = best?.subjects.map(s => String(s.curriculumSubjectId)) ?? [];
-  const matches = bestIds.length === draft.length && bestIds.every(id => draft.includes(id));
-  const unavailable = advice?.ai.status === 'UNAVAILABLE' && advice.ai.reason !== 'NOT_NEEDED';
+  const offline = advice?.ai.status === 'UNAVAILABLE' && advice.ai.reason !== 'NOT_NEEDED';
+  // Only the per-subject reasons are shown, so only they decide whether AI text is on screen (review).
+  const aiUsed = advice?.ai.status === 'OK' && Object.values(advice.notes).some(note => note.ai);
+  const warnings = new Map((advice?.warnings ?? []).map(warning => [warning.subjectCode, warning]));
+  // "Added" holds only while the picks are exactly the advised set and not yet saved: a save, discard or hand edit ends it,
+  // so Undo can never throw away saved picks or later edits (review).
+  const applied = previous !== null && unsaved && sameSet(draft, bestIds);
+  useEffect(() => { if (previous !== null && !applied) setPrevious(null); }, [previous, applied]);
+  useEffect(() => {
+    const target = focusNext.current === 'undo' ? undoRef.current : focusNext.current === 'use' ? pickRef.current : focusNext.current === 'run' && !loading ? runRef.current : null;
+    if (target) { target.focus(); focusNext.current = null; }
+  });
+  const apply = () => { focusNext.current = 'undo'; setPrevious([...draft]); onSelect(bestIds); };
+  const undo = () => { focusNext.current = 'use'; if (previous) onSelect(previous); setPrevious(null); };
   return <section className="offerings-card offerings-advice" aria-labelledby="offerings-advice-heading" aria-busy={loading}>
     <div className="offerings-advice-head">
-      <h2 id="offerings-advice-heading"><span className="offerings-advice-mark"><SparkIcon/></span>AI advice</h2>
-      <span className="offerings-advice-controls">
-      <button type="button" className="offerings-primary offerings-advice-run" disabled={loading} onClick={() => void run()}>
-        <span className={loading ? 'offerings-advice-spin' : undefined}><SparkIcon size={16}/></span>{loading ? 'Getting advice…' : 'Get AI advice'}</button>
-      <button type="button" className="offerings-advice-toggle" aria-expanded={open} aria-controls="offerings-advice-body"
+      <span className="offerings-advice-mark"><SparkIcon/></span>
+      <h2 id="offerings-advice-heading">AI advice</h2>
+      {advice && !loading
+        ? <button ref={runRef} type="button" className="offerings-advice-ghost offerings-advice-run offerings-advice-refresh" aria-label="Refresh advice" onClick={() => void run()}><RefreshIcon/><span>Refresh</span></button>
+        : <button ref={runRef} type="button" className="offerings-primary offerings-advice-run" disabled={loading} onClick={() => void run()}>
+          <span className={loading ? 'offerings-advice-spin' : undefined}><SparkIcon size={16}/></span>{loading ? 'Thinking…' : 'Get advice'}</button>}
+      <button type="button" className="offerings-advice-ghost offerings-advice-toggle" aria-expanded={open} aria-controls="offerings-advice-body"
         aria-label={open ? 'Hide AI advice' : 'Show AI advice'} title={open ? 'Hide AI advice' : 'Show AI advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
-      </span>
     </div>
     <div id="offerings-advice-body" className="offerings-advice-body" data-open={open} inert={!open}><div className="offerings-advice-inner">
-      {!advice && !loading && !error && <p className="offerings-advice-intro">See the fastest way to graduate with this semester's subjects.</p>}
+      {!advice && !loading && !error && <p className="offerings-advice-intro">See the fastest way to graduate.</p>}
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}
-      {loading && !advice && <div className="offerings-advice-skeleton" aria-hidden="true"><span/><span/></div>}
+      {loading && !advice && <div className="offerings-advice-layout" aria-hidden="true"><div className="offerings-advice-skeleton is-tile"/><div className="offerings-advice-skeleton-lines"><span className="offerings-advice-skeleton"/><span className="offerings-advice-skeleton"/><span className="offerings-advice-skeleton"/></div></div>}
       {advice && <div className="offerings-advice-result" role="status">
-        {unavailable && <p className="offerings-advice-warning">AI is offline. Showing standard advice.</p>}
-        <div className="offerings-advice-hero">
-          {best && <p className="offerings-advice-eyebrow">Best for next semester</p>}
-          <p className="offerings-advice-summary">{advice.summaryAi && <AiLabel/>}<span>{advice.summary}</span></p>
-          {best && <>
-            <ul className="offerings-advice-chips" aria-label="Suggested load">
-              <li>{plural(best.subjects.length, 'subject')}</li><li>{best.credits} credits</li>
-              {best.completion && <li>Finish {best.completion.label}</li>}
-            </ul>
-            <div className="offerings-advice-actions">
-              <button type="button" className="offerings-primary offerings-advice-select" onClick={() => { onSelect(bestIds); setSelected(true); }}>Select these</button>
-              <span className={'offerings-advice-match' + (matches ? ' is-match' : '')}>{matches && <CheckIcon/>}{matches ? 'Matches your picks' : 'Differs from your picks'}</span>
-            </div>
-            {selected && <p className="offerings-advice-unsaved">Not saved yet. Review and save.</p>}
-          </>}
-        </div>
-        {best && <>
-          <ul className="offerings-advice-subjects" aria-label="Suggested subjects">{best.subjects.map(s => {
-            const note = advice.notes[s.subjectCode];
-            return <li key={s.subjectCode}>
-              <div className="offerings-advice-subject"><span className="offerings-advice-code">{s.subjectCode}</span><strong>{s.subjectName}</strong><span className="offerings-advice-credits">{plural(s.creditHours, 'credit')}</span></div>
-              {note && <p className="offerings-advice-note">{note.ai && <AiLabel/>}<span>{note.text}</span></p>}
-            </li>;
-          })}</ul>
-          {advice.warnings.length > 0 && <ul className="offerings-advice-warnings">{advice.warnings.map(w =>
-            <li key={w.subjectCode}><strong>Don&apos;t postpone {w.subjectCode}</strong><span>{w.message}</span></li>)}</ul>}
-          {advice.alternatives.length > 0 && <div className="offerings-advice-alternatives"><h3>Other options</h3>
-            <ul>{advice.alternatives.map(option => <li className="offerings-advice-option" key={option.subjects.map(s => s.subjectCode).join('+')}>
-              <span className="offerings-advice-codes">{option.subjects.map(s => <span key={s.subjectCode} className="offerings-advice-code">{s.subjectCode}</span>)}</span>
-              <span className="offerings-advice-later">{plural(option.credits, 'credit')} · {laterText(option.differenceFromBest)}</span></li>)}</ul></div>}
-        </>}
-        {advice.alsoPossible.length > 0 && <div className="offerings-advice-also"><h3>Check with your coordinator</h3>
-          <ul>{advice.alsoPossible.map(s => <li key={s.curriculumSubjectId}><span className="offerings-advice-code">{s.subjectCode}</span>{s.subjectName}</li>)}</ul></div>}
+        {offline && <p className="offerings-advice-offline"><InfoIcon/>AI is offline. Showing standard advice.</p>}
+        {!best && <p className="offerings-advice-intro">{advice.summary}</p>}
+        {best && <div className="offerings-advice-layout">
+          <div className="offerings-advice-plan">
+            <div><p className="offerings-advice-eyebrow">Best for next semester</p><p className="offerings-advice-count">{plural(best.subjects.length, 'subject')}</p></div>
+            <dl className="offerings-advice-stats"><div><dt>Credits</dt><dd>{best.credits}</dd></div>{best.completion && <div><dt>Finish</dt><dd>{best.completion.label}</dd></div>}</dl>
+            {applied
+              ? <><div className="offerings-advice-applied"><span className="offerings-advice-badge is-ok"><CheckIcon/>Added to your picks</span><button ref={undoRef} type="button" className="offerings-advice-ghost offerings-advice-undo" onClick={undo}>Undo</button></div>
+                <p className="offerings-advice-hint">Not saved yet.</p></>
+              : <button ref={pickRef} type="button" className="offerings-primary offerings-advice-select" onClick={apply}>Use these picks</button>}
+          </div>
+          <div className="offerings-advice-main">
+            <ul className="offerings-advice-list" aria-label="Suggested subjects">{best.subjects.map(s => {
+              const note = advice.notes[s.subjectCode], warning = warnings.get(s.subjectCode);
+              return <li key={s.subjectCode}>
+                <span className="offerings-advice-name">{s.subjectName}{warning && <span className="offerings-advice-badge is-warn">Don&apos;t postpone</span>}</span>
+                <span className="offerings-advice-credits">{plural(s.creditHours, 'credit')}</span>
+                <p className="offerings-advice-why"><span className="offerings-advice-code">{s.subjectCode}</span>{note && <> · {note.text}</>}</p>
+                {warning && <p className="offerings-advice-delay">{delayText(warning.laterFinish)}</p>}
+              </li>;
+            })}</ul>
+            {advice.alsoPossible.length > 0 && <div className="offerings-advice-also"><h3>Check with your coordinator</h3>
+              <ul>{advice.alsoPossible.map(s => <li key={s.curriculumSubjectId} className="offerings-advice-chip">{s.subjectName} <small>{s.subjectCode}</small></li>)}</ul></div>}
+          </div>
+        </div>}
+        {!best && advice.alsoPossible.length > 0 && <div className="offerings-advice-also"><h3>Check with your coordinator</h3>
+          <ul>{advice.alsoPossible.map(s => <li key={s.curriculumSubjectId} className="offerings-advice-chip">{s.subjectName} <small>{s.subjectCode}</small></li>)}</ul></div>}
+        {aiUsed && advice.ai.status === 'OK' && <p className="offerings-advice-credit">Powered by {modelName(advice.ai.model)} via OpenRouter</p>}
       </div>}
     </div></div>
   </section>;

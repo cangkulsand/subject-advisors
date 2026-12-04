@@ -12,7 +12,7 @@ const best: RecommendationOption = {
 const recommendations: Recommendations = {
   status: 'READY', semester: { label: '2026/2027 – Semester 2', semesterType: 'NORMAL', maxSubjects: 3, maxCredits: 10 },
   best, alternatives: [{ ...best, subjects: [best.subjects[1]!], credits: 3, completion: { ...best.completion!, label: '2029/2030 – Semester 1' }, differenceFromBest: 1 }],
-  warnings: [{ curriculumSubjectId: 11, subjectCode: 'SECJ1023', subjectName: 'Programming Technique II', message: 'If you do not take SECJ1023 ...' }],
+  warnings: [{ curriculumSubjectId: 11, subjectCode: 'SECJ1023', subjectName: 'Programming Technique II', message: 'If you do not take SECJ1023 ...', semestersLater: 1, laterFinish: '2029/2030 – Semester 1' }],
   assumptions: ['Completion dates assume later semesters offer every subject in its semester type; they are not guaranteed.'],
 };
 const input = offeringsAdviceAiInput(recommendations);

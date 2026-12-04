@@ -133,7 +133,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     setDraft(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
     setSaveError(''); setConfirmed(false);
   }
-  /** AI advice Select these (S4-P004-002): replace the draft and return to choosing; never saves. */
+  /** AI advice "Use these picks" (S4-P004-002, S4-P004-017): replace the draft and return to choosing; never saves. */
   function selectAdvised(ids: string[]) {
     setDraft(ids); setMode('select'); setConfirmed(false); setLimitMessage(''); setSaveError('');
     requestAnimationFrame(() => summaryPanel.current?.scrollIntoView({ block: 'nearest' }));
@@ -214,7 +214,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
           })}
         </ol>}
 
-        {status === 'OPEN' && client.advise && <OfferingsAdvicePanel client={{ advise: client.advise.bind(client) }} draft={draft} onSelect={selectAdvised} />}
+        {status === 'OPEN' && client.advise && <OfferingsAdvicePanel client={{ advise: client.advise.bind(client) }} draft={draft} unsaved={dirty} onSelect={selectAdvised} />}
         <div className="offerings-grid">
           <section className="offerings-card offerings-catalogue" aria-label={mode === 'select' ? 'Curriculum subjects' : 'Review offerings'}>
             <div className="offerings-section-heading">
