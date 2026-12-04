@@ -1,4 +1,5 @@
 import { AdvicePanel } from './AdvicePanel';
+import { coordinatorAdviceEnabled } from './advice-visibility';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ToastStack } from '../../components/feedback/ToastStack';
@@ -305,7 +306,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_VISIBLE ? set.requestCounts : []) : null;
   // S4-P004-012 (owner): AI advice sits above the one card (scope, state and subjects) and only once the table has subjects.
   return <>
-    {set?.editable && rows && rows.length > 0 && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
+    {coordinatorAdviceEnabled() && set?.editable && rows && rows.length > 0 && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
       decide={subjectId => { const row = rows?.find(item => item.subjectId === subjectId); return row ? <DecisionToggle row={row} saving={saving !== null} onDecide={request}/> : null; }}/>}
     <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
       <div className="coordinator-forecast-scope">{scopeFields}</div>
