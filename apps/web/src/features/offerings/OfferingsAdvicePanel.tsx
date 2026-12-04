@@ -10,6 +10,16 @@ const ChevronIcon = () => <Svg><path d="m6 9 6 6 6-6"/></Svg>;
 const RefreshIcon = () => <Svg size={16}><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></Svg>;
 const CheckIcon = () => <Svg size={14}><path d="m5 12 4.5 4.5L19 7"/></Svg>;
 const InfoIcon = () => <Svg size={16}><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></Svg>;
+const AboutIcon = () => <Svg size={18}><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></Svg>;
+
+/** How the rules pick the set, in plain words (S4-P004-018); mirrors recommend.ts and offerings-advice.ts. */
+const HOW_STEPS = [
+  'Only subjects your coordinator approved that you can take now.',
+  'Every mix that fits your subject and credit limits is tried.',
+  'The mix that lets you graduate soonest wins.',
+  'If two mixes tie: subjects that unlock more later subjects, then compulsory ones, then more credits.',
+  'AI only writes the short reasons. It does not choose the subjects.',
+];
 
 /** Open or collapsed, remembered in this browser (a convenience only; storage may be unavailable). */
 const OPEN_KEY = 'sa.student.offeringsAdviceOpen';
@@ -40,6 +50,7 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
   const [error, setError] = useState<string | null>(null);
   const [previous, setPrevious] = useState<string[] | null>(null);
   const [open, setOpenState] = useState(storedOpen);
+  const [howOpen, setHowOpen] = useState(false);
   const controller = useRef<AbortController | null>(null);
   // The button that replaces the pressed one gets focus, so keyboard users are not sent to the top of the page (review).
   const focusNext = useRef<'undo' | 'use' | 'run' | null>(null);
@@ -76,6 +87,8 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
     <div className="offerings-advice-head">
       <span className="offerings-advice-mark"><SparkIcon/></span>
       <h2 id="offerings-advice-heading">AI advice</h2>
+      <button type="button" className="offerings-advice-info" aria-label="How the advice works" title="How the advice works" aria-expanded={howOpen}
+        aria-controls="offerings-advice-how" onClick={() => setHowOpen(value => !value)}><AboutIcon/></button>
       {advice && !loading
         ? <button ref={runRef} type="button" className="offerings-advice-ghost offerings-advice-run offerings-advice-refresh" aria-label="Refresh advice" onClick={() => void run()}><RefreshIcon/><span>Refresh</span></button>
         : <button ref={runRef} type="button" className="offerings-primary offerings-advice-run" disabled={loading} onClick={() => void run()}>
@@ -83,6 +96,10 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
       <button type="button" className="offerings-advice-ghost offerings-advice-toggle" aria-expanded={open} aria-controls="offerings-advice-body"
         aria-label={open ? 'Hide AI advice' : 'Show AI advice'} title={open ? 'Hide AI advice' : 'Show AI advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
+    {howOpen && <section id="offerings-advice-how" className="offerings-advice-how" aria-label="How the advice works">
+      <ol>{HOW_STEPS.map(step => <li key={step}>{step}</li>)}</ol>
+      <p>Finish dates assume later semesters offer every subject.</p>
+    </section>}
     <div id="offerings-advice-body" className="offerings-advice-body" data-open={open} inert={!open}><div className="offerings-advice-inner">
       {!advice && !loading && !error && <p className="offerings-advice-intro">See the fastest way to graduate.</p>}
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}
