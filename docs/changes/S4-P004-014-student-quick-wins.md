@@ -1,6 +1,6 @@
 # S4-P004-014: Student screens batch 1: bugs, one title per page, plain copy, calmer notes, shorter menu
 
-- **Status:** On branch `feat/student-quick-wins`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-04.
 - **Owner request (2026-12-04):** "student screen..ask fable to do a review..and suggestion of improvment, consider modern ui/ux … consider remove unncessery over explain label things". Two fable reviews were combined into three batches, and the owner chose "do batch 1". Progress and Recommendations stay hidden from the menu ("leave them for now").
 
 ## What changed
