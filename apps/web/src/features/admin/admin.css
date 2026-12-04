@@ -13,6 +13,8 @@
   --staff-nav-active-background: color-mix(in srgb, #faf6ee 14%, transparent);
   --staff-nav-active-foreground: #fff;
   --staff-nav-indicator: #faf6ee;
+  /* Height of the sticky top bar; sticky content below it starts here (S4-P004-019 review). */
+  --staff-topbar-height: 77px;
   color: var(--admin-text);
   background: var(--color-app-bg);
   min-height: 100vh;
@@ -74,12 +76,36 @@
 .admin-planned small { margin-left: auto; font-size: var(--font-size-small); padding: 1px 4px; border: 1px solid var(--staff-nav-muted); border-radius: 4px; }
 .admin-sidebar-foot { margin-top: auto !important; font-size: var(--font-size-small); color: var(--staff-nav-muted); padding: 20px 12px 0; }
 .admin-main { min-width: 0; }
-.admin-topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 84px; padding: 16px 32px; background: var(--color-app-bg); border-bottom: 1px solid var(--admin-border); }
-.admin-topbar-title { display: flex; align-items: center; gap: 12px; font-size: var(--font-size-body); font-weight: 600; color: var(--color-heading); }
-.admin-topbar-actions { display: flex; align-items: center; gap: 16px; }
+/* Top bar: same layout as the student bar (S4-P004-019). */
+.admin-topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 16px; min-height: var(--staff-topbar-height); padding: 16px 24px; background: var(--color-app-bg); border-bottom: 1px solid var(--admin-border); }
+.admin-topbar-actions { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.admin-shell .staff-icon-button { display: grid; flex: none; width: 44px; height: 44px; padding: 0; place-items: center; color: var(--color-muted-text); background: var(--color-surface); border: 1px solid var(--color-outline); border-radius: 8px; }
+.admin-shell .staff-icon-button:hover { background: var(--color-surface-subtle); }
+.admin-topbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.staff-account { position: relative; }
+.admin-shell .staff-account-toggle { display: flex; align-items: center; gap: 10px; min-height: 44px; border: 0; padding: 0; color: var(--color-body); background: transparent; font-weight: 500; }
+.admin-shell .staff-account-toggle:hover { background: transparent; }
+.admin-shell .staff-account-toggle > svg { width: 18px; }
+.staff-avatar { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--color-info-bg); color: var(--color-info-text); }
+.staff-account-menu { position: absolute; top: calc(100% + 16px); right: 0; z-index: 50; width: 260px; border: 1px solid var(--color-outline); border-radius: 16px; background: var(--color-surface); color: var(--color-body); padding: 12px; box-shadow: 0 12px 16px -4px #10182814, 0 4px 6px -2px #10182808; }
+.admin-shell .staff-account-menu strong { display: block; margin: 4px 8px 0; color: var(--color-heading); font-weight: 500; }
+.admin-shell .staff-account-menu p { margin: 4px 8px 12px; font-size: var(--font-size-small); color: var(--color-muted-text); }
+.staff-account-menu .auth-role-switcher { margin: 0 8px 8px; }
+.staff-account-menu .auth-role-switcher select { width: 100%; }
+.staff-account-logout { border-top: 1px solid var(--color-outline); margin-top: 12px; padding-top: 8px; }
+.admin-shell .staff-account-logout button { width: 100%; min-height: 44px; text-align: left; border: 0; border-radius: 8px; color: var(--color-body); background: transparent; padding: 10px 12px; font-weight: 500; }
+.admin-shell .staff-account-logout button:hover { background: var(--color-surface-subtle); }
+.admin-shell .staff-mobile-brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--staff-nav-foreground); font-size: 18px; font-weight: 600; letter-spacing: -.5px; white-space: nowrap; }
+.admin-shell .staff-mobile-brand:hover { text-decoration: none; }
+.staff-brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Sidebar to icons (desktop), as the student sidebar. */
+.admin-shell { transition: grid-template-columns .3s ease; }
+.admin-shell.staff-compact { grid-template-columns: 90px minmax(0, 1fr); }
+.staff-compact .admin-sidebar { padding-left: 12px; padding-right: 12px; }
+.staff-compact .admin-brand > span:not(.admin-brand-mark), .staff-compact .admin-nav-link > span, .staff-compact .admin-sidebar-foot { display: none; }
+.admin-shell.staff-compact .admin-brand { justify-content: center; padding: 0; }
+.admin-shell.staff-compact .admin-nav-link { justify-content: center; padding: 10px 0; }
 .admin-admin-badge { color: var(--color-brand); font-size: var(--font-size-small); padding: 6px 10px; border-radius: 6px; background: var(--color-surface-subtle); border: 1px solid #efdae0; }
-.admin-shell .admin-menu-button { display: none; font-size: 18px; padding: 7px 12px; }
-.admin-shell .admin-menu-button { color:var(--color-brand); border-color:var(--color-brand); }
 .admin-content { max-width: 1500px; margin: auto; padding: 22px 32px 56px; }
 .admin-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .admin-page-heading p:last-child { color: var(--color-muted-text); margin-top: 7px; max-width: 650px; }
@@ -220,18 +246,17 @@
 @media (max-width: 760px) {
   .admin-shell { display: block; }
   .admin-sidebar { display: none; }
-  .admin-shell .admin-menu-button { display: inline-flex; align-items: center; justify-content: center; }
-  .admin-topbar { padding: 12px 16px; gap: 10px; flex-wrap: wrap; }
-  .admin-shell-admin .admin-topbar { background: var(--staff-nav-background); color: var(--staff-nav-foreground); border-bottom-color: var(--color-nav-divider); }
-  .admin-shell-admin .admin-topbar-title { color: var(--staff-nav-foreground); }
-  .admin-shell-admin .admin-menu-button { color: var(--staff-nav-indicator); border-color: var(--staff-nav-indicator); }
-  .admin-shell-admin .admin-menu-button:hover:not(:disabled) { background: var(--staff-nav-hover); color: var(--staff-nav-indicator); }
-  .admin-shell-admin .admin-topbar-actions button { color: var(--staff-nav-indicator); border-color: var(--staff-nav-indicator); }
-  .admin-shell-admin .admin-topbar-actions button:hover:not(:disabled) { background: var(--staff-nav-hover); color: var(--staff-nav-indicator); }
-  .admin-shell-admin .admin-topbar :focus-visible { outline-color: var(--staff-nav-indicator); }
-  .admin-shell-admin .admin-topbar select { color: var(--color-heading); background: #fff; }
-  .admin-topbar-actions { flex-wrap: wrap; gap: 10px; margin-left: auto; }
-  .admin-topbar-actions .auth-role-switcher select { max-width: 150px; }
+  /* Phones: the bar takes the menu colour, with menu, brand and account on one row (as the student bar). */
+  .admin-shell { --staff-topbar-height: 72px; }
+  .admin-topbar { min-height: var(--staff-topbar-height); padding: 12px; gap: 8px; justify-content: space-between; background: var(--staff-nav-background); color: var(--staff-nav-foreground); border-bottom-color: var(--color-nav-divider); }
+  .admin-shell .admin-topbar > .staff-icon-button { color: var(--staff-nav-foreground); background: transparent; border-color: var(--staff-nav-muted); }
+  .admin-shell .admin-topbar > .staff-icon-button:hover { background: var(--staff-nav-hover); }
+  .admin-shell .admin-topbar > :is(.staff-icon-button, .staff-mobile-brand):focus-visible, .admin-shell .staff-account-toggle:focus-visible { outline-color: var(--staff-nav-indicator); }
+  .staff-mobile-brand { flex: 1 1 auto; }
+  .staff-mobile-brand .admin-brand-mark { width: 32px; height: 32px; flex: none; }
+  .admin-topbar-actions { flex: none; gap: 8px; }
+  .staff-account-name, .admin-shell .staff-account-toggle > svg { display: none; }
+  .staff-account-menu { width: min(260px, calc(100vw - 24px)); }
   .admin-content { padding: 18px 16px 36px; }
   .admin-page-heading { align-items: flex-start; flex-wrap: wrap; gap: 15px; }
   .admin-page-heading p:last-child { font-size: var(--font-size-small); }
@@ -452,7 +477,7 @@
 .admin-curriculum-panes { min-width: 0; }
 .admin-curriculum-panes h2 { margin-bottom: 14px; }
 .admin-curriculum > * { min-width: 0; }
-.admin-curriculum-tabs { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--admin-border); background: var(--color-surface); }
+.admin-curriculum-tabs { position: sticky; top: var(--staff-topbar-height); z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--admin-border); background: var(--color-surface); }
 .admin-shell .admin-curriculum-tabs [role="tab"] { border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; margin-bottom: -1px; padding: 9px 16px; color: var(--color-body); }
 .admin-shell .admin-curriculum-tabs [role="tab"][aria-selected="true"] { color: var(--color-brand); border-bottom-color: var(--color-brand); background: var(--color-surface-subtle); }
 .admin-curriculum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
@@ -487,11 +512,9 @@
   .admin-page-heading > :first-child { flex: 1 1 200px; min-width: 0; }
 }
 @media (max-width: 600px) {
-  /* The selected role already shows in the role switcher, so the badge steps aside and the top bar stays on one row. */
+  /* The top bar stays on one row. */
   .admin-topbar { flex-wrap: nowrap; }
   .admin-topbar-actions { flex-wrap: nowrap; }
-  .admin-topbar:has(.auth-role-switcher) .admin-admin-badge { display: none; }
-  .admin-topbar-actions .auth-role-switcher select { max-width: 140px; }
   /* Stacked rows: each row becomes a block with a visible label per value, so status and actions need no sideways scroll. */
   .admin-stack.admin-table-scroll { overflow-x: visible; }
   .admin-stack table, .admin-stack tbody, .admin-stack tr, .admin-stack td { display: block; width: 100%; min-width: 0; }

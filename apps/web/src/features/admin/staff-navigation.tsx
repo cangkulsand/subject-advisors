@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppLink } from '../../app/navigation';
 import { LogoutButton } from '../auth';
 import { RoleSwitcher } from '../auth/RoleSwitcher';
@@ -23,19 +23,27 @@ const paths: Record<string, ReactNode> = {
   forecast: <><path d="M3 20V4m0 16h18M6 16l4-5 4 2 6-8"/></>,
   history: <><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></>,
   picks: <><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.4-3.3 2.7-5.5 6-5.5 1.6 0 3 .5 4 1.4M15 17l2 2 4-4"/></>,
+  menu: <path d="M4 6h16M4 12h9M4 18h16"/>,
+  user: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.5-3.5 3-5.5 7-5.5s6.5 2 7 5.5"/></>,
+  chevron: <path d="m6 9 6 6 6-6"/>,
 };
+/** Phones use the drawer; wider screens keep the sidebar (the staff breakpoint, as in admin.css). */
+const PHONE = '(max-width: 760px)';
 function Icon({ name }: { name: string }) { return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{paths[name] ?? paths.data}</svg>; }
 
 function isActivePath(path: string, href: string) {
   return path === href || (href !== '/admin' && href !== '/coordinator' && path.startsWith(`${href}/`));
 }
 
-function StaffNavigation({ groups, path, label, onNavigate }: { groups: StaffNavigationGroup[]; path: string; label: string; onNavigate: () => void }) {
+function StaffNavigation({ groups, path, label, onNavigate, compact = false }: { groups: StaffNavigationGroup[]; path: string; label: string; onNavigate: () => void; compact?: boolean }) {
   const detailsRefs = useRef<Array<HTMLDetailsElement | null>>([]);
   useEffect(() => {
     const activeIndex = groups.findIndex(group => group.links.some(link => isActivePath(path, link.href)));
     if (activeIndex >= 0 && detailsRefs.current[activeIndex]) detailsRefs.current[activeIndex]!.open = true;
-  }, [path, groups]);
+  }, [path, groups, compact]);
+  // Icons only: every link in one list, named by aria-label and shown on hover by title (S4-P004-019, as the student sidebar).
+  if (compact) return <nav aria-label={label}>{groups.flatMap(group => group.links).map(link =>
+    <AppLink key={link.href} href={link.href} className="admin-nav-link" aria-label={link.label} title={link.label} aria-current={isActivePath(path, link.href) ? 'page' : undefined} onClick={onNavigate}><Icon name={link.icon}/><span>{link.label}</span></AppLink>)}</nav>;
   return <nav aria-label={label}>
     {groups.map((group, index) => {
       const onlyLink = group.links.length === 1 ? group.links[0] : undefined;
@@ -50,18 +58,40 @@ function StaffNavigation({ groups, path, label, onNavigate }: { groups: StaffNav
   </nav>;
 }
 
-export function StaffNavigationShell({ path, title, workspace, roleLabel, home, navLabel, groups, children, variant = 'admin', actions }: {
-  path: string; title: string; workspace: string; roleLabel: string; home: string; navLabel: string;
+/**
+ * Staff shell. The top bar matches the student bar (S4-P004-019): a menu button (sidebar to icons on desktop, the drawer on
+ * phones), the brand on phones, the workspace switch, and an account button with the avatar and role whose menu holds Sign out.
+ * No theme button: staff pages have no dark colours yet.
+ */
+export function StaffNavigationShell({ path, title, workspace, accountLabel, home, navLabel, groups, children, variant = 'admin', actions }: {
+  path: string; title: string; workspace: string; accountLabel: string; home: string; navLabel: string;
   groups: StaffNavigationGroup[]; children: ReactNode; variant?: 'admin' | 'coordinator'; actions?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  useEffect(() => { dialog.current?.close(); }, [path]);
+  const headerRef = useRef<HTMLElement>(null);
+  const [mobile, setMobile] = useState(() => window.matchMedia(PHONE).matches);
+  const [expanded, setExpanded] = useState(true);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const compact = !mobile && !expanded;
+  useEffect(() => { dialog.current?.close(); setAccountOpen(false); }, [path]);
+  useEffect(() => {
+    const media = window.matchMedia(PHONE);
+    const resize = () => { setMobile(media.matches); setAccountOpen(false); dialog.current?.close(); };
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape') setAccountOpen(false); };
+    const outside = (event: PointerEvent) => { if (!headerRef.current?.contains(event.target as Node)) setAccountOpen(false); };
+    document.addEventListener('keydown', keydown); document.addEventListener('pointerdown', outside);
+    return () => { document.removeEventListener('keydown', keydown); document.removeEventListener('pointerdown', outside); };
+  }, []);
   const close = () => dialog.current?.close();
-  const brand = <AppLink href={home} className="admin-brand" onClick={close}><span className="admin-brand-mark" aria-hidden="true">SA</span><span>Subject Advisors<small>{workspace.toUpperCase()}</small></span></AppLink>;
-  return <div className={`admin-shell admin-shell-${variant}`}>
+  const brand = <AppLink href={home} className="admin-brand" aria-label={compact ? 'Subject Advisors home' : undefined} onClick={close}><span className="admin-brand-mark" aria-hidden="true">SA</span><span>Subject Advisors<small>{workspace.toUpperCase()}</small></span></AppLink>;
+  return <div className={`admin-shell admin-shell-${variant}${compact ? ' staff-compact' : ''}`}>
     <a href="#staff-content" className="admin-skip">Skip to content</a>
-    <aside className="admin-sidebar" aria-label={`${workspace} workspace`}>{brand}<StaffNavigation groups={groups} path={path} label={navLabel} onNavigate={close}/><p className="admin-sidebar-foot">Academic advisory system</p></aside>
+    <aside id="staff-sidebar" className="admin-sidebar" aria-label={`${workspace} workspace`}>{brand}<StaffNavigation groups={groups} path={path} label={navLabel} onNavigate={close} compact={compact}/><p className="admin-sidebar-foot">Academic advisory system</p></aside>
     <dialog ref={dialog} id="staff-mobile-menu" className="admin-drawer" aria-label={`${workspace} menu`} onClose={() => opener.current?.focus()} onKeyDown={event => {
       if (event.key !== 'Tab') return;
       const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], summary')].filter(control => control.getClientRects().length > 0);
@@ -77,8 +107,19 @@ export function StaffNavigationShell({ path, title, workspace, roleLabel, home, 
     </dialog>
     <div className="admin-main">
       <ViewAsBanner/>
-      <header className="admin-topbar"><div className="admin-topbar-title"><button ref={opener} type="button" className="admin-menu-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="staff-mobile-menu" onClick={() => dialog.current?.showModal()}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span className="admin-admin-badge">{roleLabel}</span></div>
-        <div className="admin-topbar-actions">{actions && <span className="admin-topbar-extra">{actions}</span>}<RoleSwitcher/><LogoutButton/></div>
+      <header ref={headerRef} className="admin-topbar">
+        {mobile
+          ? <button ref={opener} type="button" className="staff-icon-button admin-menu-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="staff-mobile-menu" onClick={() => dialog.current?.showModal()}><Icon name="menu"/></button>
+          : <button type="button" className="staff-icon-button admin-menu-button" aria-label="Toggle sidebar" aria-controls="staff-sidebar" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><Icon name="menu"/></button>}
+        {mobile && <AppLink href={home} className="staff-mobile-brand"><span className="admin-brand-mark" aria-hidden="true">SA</span><span className="staff-brand-name">Subject Advisors</span></AppLink>}
+        <div className="admin-topbar-actions">{actions && <span className="admin-topbar-extra">{actions}</span>}
+          {!mobile && <RoleSwitcher/>}
+          <div className="staff-account">
+            <button type="button" className="staff-account-toggle" aria-label={`${accountLabel} account`} aria-expanded={accountOpen} aria-controls="staff-account-menu" onClick={() => setAccountOpen(value => !value)}>
+              <span className="staff-avatar"><Icon name="user"/></span><span className="staff-account-name">{accountLabel}</span><Icon name="chevron"/></button>
+            {accountOpen && <div id="staff-account-menu" className="staff-account-menu"><strong>{accountLabel} account</strong><p>Subject Advisors</p>{mobile && <RoleSwitcher/>}<div className="staff-account-logout"><LogoutButton/></div></div>}
+          </div>
+        </div>
       </header>
       <main id="staff-content" tabIndex={-1} className="admin-content" aria-label={title}>{children}</main>
     </div>

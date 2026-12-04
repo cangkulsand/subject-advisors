@@ -10,5 +10,5 @@ const groups: StaffNavigationGroup[] = [
 ];
 
 export function AdminShell({ path, title, children, actions }: { path: string; title: string; children: ReactNode; actions?: ReactNode }) {
-  return <StaffNavigationShell path={path} title={title} workspace="Administration" roleLabel="System administrator" home="/admin" navLabel="Administration navigation" groups={groups} actions={actions}>{children}</StaffNavigationShell>;
+  return <StaffNavigationShell path={path} title={title} workspace="Administration" accountLabel="Admin" home="/admin" navLabel="Administration navigation" groups={groups} actions={actions}>{children}</StaffNavigationShell>;
 }

@@ -125,8 +125,9 @@ else {
       assert.equal(await sidebar.getByText('Forecast planning').count(), 0, 'no Forecast planning group heading');
       assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Offering Forecast', 'Student Picks', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
       assert.equal(await page.getByText('Forecast data setup', { exact: true }).count(), 0, 'no repeated setup card title');
-      assert.equal(await page.locator('.admin-topbar-title .admin-admin-badge').innerText(), 'Academic coordinator', 'the role badge replaces the Coordinator title');
-      assert.equal(await page.locator('.admin-topbar-title > span:not(.admin-admin-badge)').count(), 0, 'no plain Coordinator title');
+      // S4-P004-019: the role lives in the account button, as on the student bar.
+      assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
+      assert.equal((await page.getByRole('button', { name: 'Coordinator account', exact: true }).innerText()).trim(), 'Coordinator');
       const programme = page.getByLabel('Programme', { exact: true }), centre = page.getByLabel('Learning centre', { exact: true });
       assert.equal(await centre.isDisabled(), true);
       assert.deepEqual(await programme.locator('option').allInnerTexts(), ['Select a programme', 'SECJ · Bachelor of Computer Science (Software Engineering)', 'SECRH · Bachelor of Computer Science (Computer Networks and Security)']);

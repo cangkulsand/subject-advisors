@@ -139,6 +139,7 @@ Subject names are English; see `db/reference-data/subject-english-names.csv`.
 | P004 (coordinator) | **Coordinator AI advice hidden until Sprint 4:** the Offering Forecast advice panel is switched off by one constant (`advice-visibility.ts`); API and code stay | S4-P004-016 |
 | P004 (student) | **AI advice redesign:** one card with a set tile and one "Use these picks" button (with Undo), one subject list with short reasons and a Don't postpone badge, coordinator-check chips, model credit; Other options and the summary paragraph removed | S4-P004-017 |
 | P004 (student) | **"How the advice works" (i):** an i button on student AI advice opens five plain steps explaining how the rules pick the subjects | S4-P004-018 |
+| P004 (staff) | **Staff top bar like the student bar:** coordinator and admin get the sticky bar, a sidebar-to-icons toggle and an account menu with Sign out | S4-P004-019 |
 | P004 (M6) | Coordinator Offering History: `/coordinator/history` shows past semesters' Approved / Removed subjects and pick counts with "View students", within assigned scopes; read-only, frontend only | S3-P004-002 |
 | P004 (M6) | Coordinator menu: removed the planned Data Quality and Decision Audit pages; `/coordinator/data-quality` and `/coordinator/audit` now show "Page not found"; every Overview quick link opens a built page | S3-P004-003 |
 | Integration | Removed AI co-author trailers from `main` history (messages only; anyone with an older clone must reset `main` to `origin/main`) | S3-INT-001 |
