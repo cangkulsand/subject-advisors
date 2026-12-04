@@ -1,6 +1,6 @@
 # S4-P004-018: "How the advice works" (i) on student AI advice
 
-- **Status:** On branch `feat/student-advice-how`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-04.
 - **Owner request (2026-12-04):** "put i icon and display how rule is being made..simple front end student should understand".
 
 ## What changed
