@@ -1,6 +1,6 @@
 # S4-P004-017: Student AI advice redesign
 
-- **Status:** On branch `feat/student-advice-redesign`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-04.
 - **Owner request (2026-12-04):** "student semester offerings screen..ask fable to improve the ui for ai advice..the result look horrible ..fable create mock design..also remove other options below".
 - **Owner choices on the fable mock:**
   - drop the summary paragraph;
@@ -22,7 +22,7 @@
 - **Other options.**
 - **The AI summary paragraph:** it repeated the tile and the list, plus disclaimers.
 - **The per-line AI marks** and the "Differs / Matches your picks" chip.
-- **The long yellow warning box:** now a **Don't postpone** badge on the subject's row with one line, "Skip it and you finish N semesters later."
+- **The long yellow warning box:** now a **Don't postpone** badge on the subject's row with one line, "Skip it and you finish {semester}." (the finish semester without that subject)
 
 **Actions:**
 - "Get advice" before a result; "Thinking…" while loading.
@@ -50,6 +50,22 @@
 - **Filter:** `OFFERINGS_CHECK` was added to the offerings runner.
 
 Results:
-- offerings 69, integration 83;
+- offerings 70, integration 83;
 - `npm test` 2297, offerings unit;
 - lint, typecheck and `check:cloudflare` pass.
+
+## Review
+
+A fresh reviewer found four important issues, all fixed test-first:
+- **Stale "applied" state after saving:** "Added · Undo · Not saved yet." stayed after the picks were saved, and Undo then threw away the saved state. The applied state now holds only while the picks equal the advised set and are unsaved (the page passes `unsaved`), so a save, discard or hand edit ends it. Undo can no longer drop saved picks or later edits.
+- **Focus:** it fell to the page after Use these picks, Undo and Refresh. It now moves to Undo, back to Use these picks, and back to the Refresh button.
+- **320px header:** the header overflowed, and "AI advice" wrapped before a result. The header wraps again, and the title and button stay on one line. A check runs at 320px before a result.
+
+Minor fixes:
+- **Model credit:** shown only when an AI-written reason is on screen (the summary is no longer shown).
+- **Failed Refresh:** it keeps the earlier Undo.
+- **Warning line:** it gives the finish semester, because a semester count included Short semesters and overstated a one-year slip. The shared warning now carries `laterFinish`.
+
+Deferred minors:
+- `modelName` tidies only Claude names; others show their raw name, for example "gpt-6-luna".
+- The status live region still wraps the whole result, so a Refresh can read it all out.
