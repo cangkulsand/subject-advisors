@@ -3,7 +3,7 @@
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -72,6 +72,8 @@ else {
     await page.getByRole('button', { name: 'Upload and validate' }).click();
   }
   // S4-P004-009: each row has two toggle buttons, Approved and Not offered; pressing the pressed one again sets it back to Pending.
+  // S4-P004-013: the audit history is collapsed until opened.
+  const openAudit = async page => { const toggle = page.getByRole('button', { name: 'Audit history', exact: true }); if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click(); };
   const decision = (page, code) => page.getByRole('region', { name: 'Subjects table', exact: true }).getByRole('group', { name: `Decision for ${code}`, exact: true });
   async function pickAction(page, code, label) {
     const group = decision(page, code);
@@ -445,6 +447,7 @@ else {
       const post = state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions').at(-1);
       assert.equal(post.headers['x-view-as'], 'COORDINATOR;programme=5;centre=1');
       assert.ok(sent.length > 0 && sent.every(value => value === 'COORDINATOR;programme=5;centre=1'), 'every API call carries the view: ' + JSON.stringify(sent));
+      await openAudit(page);
       const first = page.getByRole('region', { name: 'Audit history table' }).locator('tbody tr').first();
       await first.getByText('Pending → Approved').waitFor();
       assert.match(await first.innerText(), /user_test · Admin/);
@@ -463,6 +466,10 @@ else {
       const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
       const subjects = page.getByRole('region', { name: 'Subjects table', exact: true }), removed = page.getByRole('region', { name: 'Not offered table' });
       const auditFirst = () => page.getByRole('region', { name: 'Audit history table' }).locator('tbody tr').first();
+      // S4-P004-013: the audit history starts collapsed; its heading opens it.
+      assert.equal(await page.getByRole('button', { name: 'Audit history', exact: true }).getAttribute('aria-expanded'), 'false');
+      assert.equal(await page.getByRole('region', { name: 'Audit history table' }).count(), 0, 'collapsed');
+      await openAudit(page);
       await pickAction(page, 'SECJ1013', 'Approved');
       await page.getByText('SECJ1013 approved.').waitFor();
       assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 101, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: null });
@@ -752,6 +759,7 @@ else {
       assert.deepEqual(await tab('All').evaluate(item => [...item.parentElement.querySelectorAll('button')].map(button => button.textContent)), ['All', 'Pending', 'Approved']);
       assert.equal(await tab('All').getAttribute('aria-pressed'), 'true');
       assert.equal(await menu(1).innerText(), 'Sort: Eligible to take', 'eligible students is the default sort');
+      assert.equal(await menu(1).evaluate(element => element.classList.contains('is-active')), false, 'the default sort is not highlighted (S4-P004-013)');
       assert.equal(await bar.getByRole('button', { name: 'Clear filters' }).count(), 0);
       assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECJ1013', 'SECD2523', 'SECJ2203'], 'subjects outside the snapshot come last');
       await tab('Pending').click(); assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523']);
@@ -766,6 +774,7 @@ else {
       await menu(0).click(); assert.equal(await page.getByRole('group', { name: 'Flags', exact: true }).count(), 0, 'no uncertain flag filter'); await page.keyboard.press('Escape');
       await choose(1, 'Sort by', 'Subject name'); assert.deepEqual(await subjectCodes(page), ['SECD2523', 'SCSJ1013', 'SECJ1013', 'SECJ2203']);
       await choose(1, 'Sort by', 'Subject code'); assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523', 'SECJ1013', 'SECJ2203']);
+      assert.equal(await menu(1).evaluate(element => element.classList.contains('is-active')), true, 'a chosen sort is highlighted');
       await bar.getByLabel('Search subjects').fill('SECD'); assert.deepEqual(await subjectCodes(page), ['SECD2523']);
       await bar.getByLabel('Search subjects').fill('zzz-no-match');
       await page.getByText('No subjects match these filters.').waitFor();
@@ -1210,6 +1219,13 @@ else {
       await cards.first().getByRole('link', { name: 'View SECJ · KL', exact: true }).waitFor();
       assert.equal(await page.getByRole('link', { name: /^Decide / }).count(), 0);
     });
+    await check('coordinator.css: colours come from tokens (S4-P004-013)', async () => {
+      const text = await readFile(new URL('../../apps/web/src/features/coordinator/coordinator.css', import.meta.url), 'utf8');
+      const start = text.indexOf('/* coordinator colour tokens */'), end = text.indexOf('/* end coordinator colour tokens */');
+      assert.ok(start >= 0 && end > start, 'one token block');
+      const outside = (text.slice(0, start) + text.slice(end)).match(/#[0-9a-fA-F]{3,8}/g)?.filter(hex => !/^#fff(fff)?$/i.test(hex)) ?? [];
+      assert.deepEqual(outside, [], 'hard-coded colours outside the token block');
+    });
     await check('overview: no assignment says how to get one (S4-P004-011)', async page => {
       await mock(page, { noAssignments: true }); await page.goto(base + '/coordinator');
       await page.getByText('You are not assigned to any programme and learning centre yet. Ask a system administrator to assign you in Coordinators.', { exact: true }).waitFor();
@@ -1256,6 +1272,12 @@ else {
       const table = page.getByRole('region', { name: 'Subjects table', exact: true });
       assert.ok(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no sideways scroll inside the table');
       if (width === 375) await page.screenshot({ path: shots + 'forecast-mobile.png', fullPage: true });
+      // S4-P004-013: Filter and Sort share one short row on phones; Sort shows just its value (the name keeps "Sort").
+      const bar = page.getByRole('search', { name: 'Filter and sort subjects' }), menus = bar.locator('button[aria-haspopup="menu"]');
+      const [filterBox, sortBox] = [await menus.nth(0).boundingBox(), await menus.nth(1).boundingBox()];
+      assert.ok(Math.abs(filterBox.y - sortBox.y) < 2, 'Filter and Sort on one row: ' + JSON.stringify([filterBox, sortBox]));
+      assert.equal(await menus.nth(1).evaluate(element => [...element.querySelectorAll('span')].filter(span => span.offsetWidth > 1 && !span.querySelector('span')).map(span => span.textContent).join('')), 'Eligible to take');
+      await bar.getByRole('button', { name: 'Sort: Eligible to take' }).waitFor();
       const row = page.locator('tr[data-subject="SECJ1013"]');
       for (const control of [row.getByRole('button', { name: 'View students for SECJ1013' }), decision(page, 'SECJ1013').getByRole('button', { name: 'Not offered', exact: true })]) {
         const box = await control.boundingBox(); assert.ok(box && box.x >= 0 && box.x + box.width <= width, 'inside the viewport');

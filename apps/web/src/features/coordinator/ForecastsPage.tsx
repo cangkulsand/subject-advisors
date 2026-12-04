@@ -180,17 +180,20 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
   {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${subjects.length}` : matching.length} subjects · Page {page} of {pages}</span><PagerButtons page={page} pages={pages} onPage={setPage}/></div>}</div>{side}{studentsDialog}{pickersDialog}{requestsDialog}</div>;
 }
 
+/** Audit history, collapsed until opened (S4-P004-013). */
 function AuditTable({ audit }: { audit: ReturnType<typeof usePagedList<OfferingDecisionAuditEntry>> }) {
-  return <section className="admin-card" aria-labelledby="coordinator-audit-heading">
-    <div className="admin-card-title"><div><h2 id="coordinator-audit-heading">Audit history</h2></div></div>
-    <Panel error={audit.error} retry={audit.retry} label="audit history">{audit.data && (audit.items.length === 0 ? <p className="admin-empty">No decisions recorded yet.</p> :
+  const [open, setOpen] = useState(false);
+  return <section className={'admin-card coordinator-audit' + (open ? ' is-open' : '')} aria-labelledby="coordinator-audit-heading">
+    <h2 id="coordinator-audit-heading" className="coordinator-audit-heading"><button type="button" aria-expanded={open} aria-controls={open ? 'coordinator-audit-body' : undefined} onClick={() => setOpen(value => !value)}>
+      Audit history<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button></h2>
+    {open && <div id="coordinator-audit-body"><Panel error={audit.error} retry={audit.retry} label="audit history">{audit.data && (audit.items.length === 0 ? <p className="admin-empty">No decisions recorded yet.</p> :
       <><div className="admin-table-scroll coordinator-table" role="region" aria-label="Audit history table" tabIndex={0}>
         <table><thead><tr><th scope="col">When</th><th scope="col">Change</th><th scope="col">Subject</th><th scope="col">By</th></tr></thead>
           <tbody>{audit.items.map(entry => <tr key={entry.auditId}><td>{when(entry.recordedAt)}</td><td>{statusLabels[entry.beforeStatus]} → {statusLabels[entry.afterStatus]}</td>
             <th scope="row"><strong>{entry.subjectName}</strong><span className="coordinator-subject-code">{entry.subjectCode}</span></th><td className="admin-actor">{entry.recordedBy}{entry.recordedByAdmin ? ' · Admin' : ''}</td></tr>)}</tbody></table></div>
         {audit.loadMoreError && <p className="admin-form-error" role="alert">{audit.loadMoreError}</p>}
         <LoadMore cursor={audit.cursor} busy={audit.loadingMore} onMore={() => void audit.more()} label="Load older entries"/></>)}
-    </Panel>
+    </Panel></div>}
   </section>;
 }
 
