@@ -1,6 +1,6 @@
 # S4-P004-013: Collapsible audit history, quieter default sort, colour tokens, one-row Filter/Sort on phones
 
-- **Status:** On branch `feat/coordinator-minors`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-04.
 - **Owner request (2026-12-04):** "proceed with not done", meaning the four items left over from S4-P004-012.
 
 ## What changed
