@@ -131,7 +131,7 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
 
   async function deleteSavedRecord(record: AcademicRecord) {
     if (record.semesterId !== null) {
-      setError('This older semester record cannot be cleared here because an undo cannot restore its semester. Ask the programme administrator for help.');
+      setError("This older record cannot be cleared here. Ask the admin.");
       setSelections(old => ({ ...old, [String(record.subjectId)]: selectionFor(record) }));
       return;
     }
@@ -182,12 +182,12 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
       }
       if (matches[0]!.semesterId !== null) {
         setSelections(old => ({ ...old, [key]: savedSelection }));
-        setError('This older semester record cannot be cleared here because an undo cannot restore its semester. Ask the programme administrator for help.');
+        setError("This older record cannot be cleared here. Ask the admin.");
         return;
       }
       if (matches[0]!.status === 'EXEMPTED' && matches[0]!.recognizedCredits !== matches[0]!.creditHours) {
         setSelections(old => ({ ...old, [key]: savedSelection }));
-        setError('This older exemption has a partial recognized-credit amount that Undo cannot restore under the current full-subject-credit rule. Ask the programme administrator for help.');
+        setError("This exemption has partial recognized credits that Undo can't restore. Ask the admin.");
         return;
       }
       setSelections(old => ({ ...old, [key]: null }));
@@ -217,7 +217,7 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
     if (!currentFor(details.subjectId)) { setError('This saved record is unavailable. Reload and try again.'); return; }
     const saved = currentFor(details.subjectId);
     if (saved?.status === 'EXEMPTED' && saved.recognizedCredits !== saved.creditHours) {
-      setError('This older exemption has partial recognized credits that cannot be changed by the current full-subject-credit rule. Ask the programme administrator for help.');
+      setError("This exemption has partial recognized credits that can't be changed here. Ask the admin.");
       return;
     }
     setSaving(true); setError('');
@@ -288,14 +288,14 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
   const partialLegacyExemption = detailsRecord?.status === 'EXEMPTED' && detailsRecord.recognizedCredits !== detailsRecord.creditHours;
 
   return <section className="p001" aria-label="Academic subject records">
+    <h1 className="p001-page-title">Subject records</h1>
 
     {error && !details && <p className="p001-alert" role="alert" tabIndex={-1} ref={alert}>{error}</p>}
     <RecordToastStack toasts={toasts} onDismiss={dismissToast} onExitAnimationEnd={onToastAnimationEnd} />
-    {!loaded && (error ? <button className="p001-action" type="button" onClick={() => setAttempt(n => n + 1)}>Retry loading records</button> : <p role="status">Loading your records…</p>)}
+    {!loaded && (error ? <button className="p001-action" type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button> : <p role="status">Loading…</p>)}
     {loaded && <RecordedCreditProgress subjects={options.subjects} records={records} totalCreditRequired={profile?.totalCreditRequired} />}
-    {loaded && options.subjects.length === 0 && <div className="p001-card" role="status"><h2>No subjects are configured</h2><p>Ask the maintainer to configure subjects for your selected programme.</p></div>}
+    {loaded && options.subjects.length === 0 && <div className="p001-card" role="status"><h2>No subjects yet</h2><p>Contact the admin.</p></div>}
     {loaded && options.subjects.length > 0 && <div className="p001-card">
-        <p className="p001-help">Taken and Exempted save immediately. Both use the configured subject credits. You can add a grade or remarks later in View details.</p>
       <div className="p001-record-tabs" role="tablist" aria-label="Subject categories" onKeyDown={moveTab}>
         {tabOrder.map(group => <button key={group} type="button" role="tab" id={tabId(group)} aria-controls={panelId(group)} aria-selected={activeTab === group} tabIndex={activeTab === group ? 0 : -1} onClick={() => setActiveTab(group)}>
           {tabName(group)} ({tabRows(group).length})
@@ -305,29 +305,30 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
         const rows = tabRows(group);
         const electiveGroups = group === 'CS_ELECTIVE' ? csElectiveGroups : group === 'UMUM' ? umumElectiveGroups : [];
         return <section key={group} className="p001-record-tabpanel" role="tabpanel" id={panelId(group)} aria-labelledby={tabId(group)} tabIndex={0} hidden={activeTab !== group}>
-          {!rows.length ? <p role="status">No {tabName(group).toLowerCase()} subjects are configured for this programme.</p> : group === 'CS_ELECTIVE' || group === 'UMUM' ?
-            electiveGroups.map(electiveGroup => <section key={electiveGroup.category} className="p001-elective-group" aria-label={electiveGroup.category}>
-              <h2>{electiveGroup.requiredSubjects === null
-                ? `${electiveGroup.category} — Selection rule not configured (${electiveGroup.availableSubjects} subjects)`
-                : `${electiveGroup.category} — Pilih ${electiveGroup.requiredSubjects} daripada ${electiveGroup.availableSubjects}`}</h2>
+          {!rows.length ? <p role="status">No subjects yet.</p> : group === 'CS_ELECTIVE' || group === 'UMUM' ?
+            // Student batch 1: the group name with a "2 of 4 chosen" chip; empty groups are hidden.
+            electiveGroups.filter(electiveGroup => electiveGroup.subjects.length > 0).map(electiveGroup => {
+              const chosen = electiveGroup.subjects.filter(row => (selections[String(row.subjectId)] ?? null) !== null).length;
+              return <section key={electiveGroup.category} className="p001-elective-group" aria-label={electiveGroup.category}>
+              <h2>{electiveGroup.category}{electiveGroup.requiredSubjects !== null && <span className="p001-group-chip">{chosen} of {electiveGroup.requiredSubjects} chosen</span>}</h2>
               {electiveGroup.subjects.length ? <SubjectRecordsTable rows={electiveGroup.subjects} selections={selections} onSelectionChange={changeSelection} pending={saving}
                 onDetails={(row, opener) => { const record = currentFor(Number(row.subjectId));
                   if (record) openDetails(record.subjectId, record.status, opener);
                 }}
                 />
-                : <p role="status">No subjects are currently configured in this group.</p>}
-            </section>) :
+                : null}
+            </section>; }) :
             <SubjectRecordsTable rows={rows} selections={selections} onSelectionChange={changeSelection} pending={saving}
               onDetails={(row, opener) => { const record = currentFor(Number(row.subjectId));
                 if (record) openDetails(record.subjectId, record.status, opener);
               }} />}
         </section>;
       })}
-      {undoRecords.map(undoRecord => <p key={undoRecord.recordId} className="p001-undo"><span>{undoRecord.subjectCode} was cleared.</span> <button className="p001-action" type="button" disabled={saving} onClick={() => { void undoClear(undoRecord); }}>Undo clear for {undoRecord.subjectCode}</button></p>)}
+      {undoRecords.map(undoRecord => <p key={undoRecord.recordId} className="p001-undo"><span>{undoRecord.subjectCode} cleared</span> <button className="p001-action" type="button" aria-label={`Undo clear for ${undoRecord.subjectCode}`} disabled={saving} onClick={() => { void undoClear(undoRecord); }}>Undo</button></p>)}
       {dirty && <div className="p001-actions"><button className="p001-cancel" type="button" disabled={saving} onClick={() => { setSelections({ ...initialSelections }); closeDetails(); setError(''); notify('Unsaved changes cancelled', 'info'); }}>Cancel changes</button><span className="p001-help">Unsaved changes</span></div>}
     </div>}
-    {loaded && duplicateGroups.length > 0 && <section className="p001-card" aria-label="Records needing reconciliation"><h2>Records needing reconciliation</h2><p>Multiple older records exist for these subjects. All are preserved and read-only here; no attempt is selected or combined.</p><ul>{duplicateGroups.flatMap(subject => matchesFor(subject.subjectId).map(record => <li key={record.recordId}>{record.subjectCode} — {labels[record.status]}, {record.recognizedCredits} recognized credits{record.grade ? `, grade ${record.grade}` : ''}{record.remarks ? `, ${record.remarks}` : ''}</li>))}</ul></section>}
-    {loaded && outsideRecords.length > 0 && <section className="p001-card" aria-label="Saved records outside this programme"><h2>Saved records outside this programme</h2><p>These records remain saved but are not part of the current subject list. Ask the maintainer for help before changing programmes.</p><ul>{outsideRecords.map(record => <li key={record.recordId}>{record.subjectCode} — {labels[record.status]}, {record.recognizedCredits} recognized credits{record.grade ? `, grade ${record.grade}` : ''}{record.remarks ? `, ${record.remarks}` : ''}</li>)}</ul></section>}
+    {loaded && duplicateGroups.length > 0 && <section className="p001-card" aria-label="Duplicate records"><h2>Duplicate records</h2><p>Ask the admin to fix these.</p><ul>{duplicateGroups.flatMap(subject => matchesFor(subject.subjectId).map(record => <li key={record.recordId}>{record.subjectCode} — {labels[record.status]}, {record.recognizedCredits} recognized credits{record.grade ? `, grade ${record.grade}` : ''}{record.remarks ? `, ${record.remarks}` : ''}</li>))}</ul></section>}
+    {loaded && outsideRecords.length > 0 && <section className="p001-card" aria-label="Other saved records"><h2>Other saved records</h2><p>Not in your programme. Ask the admin before changing programmes.</p><ul>{outsideRecords.map(record => <li key={record.recordId}>{record.subjectCode} — {labels[record.status]}, {record.recognizedCredits} recognized credits{record.grade ? `, grade ${record.grade}` : ''}{record.remarks ? `, ${record.remarks}` : ''}</li>)}</ul></section>}
     <dialog ref={detailDialog} className="p001-records-dialog" aria-labelledby="p001-record-detail-heading"
       onCancel={event => { event.preventDefault(); requestCloseDetails(); }}
       onClose={() => {
@@ -342,16 +343,14 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
         requestAnimationFrame(() => opener?.focus());
       }}>
       {details && <form className="p001-records-dialog__content" onSubmit={event => { void saveDetails(event); }} aria-busy={saving} aria-label="Record details editor">
-        <div className="p001-records-dialog__header"><h2 id="p001-record-detail-heading" ref={detailHeading} tabIndex={-1}>Edit saved record details</h2>
+        <div className="p001-records-dialog__header"><h2 id="p001-record-detail-heading" ref={detailHeading} tabIndex={-1}>Edit {options.subjects.find(subject => subject.subjectId === details.subjectId)?.subjectName ?? 'record'}</h2>
           <button className="p001-action p001-records-dialog__close" type="button" disabled={saving} aria-label="Close details" title="Close details" onClick={requestCloseDetails}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
         {error && <p className="p001-alert" role="alert" tabIndex={-1} ref={alert}>{error}</p>}
-        <p className="p001-help">{`Status: ${labels[details.status]}. Changing details keeps the saved status and subject.`}</p>
         <fieldset disabled={saving || partialLegacyExemption}><legend>{options.subjects.find(subject => subject.subjectId === details.subjectId)?.subjectCode ?? 'Subject'} details</legend><div className="p001-grid">
-          <label>Grade (optional)<input aria-label="Grade (optional)" maxLength={5} value={details.grade} onChange={event => setDetails(old => old ? { ...old, grade: event.target.value } : old)} /></label>
+           <label>Grade<input aria-label="Grade" maxLength={5} value={details.grade} onChange={event => setDetails(old => old ? { ...old, grade: event.target.value } : old)} /></label>
           {details.status === 'EXEMPTED' && <p>Subject credits: {options.subjects.find(subject => subject.subjectId === details.subjectId)?.creditHours ?? 'Unavailable'}{detailsRecord && `; saved recognized credits: ${detailsRecord.recognizedCredits}`}</p>}
         </div>
-        <label>{details.status === 'EXEMPTED' ? 'Exemption explanation (optional)' : 'Remarks (optional)'}<textarea aria-label={details.status === 'EXEMPTED' ? 'Exemption explanation' : 'Remarks (optional)'} maxLength={255} value={details.remarks} onChange={event => setDetails(old => old ? { ...old, remarks: event.target.value } : old)} /></label>
-        {details.status === 'EXEMPTED' && <p className="p001-help">Exempted records award the configured subject credits. Institutional approval is not verified here.</p>}
+        <label>{details.status === 'EXEMPTED' ? 'Reason' : 'Remarks'}<textarea aria-label={details.status === 'EXEMPTED' ? 'Reason' : 'Remarks'} maxLength={255} value={details.remarks} onChange={event => setDetails(old => old ? { ...old, remarks: event.target.value } : old)} /></label>
         {partialLegacyExemption && <p className="p001-help">This older partial-credit exemption is read-only because saving details would change its saved credits under the current rule.</p>}</fieldset>
         <div className="p001-actions"><button className="p001-primary" type="submit" disabled={saving || partialLegacyExemption}>Save details</button></div>
       </form>}

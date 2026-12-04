@@ -61,7 +61,7 @@ export function SubjectRecordsTable({
       {error && <p className="subject-records-table__error" role="alert">{error}</p>}
       <div className="subject-records-table__scroll" tabIndex={0} aria-label="Scrollable subject records table">
         <table>
-          <caption>Subject records</caption>
+          <caption className="p001-sr-only">Subject records</caption>
           <thead>
             <tr>
               <th scope="col">Subject code</th>
