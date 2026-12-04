@@ -363,8 +363,22 @@ function decideSubject(state, subjectId, status, importBatchId = 1, byAdmin = fa
   state.decisionAudit.unshift({ auditId: state.nextDecisionAudit++, scope: scopeOf, subjectId, subjectCode, subjectName, beforeStatus: before, afterStatus: status, importBatchId, affectedPicks, recordedBy: 'user_test', ...(byAdmin ? { recordedByAdmin: true } : {}), recordedAt: stamp });
   return { before, after: status, affectedPicks };
 }
+// Student Picks (S4-P004-015): 12 fictional students; three have no picks and DEMO Chen Lia is over the (lowered) limits.
+const pickRoster = [
+  ['Alya Rahim', [101, 107]], ['Ben Osei', []], ['Chen Lia', [101, 102, 103, 104, 105, 107]], ['Devi Nair', [103, 104]], ['Ethan Vale', [101]],
+  ['Farah Idris', []], ['Gabriel Tan', [102, 107]], ['Hana Sato', [104, 105, 106]], ['Imran Yusof', [101, 103]], ['Jia Wen Lo', [107]], ['Kofi Mensah', []], ['Lina Park', [105, 106]],
+].map(([studentName, picks], index) => ({ studentId: 41 + index, studentName: 'DEMO ' + studentName, matricNo: 'DEMO' + String(index + 1).padStart(4, '0'), email: `demo${index + 1}@student.example`, picks }));
+function studentPicks(state) {
+  const roster = state.pickRoster ?? pickRoster;
+  return {
+    scope: scopeOf, semester: { ...target, ...selectionWindow(state) }, phase: state.phase.toUpperCase(), asOf: generatedAt,
+    limits: state.noLimits ? null : { maxSubjects: 5, maxCredits: 15 }, emailsAvailable: !state.emailsUnavailable,
+    students: roster.map(student => ({ studentId: student.studentId, studentName: student.studentName, matricNo: student.matricNo, email: state.emailsUnavailable ? null : student.email,
+      picks: student.picks.map(id => { const [subjectCode, subjectName, creditHours] = decisionCatalogue.get(id); return { subjectId: id, subjectCode, subjectName, creditHours }; }) })),
+  };
+}
 function handleDecisions(state, route, method, url, headers, text) {
-  const match = /^offering-decisions(?:\/(audit)|\/(\d+)\/(pickers|requests|request-reply))?$/.exec(route);
+  const match = /^offering-decisions(?:\/(audit|students)|\/(\d+)\/(pickers|requests|request-reply))?$/.exec(route);
   if (!match) return null;
   const phase = state.phase.toUpperCase();
   // Subject requests (S4-P004-004): `subjectRequests` maps a subject to its requests; `requestReplies` holds declines.
@@ -393,6 +407,7 @@ function handleDecisions(state, route, method, url, headers, text) {
   if (method === 'GET') {
     const scope = scopeFromQuery(url);
     if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
+    if (match[1] === 'students') return ok(studentPicks(state));
     if (state.history && scope.targetSemesterId !== 2) return historyDecisions(state, scope, match[2] ? Number(match[2]) : null);
     if (match[1]) return ok(paginate(state.decisionAudit, url));
     if (match[2]) {

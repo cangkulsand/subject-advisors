@@ -9,6 +9,7 @@ import type {
 import type {
   DecideOfferingRequest, DecideOfferingResult, DecisionPickers, OfferingDecisionAuditEntry, OfferingDecisionSet, SubjectRequestList, SubjectRequestReply, RequestReplyInput,
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { StudentPicksList } from '../../../../../packages/shared/src/forecasting/student-picks';
 import type {
   ForecastRunDetail, GenerateRunRequest, RunSubjectStudents,
 } from '../../../../../packages/shared/src/forecasting/runs';
@@ -59,6 +60,8 @@ export interface CoordinatorClient {
   listDecisionAudit(scope: ForecastScope, page?: PageQuery, signal?: AbortSignal): Promise<Paginated<OfferingDecisionAuditEntry>>;
   /** Students who picked one decided subject (personal data, served no-store); 404 OFFERING_DECISION_NOT_FOUND when the subject has no decision. */
   getPickers(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<DecisionPickers>;
+  /** Every student of the scope with their picks for the target semester (S4-P004-015; personal data, no-store). */
+  getStudentPicks(scope: ForecastScope, signal?: AbortSignal): Promise<StudentPicksList>;
   /** Students who asked for one subject, highest priority first, and the decline if any (S4-P004-004; personal data, no-store). */
   getRequests(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<SubjectRequestList>;
   /** Decline (or edit the decline of) a subject's requests; returns the stored reply. */
@@ -110,6 +113,17 @@ function decisionSet(value: unknown) {
 function decideResult(value: unknown) {
   const item = requireKeys(value, ['subjectId', 'affectedPicks'], ['beforeStatus', 'afterStatus', 'phase'], []);
   return item as unknown as DecideOfferingResult;
+}
+function studentPicksList(value: unknown) {
+  const item = requireKeys(value, [], ['asOf', 'phase'], ['students']);
+  object(item.scope); object(item.semester);
+  if (typeof item.emailsAvailable !== 'boolean') invalid();
+  if (item.limits !== null) requireKeys(item.limits, ['maxSubjects', 'maxCredits'], [], []);
+  for (const student of item.students as unknown[]) {
+    const row = requireKeys(student, ['studentId'], ['studentName'], ['picks']);
+    for (const pick of row.picks as unknown[]) requireKeys(pick, ['subjectId', 'creditHours'], ['subjectCode', 'subjectName'], []);
+  }
+  return item as unknown as StudentPicksList;
 }
 function decisionPickers(value: unknown) {
   const item = requireKeys(value, ['subjectId', 'pickCount'], ['subjectCode', 'subjectName'], ['pickers']);
@@ -258,6 +272,7 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     },
     listDecisionAudit: async (scope, paging, signal) => page<OfferingDecisionAuditEntry>((await request(prefix + 'offering-decisions/audit' + scopeQuery(scope, paging), { method: 'GET' }, signal)).data, item => requireKeys(item, ['auditId'], ['beforeStatus', 'afterStatus', 'recordedAt'], [])),
     getPickers: async (scope, subjectId, signal) => decisionPickers((await request(prefix + 'offering-decisions/' + subjectId + '/pickers' + scopeQuery(scope), { method: 'GET' }, signal)).data),
+    getStudentPicks: async (scope, signal) => studentPicksList((await request(prefix + 'offering-decisions/students' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     getRequests: async (scope, subjectId, signal) => requestList((await request(prefix + 'offering-decisions/' + subjectId + '/requests' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     setRequestReply: async (scope, subjectId, remark) => {
       const body: RequestReplyInput = { scope: plainScope(scope), remark };

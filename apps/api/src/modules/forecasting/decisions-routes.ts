@@ -6,12 +6,13 @@ import {
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import { compareRequestPriority, SUBJECT_REQUEST_REMARK_MAX } from '../../../../../packages/shared/src/offerings/subject-requests';
 import { RUN_LIMITS } from '../../../../../packages/shared/src/forecasting/runs';
+import type { StudentPicksList } from '../../../../../packages/shared/src/forecasting/student-picks';
 import type { ForecastingDependencies, PortalContact } from './contracts';
 import { ForecastingError } from './errors';
 import { bad, decodeCursor, encodeCursor, methodNotAllowed, onlyParameters, positive, readJson } from './http';
 import { resolveSemesterWindow } from './semester-window';
 
-export const DECISION_ROUTE = /^offering-decisions(?:\/(audit)|\/([1-9]\d*)\/(pickers|requests|request-reply))?$/;
+export const DECISION_ROUTE = /^offering-decisions(?:\/(audit|students)|\/([1-9]\d*)\/(pickers|requests|request-reply))?$/;
 const DECISION_KEYS = ['scope', 'subjectId', 'status', 'expectedStatus', 'importBatchId'];
 const now = (deps: ForecastingDependencies) => (deps.now ?? (() => new Date()))();
 
@@ -129,6 +130,27 @@ async function pickers(url: URL, subjectId: number, deps: ForecastingDependencie
   return authJson({ data });
 }
 
+/** Student Picks (S4-P004-015): the scope's roster with each student's picks for the target semester. Read-only. */
+async function studentPicks(url: URL, deps: ForecastingDependencies, actor: string): Promise<Response> {
+  onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId']);
+  const scope = queryScope(url);
+  await requireScope(deps, actor, scope);
+  const [window, { limits, students }] = await Promise.all([resolveSemesterWindow(deps, scope.targetSemesterId), deps.decisions.studentPicks(scope)]);
+  // Same contact merge as the pickers list: a failed lookup keeps the list usable without emails.
+  let contacts = new Map<number, PortalContact>(), emailsAvailable = true;
+  if (students.length && deps.portalContacts) {
+    try { ({ contacts, emailsAvailable } = await deps.portalContacts(students.map((student) => student.studentId))); } catch { emailsAvailable = false; }
+  }
+  const data: StudentPicksList = {
+    scope, semester: window.semester, phase: window.phase, asOf: now(deps).toISOString(), limits, emailsAvailable,
+    students: students.map((student) => {
+      const contact = contacts.get(student.studentId);
+      return { studentId: student.studentId, studentName: student.studentName, matricNo: student.matricNo ?? contact?.matricNo ?? null, email: contact?.email ?? null, picks: student.picks };
+    }),
+  };
+  return authJson({ data });
+}
+
 /** The subject from the programme catalogue; requests may name a subject without a decision. */
 async function catalogueSubject(deps: ForecastingDependencies, scope: ForecastScope, subjectId: number) {
   const catalogue = await deps.repository.catalogue(scope.programmeId);
@@ -191,9 +213,9 @@ export async function handleDecisionRoute(route: string, request: Request, url: 
     if (method !== 'GET') return methodNotAllowed(['GET']);
     return match[3] === 'requests' ? await requestList(url, subjectId, deps, actor) : await pickers(url, subjectId, deps, actor);
   }
-  if (match[1] === 'audit') {
+  if (match[1]) {
     if (method !== 'GET') return methodNotAllowed(['GET']);
-    return await auditPage(url, deps, actor);
+    return match[1] === 'students' ? await studentPicks(url, deps, actor) : await auditPage(url, deps, actor);
   }
   if (method === 'GET') return await read(url, deps, actor);
   if (method !== 'POST') return methodNotAllowed(['GET', 'POST']);

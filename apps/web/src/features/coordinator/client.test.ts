@@ -211,6 +211,23 @@ it('keeps the DECISION_STALE code and reads the decision audit', async () => {
   expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/offering-decisions/audit?programmeId=5&learningCentreId=1&targetSemesterId=2&limit=20');
 });
 
+it('reads the student picks of a scope and rejects a malformed student (S4-P004-015)', async () => {
+  const body = { scope, semester: {}, phase: 'OPEN', asOf: '2026-11-01T00:00:00Z', limits: { maxSubjects: 5, maxCredits: 15 }, emailsAvailable: true,
+    students: [{ studentId: 3, studentName: 'Aisyah', matricNo: null, email: null, picks: [{ subjectId: 7, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', creditHours: 3 }] }] };
+  const fetcher = vi.fn<Fetch>(async () => reply(body)); vi.stubGlobal('fetch', fetcher);
+  expect(await client().getStudentPicks(scope)).toMatchObject({ students: [{ studentId: 3, picks: [{ subjectCode: 'SECJ1013' }] }] });
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/offering-decisions/students?programmeId=5&learningCentreId=1&targetSemesterId=2');
+  vi.stubGlobal('fetch', vi.fn(async () => reply({ ...body, students: [{ studentId: 3, studentName: 'Aisyah', picks: [{ subjectId: 7 }] }] })));
+  await expect(client().getStudentPicks(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  // Review fix: the page reads phase, semester and limits too.
+  for (const broken of [{ ...body, phase: undefined }, { ...body, semester: undefined }, { ...body, limits: { maxSubjects: 5 } }]) {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(broken)));
+    await expect(client().getStudentPicks(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  }
+  vi.stubGlobal('fetch', vi.fn(async () => reply({ ...body, limits: null })));
+  expect((await client().getStudentPicks(scope)).limits).toBeNull();
+});
+
 it('reads the pickers of a subject and rejects a body without the list', async () => {
   const body = { scope, subjectId: 7, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', pickCount: 1, emailsAvailable: true, pickers: [{ studentId: 3, studentName: 'Aisyah', matricNo: null, email: 'a@graduate.utm.my' }] };
   const fetcher = vi.fn<Fetch>(async () => reply(body)); vi.stubGlobal('fetch', fetcher);
