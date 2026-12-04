@@ -75,8 +75,9 @@ else {
       const state = await mock(page); await page.goto(base + '/admin'); await page.getByRole('heading', { name: 'Assigned roles' }).waitFor();
       assert.equal(await page.getByRole('navigation', { name: 'Breadcrumb' }).count(), 0, 'no breadcrumb on staff pages');
       assert.equal(await page.getByText('ADMIN WORKSPACE', { exact: true }).count(), 0, 'no workspace eyebrow');
-      assert.equal(await page.locator('.admin-topbar-title .admin-admin-badge').innerText(), 'System administrator', 'the role badge is the top-bar title');
-      assert.equal(await page.locator('.admin-topbar-actions .admin-admin-badge').count(), 0, 'the badge is not repeated');
+      // S4-P004-019: the role lives in the account button, as on the student bar; no badge.
+      assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
+      assert.equal((await page.getByRole('button', { name: 'Admin account', exact: true }).innerText()).trim(), 'Admin');
       assert.deepEqual(await page.locator('.admin-sidebar summary').allInnerTexts().then(list => list.map(text => text.replace(/[^A-Za-z ]/g, '').trim())), ['Academic setup'], 'only Academic setup keeps a group heading; no Workspace heading');
       assert.equal(await page.locator('.admin-sidebar').getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption');
       assert.ok((await page.locator('.admin-metrics').innerText()).includes('23'));
@@ -144,6 +145,51 @@ else {
       assert.equal(await page.getByRole('combobox', { name: 'Workspace view' }).inputValue(), 'COORDINATOR');
       assert.equal(await page.getByRole('heading', { name: 'Academic profile setup' }).count(), 0);
     });
+    for (const [path, heading, short] of [['/admin', 'Assigned roles', 'Admin'], ['/coordinator', 'Overview', 'Coordinator']]) {
+      await check('top bar matches the student bar on desktop: ' + short + ' (S4-P004-019)', async page => {
+        await mock(page); await page.goto(base + path); await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+        const header = page.locator('header.admin-topbar');
+        assert.equal(await header.evaluate(element => getComputedStyle(element).position), 'sticky', 'the bar stays on top');
+        // Account button: avatar and short role; the menu holds the account name and Sign out.
+        const account = header.getByRole('button', { name: short + ' account', exact: true });
+        assert.equal((await account.innerText()).trim(), short);
+        assert.equal(await account.getAttribute('aria-expanded'), 'false');
+        assert.equal(await page.getByRole('button', { name: 'Sign out', exact: true }).count(), 0, 'Sign out sits in the account menu');
+        assert.equal(await header.getByRole('combobox', { name: 'Workspace view' }).count(), 1, 'role switch in the bar on desktop');
+        await account.click();
+        const menu = page.locator('#staff-account-menu');
+        assert.match(await menu.innerText(), new RegExp('^' + short + ' account\\s+Subject Advisors'));
+        await menu.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+        await page.keyboard.press('Escape'); assert.equal(await menu.count(), 0, 'Escape closes the menu');
+        await account.click(); await page.getByRole('heading', { name: heading, exact: true }).click(); assert.equal(await menu.count(), 0, 'a click outside closes the menu');
+        // The menu button shrinks the sidebar to icons and back.
+        const toggle = header.getByRole('button', { name: 'Toggle sidebar', exact: true }), sidebar = page.locator('.admin-sidebar');
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+        await toggle.click(); assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+        await page.waitForFunction(() => document.querySelector('.admin-sidebar').getBoundingClientRect().width <= 100, null, { timeout: 3000 }); // after the .3s slide
+        const link = sidebar.getByRole('link', { name: 'Overview', exact: true });
+        assert.equal(await link.getAttribute('title'), 'Overview'); assert.equal(await link.locator('span').isVisible(), false);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.screenshot({ path: '.wrangler/staff-menu-review/' + short.toLowerCase() + '-compact.png' });
+        await toggle.click(); await page.waitForFunction(() => document.querySelector('.admin-sidebar').getBoundingClientRect().width >= 240, null, { timeout: 3000 }); await page.mouse.move(900, 600);
+        await page.screenshot({ path: '.wrangler/staff-menu-review/' + short.toLowerCase() + '-desktop.png' });
+      });
+      await check('top bar matches the student bar on phones: ' + short + ' (S4-P004-019)', async page => {
+        await mock(page); await page.goto(base + path); await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+        const header = page.locator('header.admin-topbar');
+        assert.equal(await header.getByRole('button', { name: 'Toggle sidebar' }).count(), 0);
+        const [menu, brand, account] = [header.getByRole('button', { name: 'Open navigation' }), header.getByRole('link', { name: 'Subject Advisors' }), header.getByRole('button', { name: short + ' account', exact: true })];
+        const boxes = await Promise.all([menu, brand, account].map(item => item.boundingBox()));
+        for (const box of boxes) assert.ok(box && Math.abs((box.y + box.height / 2) - (boxes[0].y + boxes[0].height / 2)) < 12, 'menu, brand and account on one row');
+        assert.ok((await header.boundingBox()).height <= 84);
+        assert.equal((await account.innerText()).trim(), '', 'avatar only on phones');
+        assert.equal(await header.getByRole('combobox', { name: 'Workspace view' }).count(), 0, 'role switch moves into the account menu');
+        await account.click();
+        await page.locator('#staff-account-menu').getByRole('combobox', { name: 'Workspace view' }).waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.screenshot({ path: '.wrangler/staff-menu-review/' + short.toLowerCase() + '-phone-account.png' });
+      }, 375);
+    }
     await check('guarded staff boundaries deny incompatible roles and unknown nested paths', async page => {
       for (const [role, path, expected] of [
         ['STUDENT', '/admin', 'does not have access'], ['STUDENT', '/coordinator', 'does not have access'],
