@@ -37,6 +37,8 @@ export interface FilterGroup {
   id: string; heading: string; value: string; options: ToolbarOption[];
   /** Label of the empty value (default "All"); noAll removes the empty option (sort groups). */
   allLabel?: string; noAll?: boolean; onChange: (value: string) => void;
+  /** The value that counts as "not changed" for a noAll group (default: its first option); it is not highlighted. */
+  defaultValue?: string;
 }
 
 export function FilterMenu({ label = 'Filter', icon = 'filter', groups, showValue = false, align = 'start' }: { label?: string; icon?: 'filter' | 'sort'; groups: FilterGroup[]; showValue?: boolean; align?: 'start' | 'end' }) {
@@ -44,7 +46,12 @@ export function FilterMenu({ label = 'Filter', icon = 'filter', groups, showValu
   const full = (group: FilterGroup) => (group.noAll ? [] : [{ value: '', label: group.allLabel ?? 'All' }]).concat(group.options);
   const active = groups.flatMap(group => group.value !== '' || group.noAll ? [{ group, option: full(group).find(option => option.value === group.value) }] : []);
   const first = active[0]?.option;
-  const text = active.length === 0 ? label : active.length === 1 && first ? (showValue ? `${label}: ${first.label}` : first.label) : `${label}: ${active.length} selected`;
+  // A noAll group (sort) at its default is shown but not highlighted (S4-P004-013).
+  const changed = groups.some(group => group.noAll ? group.value !== (group.defaultValue ?? group.options[0]?.value) : group.value !== '');
+  // On phones the label prefix ("Sort: ") and an idle "Filter" collapse to the icon; the accessible name keeps them.
+  const text = active.length === 0 ? <span className="tt-menu-label">{label}</span>
+    : active.length === 1 && first ? (showValue ? <><span className="tt-menu-label">{label}: </span><span>{first.label}</span></> : <span>{first.label}</span>)
+    : <span>{`${label}: ${active.length} selected`}</span>;
   useEffect(() => {
     if (!open) return;
     const outside = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
@@ -67,12 +74,12 @@ export function FilterMenu({ label = 'Filter', icon = 'filter', groups, showValu
     else if (event.key === 'End') { event.preventDefault(); list[list.length - 1]?.focus(); }
   };
   return <div className={`tt-menu tt-menu-${align}`} ref={root}>
-    <button type="button" ref={button} className={`tt-menu-button${active.length ? ' is-active' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+    <button type="button" ref={button} className={`tt-menu-button${changed ? ' is-active' : ''}${active.length === 0 ? ' is-idle' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
       onClick={() => open ? close(false) : openMenu()}
       onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); openMenu(); } else if (event.key === 'ArrowUp') { event.preventDefault(); openMenu(true); } else if (event.key === 'Escape' && open) close(true); }}>
       {icon === 'sort' ? <Svg><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></Svg> : <Svg><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></Svg>}
       <span>{text}</span>
-      <Svg><path d="m6 9 6 6 6-6"/></Svg>
+      <span className="tt-menu-chevron" aria-hidden="true"><Svg><path d="m6 9 6 6 6-6"/></Svg></span>
     </button>
     {open && <div className="tt-popover" id={menuId} role="menu" aria-label={label} onKeyDown={onMenuKey}>
       {groups.map(group => <div className="tt-group" role="group" aria-label={group.heading} key={group.id}>

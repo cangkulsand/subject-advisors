@@ -16,6 +16,7 @@
 .table-toolbar .tt-menu { position: relative; }
 .table-toolbar .tt-menu-button { display: inline-flex; align-items: center; gap: 8px; height: var(--control-min-height); min-height: var(--control-min-height); padding: 0 14px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; color: var(--color-heading); font: inherit; font-size: var(--font-size-control); font-weight: 500; cursor: pointer; white-space: nowrap; max-width: 100%; }
 .table-toolbar .tt-menu-button > span { overflow: hidden; text-overflow: ellipsis; }
+.table-toolbar .tt-menu-chevron { display: inline-flex; flex: none; overflow: visible; }
 .table-toolbar .tt-menu-button:hover { background: #f9fafb; }
 .table-toolbar .tt-menu-button.is-active { border-color: var(--color-brand); }
 .table-toolbar .tt-popover { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; box-sizing: border-box; width: 12rem; max-width: calc(100vw - 32px); max-height: min(70vh, 26rem); overflow-y: auto; padding: 6px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 12px 16px -4px rgba(16, 24, 40, 0.1), 0 4px 6px -2px rgba(16, 24, 40, 0.05); }
@@ -33,6 +34,10 @@
   .table-toolbar .tt-segment { padding: 0 4px; flex: 1 1 auto; }
   .table-toolbar .tt-search { order: 5; flex: 1 1 100%; min-width: 0; }
   .table-toolbar .tt-menu-button { max-width: calc(100vw - 32px); }
+  /* One short Filter/Sort row on phones (S4-P004-013): an idle menu shows its icon; "Sort: " and the chevron hide. */
+  .table-toolbar .tt-menu-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .table-toolbar .tt-menu-chevron { display: none; }
+  .table-toolbar .tt-menu-button.is-idle { justify-content: center; gap: 0; min-width: var(--control-min-height); padding: 0 12px; }
 }
 /* Optional date fields next to the tabs (audit log): same height and type as the other toolbar controls. */
 .table-toolbar .tt-date { display: flex; align-items: center; gap: 8px; color: var(--color-body); font-size: var(--font-size-label); font-weight: 500; }
