@@ -1,6 +1,6 @@
 # S4-P004-019: Staff top bar matches the student bar
 
-- **Status:** On branch `feat/staff-topbar`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-04.
 - **Owner request (2026-12-04):** "checkout navbar of coordinator and admin..it should be the same as student".
 - **Owner choice:** no dark-mode button for staff. Staff pages have no dark colours yet, so that would be a separate job.
 
