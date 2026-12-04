@@ -95,7 +95,7 @@ function Picks({ client, scope, scopeFields }: { client: CoordinatorClient; scop
         : <div className="admin-table-scroll coordinator-table coordinator-cards coordinator-picks" role="region" aria-label="Student picks table" tabIndex={0}>
           <table><thead><tr><th scope="col">Student</th><th scope="col">Picked</th><th scope="col">Subjects</th><th scope="col">Credits</th><th scope="col"><span className="admin-sr-only">Details</span></th></tr></thead>
             <tbody>{shown.map(row => <StudentRow key={row.studentId} row={row} limits={data.limits} open={open === row.studentId} onToggle={() => setOpen(value => value === row.studentId ? null : row.studentId)}/>)}</tbody></table></div>}
-      {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${students.length}` : matching.length} students · Page {current} of {pages}</span><PagerButtons page={current} pages={pages} onPage={setPage}/></div>}
+      {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${students.length}` : matching.length} students · Page {current} of {pages}</span><PagerButtons page={current} pages={pages} onPage={setPage} noun="page"/></div>}
     </>}</Panel>
   </section>;
 }

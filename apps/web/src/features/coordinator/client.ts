@@ -115,9 +115,10 @@ function decideResult(value: unknown) {
   return item as unknown as DecideOfferingResult;
 }
 function studentPicksList(value: unknown) {
-  const item = requireKeys(value, [], ['asOf'], ['students']);
-  object(item.scope);
+  const item = requireKeys(value, [], ['asOf', 'phase'], ['students']);
+  object(item.scope); object(item.semester);
   if (typeof item.emailsAvailable !== 'boolean') invalid();
+  if (item.limits !== null) requireKeys(item.limits, ['maxSubjects', 'maxCredits'], [], []);
   for (const student of item.students as unknown[]) {
     const row = requireKeys(student, ['studentId'], ['studentName'], ['picks']);
     for (const pick of row.picks as unknown[]) requireKeys(pick, ['subjectId', 'creditHours'], ['subjectCode', 'subjectName'], []);

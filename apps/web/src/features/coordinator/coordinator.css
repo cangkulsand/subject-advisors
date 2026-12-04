@@ -485,6 +485,7 @@
   .admin-shell .coordinator-cards.coordinator-picks tbody tr[data-student] th[scope="row"] { padding-right: 56px; }
   .admin-shell .coordinator-cards.coordinator-picks tbody td:nth-child(2) { grid-column: 1 / -1; }
   .admin-shell .coordinator-cards.coordinator-picks td.coordinator-picks-toggle { position: absolute; top: 10px; right: 10px; width: auto; }
-  .admin-shell .coordinator-cards.coordinator-picks tbody tr.coordinator-picks-detail { display: block; margin-top: -10px; padding: 0 14px 14px; border-top: 0; border-radius: 0 0 12px 12px; }
+  /* Beats the shared card rule's :nth-child(even) and :hover selectors, whatever the detail row's position (review fix). */
+  .admin-shell .coordinator-table.coordinator-cards.coordinator-picks tbody tr.coordinator-picks-detail:is(:nth-child(n), :hover) { display: block; margin-top: -10px; padding: 0 14px 14px; border-top: 0; border-radius: 0 0 12px 12px; }
   .admin-shell .coordinator-cards.coordinator-picks tbody tr.coordinator-picks-detail > td { display: block; grid-column: 1 / -1; width: 100%; padding: 0; background: transparent; }
 }

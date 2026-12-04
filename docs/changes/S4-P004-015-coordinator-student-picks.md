@@ -30,7 +30,9 @@
   - "Over limit" and "Near graduation" tiles: the owner chose Picked / Not picked only for now.
 
 **API:** `GET /api/coordinator/offering-decisions/students?programmeId&learningCentreId&targetSemesterId`.
-- **Students:** the roster comes from student profiles in the programme and centre, so students without picks are listed. Their picks come from `semester_offering` for the target semester.
+- **Students:** the roster comes from student profiles in the programme and centre, so students without picks are listed.
+  - Only students with an ACTIVE access assignment holding the STUDENT role, the same rule as the live forecast.
+  - Their picks come from `semester_offering` for the target semester, limited to the student's own curriculum.
 - **Limits:** from `academic_semester`.
 - **Emails:** merged the same way as the "Picked by" list. A failed lookup still returns the rows, with `emailsAvailable: false`.
 - **Access:** coordinator-scoped (403 outside the assignment), GET only, exact query parameters, `no-store`. No migration.
@@ -60,4 +62,27 @@
 - **Menu:** the menu lists now include Student Picks.
 
 Results:
-- <!-- results -->
+- coordinator 89 (81 plus 8 new), admin 84, integration 83;
+- `npm test` 2296;
+- lint, typecheck and `check:cloudflare` pass.
+- The first admin run failed once in the academic-structure checks (untouched here); the rerun passed 84.
+
+## Review
+
+A fresh reviewer found no critical issues and one important one, now fixed:
+- **Inactive students:** the roster listed every profile, including suspended accounts and profiles without the STUDENT role. That inflated "Not picked" and showed their contact details.
+  - **Fix:** the roster now uses the forecast's ACTIVE STUDENT rule.
+  - **Checked:** read-only on the Neon dev branch (all 156 profiles there are active students, and the query runs).
+  - **Database test:** the case was added for suspended and role-less students. It runs only with a disposable test database, so it was not run here.
+
+Minor fixes from the same review:
+- **Programme changes:** picks from an old curriculum no longer show after a programme change.
+- **Phones:** the opened detail row keeps its style whatever its position. This is tested.
+- **Response check:** the client rejects a response missing `phase` or `semester`, or with malformed `limits`. This is tested.
+- **Paging:** 25 per page, and a filter goes back to page 1. This is tested; the pager buttons now say "Previous page" and "Next page".
+
+Deferred minors:
+- Every load fetches all of the roster's emails, though only an opened row shows one.
+- On desktop, opening a row flips the zebra striping of the rows below it.
+- The test fake keys the roster by semester; the SQL does not.
+- There is no "no target semester" check specific to this page; the shared scope fields cover it.

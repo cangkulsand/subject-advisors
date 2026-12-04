@@ -113,15 +113,19 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
     }),
 
     // Student Picks (S4-P004-015): the roster comes from the profiles, so students who picked nothing are listed too.
+    // Same students as the live forecast: an ACTIVE access assignment holding the STUDENT role (review fix). Picks only count
+    // from the student's own curriculum, so a programme change after selection closed cannot show the old programme's subjects.
     studentPicks: (scope) => guarded(async () => {
       const [rows, semester] = await Promise.all([
         query(`SELECT p.student_id, p.student_name, p.matric_no, s.subject_id, s.subject_code, s.subject_name, s.credit_hours
           FROM public.student_profile p
           JOIN public.curriculum c ON c.curriculum_id = p.curriculum_id
           LEFT JOIN public.semester_offering o ON o.student_id = p.student_id AND o.semester_id = $3::integer
-          LEFT JOIN public.curriculum_subject cs ON cs.curriculum_subject_id = o.curriculum_subject_id
+          LEFT JOIN public.curriculum_subject cs ON cs.curriculum_subject_id = o.curriculum_subject_id AND cs.curriculum_id = p.curriculum_id
           LEFT JOIN public.subject s ON s.subject_id = cs.subject_id
           WHERE c.programme_id = $1::integer AND p.learning_centre_id = $2::integer
+            AND EXISTS (SELECT 1 FROM public.user_access_assignment ua JOIN public.user_role_assignment ur ON ur.access_assignment_id = ua.access_assignment_id
+              WHERE ua.clerk_user_id = p.clerk_user_id AND ua.access_status = 'ACTIVE' AND ur.app_role = 'STUDENT')
           ORDER BY p.student_name, p.student_id, s.subject_code`, [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]),
         query('SELECT max_subjects, max_credits FROM public.academic_semester WHERE semester_id = $1::integer', [scope.targetSemesterId]),
       ]);

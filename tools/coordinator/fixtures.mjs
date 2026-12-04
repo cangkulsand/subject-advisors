@@ -363,7 +363,7 @@ function decideSubject(state, subjectId, status, importBatchId = 1, byAdmin = fa
   state.decisionAudit.unshift({ auditId: state.nextDecisionAudit++, scope: scopeOf, subjectId, subjectCode, subjectName, beforeStatus: before, afterStatus: status, importBatchId, affectedPicks, recordedBy: 'user_test', ...(byAdmin ? { recordedByAdmin: true } : {}), recordedAt: stamp });
   return { before, after: status, affectedPicks };
 }
-// Student Picks (S4-P004-015): 12 fictional students; three have no picks and DEMO Student 04 is over the (lowered) limits.
+// Student Picks (S4-P004-015): 12 fictional students; three have no picks and DEMO Chen Lia is over the (lowered) limits.
 const pickRoster = [
   ['Alya Rahim', [101, 107]], ['Ben Osei', []], ['Chen Lia', [101, 102, 103, 104, 105, 107]], ['Devi Nair', [103, 104]], ['Ethan Vale', [101]],
   ['Farah Idris', []], ['Gabriel Tan', [102, 107]], ['Hana Sato', [104, 105, 106]], ['Imran Yusof', [101, 103]], ['Jia Wen Lo', [107]], ['Kofi Mensah', []], ['Lina Park', [105, 106]],

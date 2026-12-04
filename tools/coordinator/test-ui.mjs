@@ -1465,6 +1465,18 @@ else {
       assert.equal(await page.getByText(/Max \d+ subjects/).count(), 0);
       assert.equal(await page.locator('.coordinator-picks-count.is-over').count(), 0);
     });
+    await check('student picks: 25 per page; a filter goes back to page 1 (S4-P004-015)', async page => {
+      const pickRoster = Array.from({ length: 30 }, (_, index) => ({ studentId: 100 + index, studentName: 'DEMO Student ' + String(index + 1).padStart(2, '0'), matricNo: 'DEMO9' + String(index).padStart(3, '0'), email: null, picks: index % 3 ? [101] : [] }));
+      await mock(page, { seed: 'decided', phase: 'open', pickRoster }); await page.goto(base + picksUrl); await pickRows(page).first().waitFor();
+      assert.equal(await pickRows(page).count(), 25);
+      await page.getByText('30 students · Page 1 of 2', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Next page' }).click();
+      assert.deepEqual(await pickNames(page), ['DEMO Student 26', 'DEMO Student 27', 'DEMO Student 28', 'DEMO Student 29', 'DEMO Student 30']);
+      const bar = page.getByRole('search', { name: 'Filter student picks' });
+      await bar.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Picked/ }).click();
+      assert.equal(await pickRows(page).count(), 20, 'back to page 1 with the 20 picked students');
+      assert.equal(await page.getByText(/Page \d+ of/).count(), 0, 'one page');
+    });
     await check('student picks: no assignment says how to get one (S4-P004-015)', async page => {
       await mock(page, { noAssignments: true }); await page.goto(base + '/coordinator/student-picks');
       await page.getByText('You are not assigned to any programme and learning centre yet.', { exact: false }).first().waitFor();
@@ -1476,6 +1488,8 @@ else {
       assert.ok(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no sideways scroll inside the table');
       await page.getByRole('button', { name: 'Show subjects for DEMO Alya Rahim', exact: true }).click();
       assert.ok(await noOverflow(page));
+      // Review fix: the opened detail row keeps its own style whatever its position.
+      assert.equal(await page.locator('tr.coordinator-picks-detail').evaluate(row => getComputedStyle(row).display), 'block');
       // The opened subject list uses the card's full width.
       const card = await pickRows(page).first().boundingBox(), list = await page.locator('.coordinator-picks-detail ul').boundingBox();
       assert.ok(list.width >= card.width * 0.8, 'detail list width ' + list.width + ' of ' + card.width);

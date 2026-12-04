@@ -486,13 +486,21 @@ describe.skipIf(!databaseUrl)('UC20 import repository on PostgreSQL (disposable 
       const pickers = await handleForecastingRequest(new Request(base + `offering-decisions/${ids.s101}/pickers?programmeId=${ids.programme}&learningCentreId=${ids.centre}&targetSemesterId=${ids.target}`), deps) as Response;
       expect(pickers.headers.get('cache-control')).toBe('no-store');
       expect((await pickers.json()).data).toMatchObject({ pickCount: 1, pickers: [{ studentId: here, studentName: 'Picker Here' }] });
-      // Student Picks (S4-P004-015): the roster lists students with and without picks; other centres and other semesters stay out.
-      const idle = await student('Picker Idle', ids.centre);
+      // Student Picks (S4-P004-015): the roster lists active students with and without picks; other centres, other semesters,
+      // suspended accounts and profiles without the STUDENT role stay out.
+      const access = async (studentId: number, status: 'ACTIVE' | 'SUSPENDED', role = true) => {
+        const clerk = (await scalar('SELECT clerk_user_id FROM public.student_profile WHERE student_id = $1', [studentId])).clerk_user_id;
+        const assignment = Number((await scalar("INSERT INTO public.user_access_assignment(clerk_user_id, app_role, access_status) VALUES ($1, 'STUDENT', $2) RETURNING access_assignment_id", [clerk, status])).access_assignment_id);
+        if (role) await client.query("INSERT INTO public.user_role_assignment(access_assignment_id, app_role, email_policy, grant_source, granted_by_clerk_user_id, grant_reason) VALUES ($1, 'STUDENT', 'ROLE_DOMAIN', 'OPERATOR', 'db-test', 'Student Picks test')", [assignment]);
+      };
+      const idle = await student('Picker Idle', ids.centre), suspended = await student('Picker Suspended', ids.centre), noRole = await student('Picker No Role', ids.centre);
+      await access(here, 'ACTIVE'); await access(idle, 'ACTIVE'); await access(elsewhere, 'ACTIVE'); await access(suspended, 'SUSPENDED'); await access(noRole, 'ACTIVE', false);
       const roster = await handleForecastingRequest(new Request(base + `offering-decisions/students?programmeId=${ids.programme}&learningCentreId=${ids.centre}&targetSemesterId=${ids.target}`), deps) as Response;
       const rosterData = (await roster.json()).data as { students: Array<{ studentId: number; picks: Array<{ subjectId: number }> }> };
       expect(rosterData.students.find((row) => row.studentId === here)?.picks.map((p) => p.subjectId).sort()).toEqual([ids.s101, ids.s102].sort());
       expect(rosterData.students.find((row) => row.studentId === idle)?.picks).toEqual([]);
       expect(rosterData.students.some((row) => row.studentId === elsewhere)).toBe(false);
+      expect(rosterData.students.some((row) => row.studentId === suspended || row.studentId === noRole)).toBe(false);
       const set = await handleForecastingRequest(new Request(base + `offering-decisions?programmeId=${ids.programme}&learningCentreId=${ids.centre}&targetSemesterId=${ids.target}`), deps) as Response;
       expect((await set.json()).data.pickCounts).toEqual([{ subjectId: ids.s101, pickCount: 1 }, { subjectId: ids.s102, pickCount: 1 }]);
 
