@@ -248,10 +248,10 @@
 /* Student AI advice (S4-P004-002), redesigned in S4-P004-017 from the fable mock: one card, a tile with the set and one
    button, one subject list. The tile stacks above the list in narrow containers. */
 .offerings-advice { container-type: inline-size; margin-bottom: 16px; }
-.offerings-advice-head { display: flex; align-items: center; gap: 10px; }
+.offerings-advice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .offerings-advice-mark { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 10px; color: var(--off-accent); background: color-mix(in srgb, var(--off-brand) 12%, var(--off-surface)); }
-.offerings-advice .offerings-advice-head h2 { margin: 0 auto 0 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--off-heading); }
-.offerings-advice .offerings-advice-run { display: inline-flex; align-items: center; gap: 8px; }
+.offerings-advice .offerings-advice-head h2 { margin: 0 auto 0 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--off-heading); white-space: nowrap; }
+.offerings-advice .offerings-advice-run { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .offerings-advice .offerings-advice-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--off-outline); border-radius: 10px; background: var(--off-surface); color: var(--off-heading); font: inherit; font-weight: 500; cursor: pointer; }
 .offerings-advice .offerings-advice-ghost:hover { background: var(--off-subtle); }
 .offerings-advice .offerings-advice-toggle { padding: 0; }

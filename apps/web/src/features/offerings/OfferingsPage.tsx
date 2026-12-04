@@ -214,7 +214,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
           })}
         </ol>}
 
-        {status === 'OPEN' && client.advise && <OfferingsAdvicePanel client={{ advise: client.advise.bind(client) }} draft={draft} onSelect={selectAdvised} />}
+        {status === 'OPEN' && client.advise && <OfferingsAdvicePanel client={{ advise: client.advise.bind(client) }} draft={draft} unsaved={dirty} onSelect={selectAdvised} />}
         <div className="offerings-grid">
           <section className="offerings-card offerings-catalogue" aria-label={mode === 'select' ? 'Curriculum subjects' : 'Review offerings'}>
             <div className="offerings-section-heading">

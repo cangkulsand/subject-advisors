@@ -24,6 +24,8 @@ export interface BottleneckWarning {
   curriculumSubjectId: number; subjectCode: string; subjectName: string; message: string;
   /** How many semesters later the earliest finish moves without this subject (same scale as differenceFromBest); null when that plan cannot finish. */
   semestersLater: number | null;
+  /** The earliest finish without this subject; null when that plan cannot finish. */
+  laterFinish: string | null;
 }
 export interface Recommendations {
   status: 'READY' | 'NO_CANDIDATES' | 'DONE';
@@ -141,6 +143,7 @@ export function recommend(input: PlanningInput, options: RecommendOptions = {}):
     warnings.push({
       curriculumSubjectId: s.curriculumSubjectId, subjectCode: s.subjectCode, subjectName: s.subjectName,
       semestersLater: without.completion && best.completion ? without.completion.index - best.completion.index : null,
+      laterFinish: without.completion?.label ?? null,
       message: `If you do not take ${s.subjectCode} in ${label}, your earliest completion moves from ${best.completion?.label ?? '—'} to ${to}. ` +
         `This assumes later semesters offer every subject.`,
     });

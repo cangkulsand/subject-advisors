@@ -730,7 +730,7 @@ try {
     assert.equal(await rows.count(), 3);
     const first = rows.filter({ hasText: 'Programming foundations' });
     await first.getByText("Don't postpone", { exact: true }).waitFor();
-    await first.getByText('Skip it and you finish 2 semesters later.', { exact: true }).waitFor();
+    await first.getByText('Skip it and you finish 2028/2029 – Semester 1.', { exact: true }).waitFor();
     assert.equal(await panel.getByText(/If you do not take/).count(), 0, 'no long warning sentence');
     await panel.getByText('Check with your coordinator', { exact: true }).waitFor();
     await panel.locator('.offerings-advice-chip').filter({ hasText: 'Computer networks' }).waitFor();
@@ -746,12 +746,25 @@ try {
     assert.equal(await subject(page, 'DEMO304').isChecked(), false, 'previous pick replaced');
     await panel.getByText('Added to your picks', { exact: true }).waitFor();
     await panel.getByText('Not saved yet.', { exact: true }).waitFor();
+    // Review fix: focus moves to Undo instead of falling to the page.
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Undo', 'focus on Undo after applying');
     assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0, 'nothing saved');
     await panel.getByRole('button', { name: 'Undo' }).click();
     assert.equal(await subject(page, 'DEMO304').isChecked(), true, 'Undo restores the previous picks');
     assert.equal(await subject(page, 'DEMO101').isChecked(), false);
     await panel.getByRole('button', { name: 'Use these picks' }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Use these picks', 'focus back on Use these picks after Undo');
     assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0, 'still nothing saved');
+    // Review fix: a hand edit after applying ends the applied state, so Undo can't throw it away.
+    await panel.getByRole('button', { name: 'Use these picks' }).click();
+    await subject(page, 'DEMO202').uncheck();
+    assert.equal(await panel.getByRole('button', { name: 'Undo' }).count(), 0, 'no Undo once the picks were edited');
+    await panel.getByRole('button', { name: 'Use these picks' }).waitFor();
+    // Review fix: after saving, the panel no longer says "Not saved yet." or offers Undo.
+    await panel.getByRole('button', { name: 'Use these picks' }).click();
+    await save(page);
+    assert.equal(await panel.getByText('Not saved yet.').count(), 0, 'saved');
+    assert.equal(await panel.getByRole('button', { name: 'Undo' }).count(), 0, 'nothing to undo after saving');
     await page.goto(base + '/test?scenario=advice-unavailable');
     await page.locator('section.offerings-advice').getByRole('button', { name: 'Get advice', exact: true }).click();
     await page.getByText('AI is offline. Showing standard advice.').waitFor();
@@ -765,6 +778,14 @@ try {
     await page.getByText(/Selection closed on/).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Get advice', exact: true }).count(), 0, 'hidden when selection is not open');
   });
+  await check('AI advice header fits 320px before a result, on one line (review fix, S4-P004-017)', async page => {
+    await page.goto(base + '/test?scenario=advice');
+    await subject(page).waitFor();
+    const head = page.locator('.offerings-advice-head');
+    assert.ok(await head.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no header overflow');
+    assert.ok((await page.locator('#offerings-advice-heading').boundingBox()).height < 40, 'AI advice on one line');
+    await noOverflow(page);
+  }, 320);
   for (const dark of [false, true]) await check('AI advice fits mobile 375px' + (dark ? ' in dark mode' : '') + ' (S4-P004-017)', async page => {
     await page.goto(base + '/test?scenario=advice');
     await subject(page).waitFor();

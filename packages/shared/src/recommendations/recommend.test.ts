@@ -45,6 +45,7 @@ describe('recommend', () => {
     expect(codes(result.best)).toEqual(['UHLB1112']);
     expect(result.best!.subjects[0]!.reasons).toContain('Short semester only: the next chance is 2027/2028 – Semester 3 (Short Semester)');
     expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]!.laterFinish).toBe('2029/2030 – Semester 3 (Short Semester)');
     expect(result.warnings[0]!.semestersLater).toBe(3); // 2028/2029 Sem 3 → 2029/2030 Sem 3: three calendar semesters later (same scale as differenceFromBest)
     expect(result.warnings[0]!.message).toBe('If you do not take UHLB1112 in 2026/2027 – Semester 3 (Short Semester), your earliest completion moves from 2028/2029 – Semester 3 (Short Semester) to 2029/2030 – Semester 3 (Short Semester). This assumes later semesters offer every subject.');
   });
