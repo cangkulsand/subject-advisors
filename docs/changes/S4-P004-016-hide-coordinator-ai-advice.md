@@ -1,6 +1,6 @@
 # S4-P004-016: Hide coordinator AI advice until Sprint 4
 
-- **Status:** On branch `feat/coordinator-student-picks`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-04.
 - **Owner request (2026-12-04):** "hide the ai suggestion for coordinator..i want to present it in sprint 4..so for sprint 3 my work is this screen" (Student Picks, S4-P004-015).
 
 ## What changed

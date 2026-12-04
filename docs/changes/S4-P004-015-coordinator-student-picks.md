@@ -1,6 +1,6 @@
 # S4-P004-015: Coordinator Student Picks
 
-- **Status:** On branch `feat/coordinator-student-picks`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-04.
 - **Owner request (2026-12-04):** "next is a screen where coordinator can see student subject semester offerings..ask fable to mock a screen ui..then plan for implementation".
 - **Owner choices on the mock:** "own menu, for now picked and not picked..ok subject code".
 - **Plan:** `docs/superpowers/plans/2026-12-04-coordinator-student-picks.md`.
