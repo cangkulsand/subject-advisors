@@ -5,18 +5,18 @@ import { fromSaved, type SavedScenario } from '../../../../../packages/shared/sr
 import { semesterIndex, semesterLabel } from '../../../../../packages/shared/src/planning/semesters';
 
 export const CHANGE_LABEL: Record<ScenarioChangeKind, string> = {
-  POSTPONE: 'Postpone one semester', FAIL: 'Fail it', WITHDRAW: 'Withdraw', REPLACE: 'Replace with another elective', PLACE: 'Move to another semester',
+  POSTPONE: 'Postpone', FAIL: 'Fail', WITHDRAW: 'Withdraw', REPLACE: 'Replace with another elective', PLACE: 'Move to another semester',
 };
 
 /** The note shown next to a subject in the plan. */
 export function subjectNote(subject: PlannedSubject): string | null {
-  if (subject.failedAttempt) return 'Failed in this what-if: retaken later';
-  if (subject.pinned && (subject.change === 'PLACE' || subject.change === 'REPLACE' || subject.change === null)) return 'Placed here by you';
+  if (subject.failedAttempt) return 'Failed · retake';
+  if (subject.pinned && (subject.change === 'PLACE' || subject.change === 'REPLACE' || subject.change === null)) return 'Moved';
   if (subject.change === 'FAIL') return 'Retake';
   if (subject.change === 'POSTPONE') return 'Postponed';
-  if (subject.change === 'WITHDRAW') return 'Taken again after withdrawing';
+  if (subject.change === 'WITHDRAW') return 'Retake';
   if (subject.change === 'REPLACE') return 'Replacement elective';
-  if (subject.electiveChoice) return `Elective choice: any ${subject.electiveChoice.needed} of ${subject.electiveChoice.options} options`;
+  if (subject.electiveChoice) return `Elective · ${subject.electiveChoice.needed} of ${subject.electiveChoice.options}`;
   return null;
 }
 
@@ -50,7 +50,7 @@ export function describeChange(change: ScenarioChange, input: PlanningInput): st
   // Subject names, not codes (S3-P004-047).
   const code = (id: number | undefined) => input.subjects.find(s => s.curriculumSubjectId === id)?.subjectName ?? 'subject';
   const where = change.semester ? semesterLabel(change.semester, (semesterIndex(input.start, change.semester) ?? 0) + 1, input.start !== null) : null;
-  if (change.kind === 'PLACE') return `Move ${code(change.curriculumSubjectId)} to ${where ?? 'another semester'}`;
+  if (change.kind === 'PLACE') return `${code(change.curriculumSubjectId)} → ${where ?? 'another semester'}`;
   if (change.kind === 'FAIL' && where) return `Fail ${code(change.curriculumSubjectId)}, retaken in ${where}`;
   if (change.kind === 'WITHDRAW' && where) return `Withdraw from ${code(change.curriculumSubjectId)}, taken again in ${where}`;
   if (change.kind === 'REPLACE') return `Replace ${code(change.curriculumSubjectId)} with ${code(change.replacementId)}`;

@@ -62,7 +62,7 @@ export function OfferingsAdvicePanel({ client, draft, onSelect }: { client: Requ
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}
       {loading && !advice && <div className="offerings-advice-skeleton" aria-hidden="true"><span/><span/></div>}
       {advice && <div className="offerings-advice-result" role="status">
-        {unavailable && <p className="offerings-advice-warning">AI isn&apos;t available right now, so this is the standard advice.</p>}
+        {unavailable && <p className="offerings-advice-warning">AI is offline. Showing standard advice.</p>}
         <div className="offerings-advice-hero">
           {best && <p className="offerings-advice-eyebrow">Best for next semester</p>}
           <p className="offerings-advice-summary">{advice.summaryAi && <AiLabel/>}<span>{advice.summary}</span></p>

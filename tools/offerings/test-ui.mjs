@@ -136,7 +136,7 @@ try {
   }, 390);
   await check('offerings: the subject requests link is hidden for now (S4-P004-006)', async page => {
     await open(page, '/test?scenario=open-dates');
-    await page.getByRole('link', { name: 'Edit academic profile' }).waitFor();
+    await subject(page).first().waitFor();
     assert.equal(await page.getByRole('link', { name: 'Request a subject' }).count(), 0);
   });
   async function review(page) {
@@ -160,8 +160,8 @@ try {
 
   await check('empty offerings state remains explicit', async page => {
     await open(page);
-    await page.getByText('No subjects selected yet', { exact: true }).waitFor();
-    assert.equal(await page.locator('.offerings-save-state').innerText(), 'No saved offerings for this semester');
+    await page.getByText('No picks yet', { exact: true }).waitFor();
+    assert.equal(await page.locator('.offerings-save-state').count(), 0, 'no empty save-state line');
     assert.equal(await subject(page).isChecked(), false);
     await noOverflow(page);
     await page.screenshot({ path: resolve(artifacts, 'desktop.png'), fullPage: true });
@@ -309,7 +309,7 @@ try {
     assert.equal(await subject(page, 'DEMO209').count(), 0, 'two-credit category-missing subject still follows the definite Normal rule');
     assert.equal(await page.getByLabel('Academic year').count(), 0, 'period controls are moved to the profile');
     assert.equal(await page.getByLabel('Semester', { exact: true }).count(), 0, 'offerings uses the saved profile semester');
-    assert.equal(await page.getByRole('link', { name: 'Edit academic profile' }).getAttribute('href'), '/student/profile');
+    assert.equal(await page.getByRole('link', { name: 'Edit academic profile' }).count(), 0, 'no profile link at the top (student batch 1)');
     await page.goto(base + '/test?scenario=rich-short');
     await page.getByLabel('Find a subject').waitFor();
     const shortSummary = await page.locator('.offerings-category-summary').innerText();
@@ -369,7 +369,7 @@ try {
     assert.equal(await subject(page).isChecked(), false);
     assert.equal(await subject(page, 'DEMO201').isChecked(), true);
     await page.getByLabel('Find a subject').fill('unfindable');
-    await page.getByRole('heading', { name: 'No matching subjects' }).waitFor();
+    await page.getByRole('heading', { name: 'No matches' }).waitFor();
   });
   await check('confirmation required, keyboard save and persistence after reload', async page => {
     await open(page); await subject(page).check(); await review(page);
@@ -431,9 +431,8 @@ try {
     assert.equal(await page.getByLabel('Academic year').count(), 0);
     assert.equal(await page.getByLabel('Semester', { exact: true }).count(), 0);
     assert.equal((await stored(page))[semester1].length, 1);
-    const editProfile = page.getByRole('link', { name: 'Edit academic profile' });
-    await editProfile.waitFor();
-    assert.equal((await page.locator('.offerings-current-semester').textContent()).trim(), 'Edit academic profile');
+    await page.getByRole('heading', { name: 'Semester offerings', level: 1 }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Edit academic profile' }).count(), 0);
   });
   await check('eligibility: status labels, disabled ineligible pick, saved ineligible pick blocks save, records-unavailable notice', async page => {
     await page.goto(base + '/test?scenario=eligibility');
@@ -495,31 +494,31 @@ try {
     await open(page); await page.getByText('Prototype tools', { exact: true }).click();
     await page.getByRole('button', { name: 'Simulate loading error' }).click();
     await page.getByRole('alert').waitFor();
-    await page.getByRole('button', { name: 'Retry loading' }).click();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await subject(page).waitFor();
   });
   // S2-P004-022: selection window states. Each state is checked and photographed at desktop and 375px.
   const windowStates = [
     ['not-open', async page => {
-      await page.getByText(/^Offerings open on /).waitFor();
+      await page.getByText(/^Opens /).waitFor();
       assert.equal(await page.getByRole('checkbox').count(), 0, 'no subject can be picked before opening');
       assert.equal(await page.getByRole('button', { name: 'Review offerings' }).count(), 0);
     }],
     ['not-scheduled', async page => {
-      await page.getByText('Offerings are not open yet. The selection date has not been scheduled.').waitFor();
+      await page.getByText('Not open yet.', { exact: true }).waitFor();
       assert.equal(await page.getByRole('checkbox').count(), 0);
     }],
     ['no-centre', async page => {
-      await page.getByText('Choose your learning centre in your academic profile to see the subjects offered to you.').waitFor();
-      assert.equal(await page.getByRole('link', { name: 'Open academic profile' }).getAttribute('href'), '/student/profile');
+      await page.getByText('Choose it in your profile.', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Open profile' }).getAttribute('href'), '/student/profile');
       assert.equal(await page.getByText('No subjects are offered yet').count(), 0, 'never an empty no-subjects list');
     }],
     ['no-next', async page => {
-      await page.getByText('No next semester is configured yet.').waitFor();
+      await page.getByText('No next semester yet.', { exact: true }).waitFor();
     }],
     ['open-dates', async page => {
       await subject(page).waitFor();
-      await page.getByText(/^Picks can be changed until /).waitFor();
+      await page.getByText(/^Closes /).waitFor();
     }],
     ['limits', async page => {
       await subject(page).waitFor();
@@ -544,9 +543,9 @@ try {
     }],
     ['withdrawn', async page => {
       await subject(page).waitFor();
-      const note = page.getByRole('status').filter({ hasText: 'Withdrawn by the coordinator' });
+      const note = page.getByRole('status').filter({ hasText: 'Withdrawn by coordinator' });
       await note.waitFor();
-      assert.match(await note.innerText(), /DEMO999 was withdrawn by the coordinator/);
+      assert.match(await note.innerText(), /DEMO999/);
       assert.equal(await subject(page, 'DEMO999').count(), 0, 'a withdrawn subject is not in the offered list');
     }],
   ];
@@ -576,7 +575,7 @@ try {
   }
   await check('loading, missing catalogue and missing semesters have explicit states', async page => {
     await page.goto(base + '/test?scenario=loading');
-    await page.getByRole('status').filter({ hasText: 'Loading your curriculum' }).waitFor();
+    await page.getByRole('status').filter({ hasText: 'Loading…' }).waitFor();
     await page.goto(base + '/test?scenario=empty-catalogue');
     await page.getByRole('heading', { name: 'No subjects are offered yet' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Review offerings' }).isDisabled(), true);
@@ -701,7 +700,7 @@ try {
   await check('production page adapter removes the previous student draft on session change', async page => {
     await authResponses(page); await page.goto(base + '/auth-test?scenario=session-switch');
     await subject(page).check(); await page.getByRole('button', { name: 'Switch test student' }).click();
-    await page.getByText('No subjects selected yet', { exact: true }).waitFor();
+    await page.getByText('No picks yet', { exact: true }).waitFor();
     assert.equal(await subject(page).isChecked(), false);
   });
   await check('AI advice: best set, AI and rules notes, Select these fills the draft without saving, unavailable and none states (S4-P004-002)', async page => {
@@ -737,13 +736,13 @@ try {
     assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0, 'nothing saved');
     await page.goto(base + '/test?scenario=advice-unavailable');
     await page.locator('section.offerings-advice').getByRole('button', { name: 'Get AI advice' }).click();
-    await page.getByText("AI isn't available right now, so this is the standard advice.").waitFor();
+    await page.getByText('AI is offline. Showing standard advice.').waitFor();
     assert.equal(await page.locator('section.offerings-advice .offerings-advice-ai').count(), 0);
     await page.goto(base + '/test?scenario=advice-none');
     await page.locator('section.offerings-advice').getByRole('button', { name: 'Get AI advice' }).click();
     await page.getByText('No approved subjects to advise on yet.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Select these' }).count(), 0);
-    assert.equal(await page.getByText("AI isn't available right now, so this is the standard advice.").count(), 0);
+    assert.equal(await page.getByText('AI is offline. Showing standard advice.').count(), 0);
     await page.goto(base + '/test?scenario=closed');
     await page.getByText(/Selection closed on/).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Get AI advice' }).count(), 0, 'hidden when selection is not open');

@@ -183,7 +183,7 @@ if (serve) {
       assert.equal(completed.headColour, completedColour);
       assert.equal(completed.marker, original.e0.marker);
       assert.ok(completed.width > original.e0.width);
-      await page.getByText('Completed path', { exact: true }).waitFor();
+      await page.getByText('Done', { exact: true }).waitFor();
       assert.equal(await page.locator('.pathway-link-sample.is-completed').evaluate(element => getComputedStyle(element).borderTopColor), completedColour);
       assert.equal(await page.locator('.pathway-edge-halo').count(), graph.edges.length);
       await page.screenshot({ path: 'dist-auth/pathway-ui/highlighted.png', fullPage: true });
@@ -238,8 +238,8 @@ if (serve) {
       await node.focus();
       await page.keyboard.press('Enter');
       const details = page.getByRole('complementary', { name: 'Selected subject details' });
-      await details.getByRole('heading', { name: `DEMO102 \u2014 ${names[2]}` }).waitFor();
-      await details.getByText('Mandatory prerequisite \u00b7 Completed', { exact: true }).waitFor();
+      await details.getByRole('heading', { name: `${names[2]} DEMO102` }).waitFor();
+      await details.getByText('Required \u00b7 Completed', { exact: true }).waitFor();
       await page.keyboard.press('Escape');
       assert.equal(await details.count(), 0);
     });
@@ -275,7 +275,7 @@ if (serve) {
         contentType: 'application/json', body: JSON.stringify({ data: { ...graph, nodes: [], edges: [] } }),
       }));
       await page.goto(`${base}/student/pathway`);
-      await page.getByRole('heading', { name: 'No subjects in your curriculum yet' }).waitFor();
+      await page.getByRole('heading', { name: 'No subjects yet' }).waitFor();
       await page.unroute('**/api/pathway/graph');
       await page.route('**/api/pathway/graph', route => route.fulfill({
         status: 503, contentType: 'application/json',
@@ -284,7 +284,7 @@ if (serve) {
       await page.reload();
       await page.getByRole('alert').getByText('Test pathway unavailable.', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Preview demo', exact: true }).click();
-      await page.getByText(/Demonstration data only/).waitFor();
+      await page.getByText('Demo data', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Show my real pathway', exact: true }).click();
       await page.unroute('**/api/pathway/graph');
       await page.getByRole('button', { name: 'Retry', exact: true }).click();

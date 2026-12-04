@@ -35,7 +35,6 @@
 .student-shell a.student-shell-brand, .student-shell a.student-mobile-brand { color:#fff; }
 .student-brand-mark { display:grid; flex:none; place-items:center; width:36px; height:36px; border-radius:9px; background:#fff; color:var(--color-brand); font-size: var(--font-size-control); font-weight:700; }
 .student-mobile-brand .student-brand-mark { background:#fff; color:var(--color-brand); }
-.student-sidebar-label { margin:34px 0 16px; color:var(--color-nav-inactive); font-size: var(--font-size-small); line-height:20px; }
 .student-sidebar nav { display:grid; gap:8px; margin:0; align-items:stretch; }
 .student-shell .student-nav-link { display:flex; align-items:center; gap:12px; min-height:44px; border-radius:8px; padding:10px 12px; font-weight:500; white-space:nowrap; }
 .student-sidebar .student-nav-link { color:var(--color-nav-inactive); }
@@ -44,23 +43,17 @@
 .student-compact { --sidebar-width:90px; }
 .student-compact .student-brand-name, .student-compact .student-nav-link>span { display:none; }
 .student-compact .student-shell-brand, .student-compact .student-nav-link { justify-content:center; }
-.student-compact .student-sidebar-label { text-align:center; }
 .student-compact .student-nav-link { padding:10px 0; }
 .student-main-column { margin-left:var(--sidebar-width); min-width:0; transition:margin .3s ease; }
 .student-topbar { position:sticky; top:0; z-index:30; display:flex; align-items:center; gap:16px; min-height:77px; padding:16px 24px; background:var(--color-app-bg); color:var(--color-body); border-bottom:1px solid var(--color-outline); }
 .student-header-row, .student-header-controls, .student-header-actions { display:flex; align-items:center; gap:16px; }
-.student-header-controls { flex:1; min-width:0; justify-content:space-between; }
+.student-header-row { flex:1; min-width:0; }
+.student-header-actions { margin-left:auto; }
 .student-icon-button { display:grid; flex:none; width:44px; height:44px; padding:0; place-items:center; color: var(--color-muted-text); background:var(--color-surface); border:1px solid var(--color-outline); border-radius:8px; }
 .student-icon-button:hover { background:var(--color-surface-subtle); }
 .student-theme-toggle { border-radius:50%; }
-.student-mobile-brand, .student-more, .student-sidebar-close { display:none; }
+.student-mobile-brand, .student-sidebar-close { display:none; }
 .student-topbar .student-header-row .student-brand-mark { background:#fff; color:var(--color-brand); }
-.student-search { position:relative; width:min(430px,100%); min-width:0; }
-.student-search>svg { position:absolute; left:14px; top:12px; width:20px; height:20px; color: var(--color-muted-text); pointer-events:none; }
-.student-search :focus-visible { outline-color:var(--color-focus); }
-.student-search input { width:100%; height:44px; border:1px solid var(--color-outline); border-radius:8px; background:var(--color-surface); color:var(--color-heading); padding:10px 76px 10px 44px; box-shadow:0 1px 2px #1018280d; }
-.student-search input::placeholder { color: var(--color-muted-text); }
-.student-search kbd { position:absolute; right:10px; top:10px; border:1px solid var(--color-outline); background:var(--color-app-bg); border-radius:5px; padding:2px 5px; color: var(--color-muted-text); font:inherit; font-size:var(--font-size-small); line-height:18px; pointer-events:none; }
 .student-account { position:relative; }
 .student-account-toggle { display:flex; align-items:center; gap:10px; border:0; padding:0; color:var(--color-body); background:transparent; font-weight:500!important; }
 .student-account-toggle>svg { width:18px; }
@@ -71,14 +64,11 @@
 .student-topbar .student-dropdown :focus-visible { outline-color:var(--color-focus); }
 .student-dropdown a { display:flex; align-items:center; gap:12px; min-height:44px; padding:10px 12px; border-radius:8px; }
 .student-dropdown a:hover { background:var(--color-surface-subtle); }
-.student-search-results { left:0; width:100%; }
 .student-account-menu { right:0; width:260px; }
 .student-shell-logout { border-top:1px solid var(--color-outline); margin-top:12px; padding-top:8px; }
 .student-shell-logout button { width:100%; min-height:44px; text-align:left; border:0; border-radius:8px; color:var(--color-body); background:transparent; padding:10px 12px; }
 .student-shell-logout button:hover { background:var(--color-surface-subtle); }
 .student-content { max-width:1536px; margin:0 auto; padding:24px; }
-.student-breadcrumb { margin:0 0 24px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; color: var(--color-muted-text); font-size: var(--font-size-control); }
-.student-breadcrumb [aria-current] { color:var(--color-heading); }
 .student-content :is(.p001,.offerings) { max-width:none; padding:0; margin:0; font-family:inherit; font-size: var(--font-size-control); }
 .student-content h1 { font-size:30px; line-height:38px; font-weight:600; letter-spacing:-.5px; margin:0 0 12px; color:var(--color-heading); }
 .student-content :is(.p001-card,.offerings-card) { border:1px solid var(--color-outline); border-radius:16px; background:var(--color-surface); box-shadow:0 1px 2px #10182805; }
@@ -124,11 +114,12 @@
   .student-topbar .student-account-toggle { color:#fff; }
   .student-header-row { justify-content:space-between; padding:14px 16px; }
   .student-mobile-brand { display:flex; font-size:18px; }
-  .student-more { display:grid; border:0; }
-  .student-header-controls { display:none; padding:16px 20px; border-top:1px solid var(--color-outline); }
-  .student-header-controls.is-open { display:flex; flex-wrap:wrap; }
-  .student-search { flex:1 1 230px; }
-  .student-header-actions { margin-left:auto; }
+  .student-header-actions { gap:8px; }
+  .student-account-toggle > span:not(.student-avatar), .student-account-toggle > svg { display:none; }
+  .student-mobile-brand { min-width:0; overflow:hidden; }
+  .student-mobile-brand .student-brand-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .student-header-actions { flex:none; }
+  .student-account-menu .auth-role-switcher, .student-account-menu select { width:100%; }
   .student-sidebar-close { display:grid; align-self:flex-end; margin:-16px -4px 16px 0; }
   .student-content .offerings-summary { position:static; }
 }
@@ -137,9 +128,19 @@
   .student-content h1 { font-size:24px; line-height:32px; }
   .student-mobile-brand { font-size:16px; }
   .student-brand-mark { width:32px; height:32px; }
-  .student-breadcrumb { font-size: var(--font-size-small); gap:8px; margin-bottom:20px; }
   .student-header-row { padding:12px; gap:8px; }
   .student-content .offerings-semester { grid-template-columns:minmax(0,1fr); }
   .student-content .offerings-grid { grid-template-columns:minmax(0,1fr); }
 }
 @media(prefers-reduced-motion:reduce) { .student-shell * { transition:none!important; scroll-behavior:auto!important; } }
+@media(max-width:400px) { .student-mobile-brand .student-brand-name { display:none; } }
+.student-sidebar nav { margin-top:24px; }
+/* Routine notes ("not official") are a quiet footnote, not a warning box (student batch 1). */
+.student-content .student-footnote { margin: 28px 0 0; padding: 0; border: 0; background: none; color: var(--color-muted-text); font-size: var(--font-size-small); line-height: 1.5; }
+/* Dark mode for the shared table toolbar and the records undo bar (student batch 1); staff screens are untouched. */
+.student-dark .table-toolbar :is(.tt-search, .tt-menu-button, .tt-popover) { background: var(--color-surface); border-color: var(--color-outline); color: var(--color-body); }
+.student-dark .table-toolbar .tt-search input[type="search"] { color: var(--color-heading); }
+.student-dark .table-toolbar .tt-segmented { background: var(--color-surface-subtle); }
+.student-dark .table-toolbar .tt-segment[aria-pressed="true"] { background: var(--color-surface); color: var(--color-heading); }
+.student-dark .table-toolbar :is(.tt-option:hover, .tt-option:focus-visible, .tt-option[aria-checked="true"], .tt-menu-button:hover) { background: var(--color-surface-subtle); }
+.student-dark .p001-undo { border-left-color: var(--color-accent); background: var(--color-surface-subtle); color: var(--color-heading); }

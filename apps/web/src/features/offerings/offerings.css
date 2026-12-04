@@ -311,3 +311,6 @@
 
 /* Subject requests link (S4-P004-005) sits beside the profile link. */
 .offerings-links { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+/* Student batch 1: page title and the closing-date chip. */
+.offerings .offerings-page-title { margin: 0 0 16px; }
+.offerings-chip { display: inline-flex; align-items: center; padding: 2px 10px; border: 1px solid var(--color-outline, #ddd3c3); border-radius: 999px; background: var(--color-surface-subtle, #f0e9da); color: var(--color-heading, #1a1a1a); font-size: var(--font-size-small); font-weight: 600; }

@@ -118,15 +118,14 @@ export function ProfilePage({ api, setup = false, onSetupComplete = () => { navi
   const matricLocked = Boolean(initial.matricNo) && savedProgramme !== null;
   function selectIntake(value: string) { intakeTouched.current = true; setIntakeFilled(false); setDraft(old => ({ ...old, intakeYear: value, curriculumId: savedProgramme === null ? '' : old.curriculumId })); setSuccess(''); setPeriodNotice(''); }
   return <section className="p001" aria-label="Academic profile">
-    <header><p className="p001-eyebrow">Academic records</p><h1>{setup ? 'Complete your academic profile' : 'Your academic profile'}</h1>
-      <p>{savedProgramme === null ? 'Choose your programme and tell us' : 'Tell us'} about your weekly work and study availability.</p></header>
+    <header><h1>{setup ? 'Complete your academic profile' : 'Your academic profile'}</h1></header>
     {error && <p className="p001-alert" role="alert" tabIndex={-1} ref={alert}>{error}</p>}
-    {loaded && initial.studentName && !initial.matricNo && <p className="p001-alert" role="status">Add your matric number to continue using the student pages.</p>}
-    {loaded && initial.studentName && !initial.learningCentreId && <p className="p001-alert" role="status">Add your learning centre to continue using the student pages.</p>}
-    {!loaded && (error ? <button className="p001-action" type="button" onClick={() => setAttempt(n => n + 1)}>Retry loading profile</button> : <p role="status">Loading your profile…</p>)}
-    {loaded && !options.curricula.length && <div className="p001-card" role="status"><h2>No programme is configured</h2>
-      <p>The maintainer needs to configure approved programme data before you can complete setup. Your account remains available.</p>
-      <button className="p001-action" type="button" onClick={() => setAttempt(n => n + 1)}>Refresh available programmes</button></div>}
+    {loaded && initial.studentName && !initial.matricNo && <p className="p001-alert" role="status">Add your matric number to continue.</p>}
+    {loaded && initial.studentName && !initial.learningCentreId && <p className="p001-alert" role="status">Add your learning centre to continue.</p>}
+    {!loaded && (error ? <button className="p001-action" type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button> : <p role="status">Loading…</p>)}
+    {loaded && !options.curricula.length && <div className="p001-card" role="status"><h2>No programme yet</h2>
+      <p>Contact the admin.</p>
+      <button className="p001-action" type="button" onClick={() => setAttempt(n => n + 1)}>Refresh</button></div>}
     {loaded && options.curricula.length > 0 && <form className="p001-card" onSubmit={event => { void save(event); }} aria-busy={saving || refreshingPeriod}>
       <fieldset disabled={saving || refreshingPeriod}><legend>Programme and identity</legend><div className="p001-grid">
         <label>Student name<input name="studentName" required maxLength={255} value={draft.studentName} onChange={e => field('studentName', e.target.value)} autoComplete="name" /></label>
@@ -134,12 +133,12 @@ export function ProfilePage({ api, setup = false, onSetupComplete = () => { navi
           ? <label>Matric number<input name="matricNo" readOnly value={initial.matricNo} aria-describedby="profile-matric-help" /></label>
           : <label>Matric number<input name="matricNo" required maxLength={30} pattern="\s*([A-Za-z0-9]\s*){4,30}" title="4 to 30 letters or digits, for example SX232315ECJHF04" autoCapitalize="characters" spellCheck={false} aria-describedby="profile-matric-help" value={draft.matricNo} onChange={e => typeMatric(e.target.value)} /></label>}
         {savedProgramme === null
-          ? <label>Programme<select aria-label="Programme" required value={programme} onChange={e => selectProgramme(e.target.value)}>
+          ? <label>Programme<select aria-label="Programme" required aria-describedby="profile-setup-permanent" value={programme} onChange={e => selectProgramme(e.target.value)}>
             <option value="">Select a programme</option>{programmes.map(c => <option key={c.programmeId} value={c.programmeId}>{c.programmeCode} — {c.programmeName}</option>)}
           </select></label>
           : <label>Programme<input name="programme" readOnly value={savedProgramme} aria-describedby="profile-programme-help" /></label>}
         {saved && savedProgramme !== null && <label>Intake and curriculum<input name="intakeCurriculum" readOnly value={savedIntakeSummary(saved, options.curricula)} aria-describedby="profile-programme-help" /></label>}
-        {intakeEditable && <label>Intake year<select aria-label="Intake year" required value={draft.intakeYear} aria-describedby={[savedProgramme === null ? '' : 'profile-intake-help', intakeFilled ? 'profile-intake-filled' : ''].filter(Boolean).join(' ') || undefined} onChange={e => selectIntake(e.target.value)}>
+        {intakeEditable && <label>Intake year<select aria-label="Intake year" required value={draft.intakeYear} aria-describedby={[savedProgramme === null ? 'profile-setup-permanent' : 'profile-intake-help', intakeFilled ? 'profile-intake-filled' : ''].filter(Boolean).join(' ') || undefined} onChange={e => selectIntake(e.target.value)}>
           <option value="">Select your intake year</option>{years.map(year => <option key={year} value={year}>{year}</option>)}
         </select></label>}
         {resolution?.kind === 'choose' && <label>Curriculum<select aria-label="Curriculum" required aria-describedby="profile-curriculum-help" value={resolution.selected ? String(resolution.selected.curriculumId) : ''} onChange={e => field('curriculumId', e.target.value)}>
@@ -149,35 +148,34 @@ export function ProfilePage({ api, setup = false, onSetupComplete = () => { navi
           <option value="">Select a learning centre</option>{options.learningCentres.map(c => <option key={c.learningCentreId} value={c.learningCentreId}>{c.centreName}</option>)}
         </select></label>
         </div>
-        {intakeEditable && intakeFilled && <p className="p001-help" id="profile-intake-filled">Filled in from your matric number. Change it if it is wrong.</p>}
-        {savedProgramme !== null && intakeEditable && <p className="p001-help" id="profile-intake-help">Your intake year is not set. Choose it once; only the admin can change it after you save.</p>}
+        {intakeEditable && intakeFilled && <p className="p001-help" id="profile-intake-filled">From your matric number.</p>}
+        {/* Review fix: first setup still says programme and intake are permanent. */}
+        {savedProgramme === null && <p className="p001-help" id="profile-setup-permanent">Programme and intake year: Can't be changed after saving.</p>}
+        {savedProgramme !== null && intakeEditable && <p className="p001-help" id="profile-intake-help">Can't be changed after saving.</p>}
         {resolution?.kind === 'single' && <p className="p001-curriculum" role="status">Curriculum: {curriculumOptionText(resolution.curriculum)}</p>}
-        {resolution?.kind === 'choose' && <p className="p001-help" id="profile-curriculum-help">Choose the curriculum you were admitted under. Only the admin can change it after you save.</p>}
-        {locked && <p className="p001-help" id="profile-centre-help">Locked while subject selection for the next semester is open. It unlocks when the next semester starts.</p>}
-        <p className="p001-help" id="profile-matric-help">{matricLocked ? 'Your matric number is set. Contact the admin to change it.' : 'Your university matric number, for example SX232315ECJHF04. Coordinators use it to identify you when they plan class offerings.'}</p>
+        {resolution?.kind === 'choose' && <p className="p001-help" id="profile-curriculum-help">The curriculum you were admitted under. Can't be changed after saving.</p>}
+        {locked && <p className="p001-help" id="profile-centre-help">Locked while subject selection is open.</p>}
+        <p className="p001-help" id="profile-matric-help">{matricLocked ? 'Your matric number is set. Contact the admin to change it.' : 'For example SX232315ECJHF04.'}</p>
         {savedProgramme !== null && <p className="p001-help" id="profile-programme-help">Your programme is set. Contact the admin to change it.</p>}
-        <p className="p001-help">Your institutional email is managed through your account. You choose your programme and intake year once, when you set up your profile.</p>
       </fieldset>
       <fieldset disabled={saving || refreshingPeriod}><legend>Current academic period</legend><div className="p001-grid">
-        <label className="p001-current-period-field">Academic year<span className="p001-readonly-control"><input aria-label="Academic year" aria-describedby="p001-current-period-help" value={options.currentSemester?.academicYear ?? ''} placeholder="Not configured" readOnly /><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="9" rx="2"/><path d="M6.5 9V6a3.5 3.5 0 0 1 7 0v3"/></svg></span></label>
-        <label className="p001-current-period-field">Semester<span className="p001-readonly-control"><input aria-label="Semester" aria-describedby="p001-current-period-help" value={options.currentSemester
+        <label className="p001-current-period-field">Academic year<span className="p001-readonly-control"><input aria-label="Academic year" value={options.currentSemester?.academicYear ?? ''} placeholder="Not configured" readOnly /><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="9" rx="2"/><path d="M6.5 9V6a3.5 3.5 0 0 1 7 0v3"/></svg></span></label>
+        <label className="p001-current-period-field">Semester<span className="p001-readonly-control"><input aria-label="Semester" value={options.currentSemester
           ? `Semester ${options.currentSemester.semesterNo} (${options.currentSemester.semesterType === 'SHORT' ? 'Short' : 'Normal'})` : ''} placeholder="Not configured" readOnly /><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="9" rx="2"/><path d="M6.5 9V6a3.5 3.5 0 0 1 7 0v3"/></svg></span></label>
       </div>
       {!options.currentSemester && <p className="p001-help" role="alert">The administrator must configure the current academic semester before you can save your profile.</p>}
-      <p className="p001-help" id="p001-current-period-help">The administrator controls both your academic year and semester. The profile uses exactly the semester marked current.</p>
       {staleSavedSemester && <p className="p001-help" role="status">Your saved profile uses a different semester. The administrator’s current period is shown above; save explicitly to update your profile. Your saved profile has not been changed.</p>}
       {periodNotice && <p className="p001-help" role="status">{periodNotice}</p>}
-      {refreshFailed && <button className="p001-action" type="button" onClick={() => { void refreshCurrentSemester('The current semester was refreshed. Review it and save again.'); }}>Refresh current semester</button>}
-      <p className="p001-help">Your current semester, set by the administrator. Offerings always show the next semester.</p></fieldset>
+      {refreshFailed && <button className="p001-action" type="button" onClick={() => { void refreshCurrentSemester('The current semester was refreshed. Review it and save again.'); }}>Refresh current semester</button>}</fieldset>
       <fieldset disabled={saving || refreshingPeriod}><legend>Work and study availability</legend><div className="p001-grid">
-        <label>Weekly working hours<input type="number" inputMode="numeric" min={0} max={2147483647} step={1} required value={draft.weeklyWorkingHours} onChange={e => field('weeklyWorkingHours', e.target.value)} /></label>
-        <label>Available study hours per week<input type="number" inputMode="numeric" min={0} max={2147483647} step={1} required value={draft.availableStudyHours} onChange={e => field('availableStudyHours', e.target.value)} /></label>
-      </div><p className="p001-help">Enter whole hours. Use zero when you have no work or study hours available.</p></fieldset>
+        <label>Work hours per week<input type="number" inputMode="numeric" min={0} max={2147483647} step={1} required value={draft.weeklyWorkingHours} onChange={e => field('weeklyWorkingHours', e.target.value)} /></label>
+        <label>Study hours per week<input type="number" inputMode="numeric" min={0} max={2147483647} step={1} required value={draft.availableStudyHours} onChange={e => field('availableStudyHours', e.target.value)} /></label>
+      </div></fieldset>
       <div className="p001-actions"><button className="p001-primary" type="submit" disabled={saving || refreshingPeriod || !options.currentSemester || !resolvedCurriculumId || !draft.intakeYear || !draft.learningCentreId}>{saving ? 'Saving…' : 'Save profile'}</button>
-        <button className="p001-cancel" type="button" disabled={saving || refreshingPeriod || !dirty} onClick={() => { setDraft({ ...initial }); setProgramme(initialProgramme); setError(''); setSuccess('Unsaved changes cancelled.'); }}>Cancel changes</button>
+        <button className="p001-cancel" type="button" disabled={saving || refreshingPeriod || !dirty} onClick={() => { setDraft({ ...initial }); setProgramme(initialProgramme); setError(''); setSuccess(''); }}>Cancel changes</button>
         {dirty && <span className="p001-help">Unsaved changes</span>}</div>
       {success && <p role="status" className="p001-success">{success}</p>}
     </form>}
-    <p className="p001-help">Student-reported information. Saving does not verify your university records.</p>
+    <p className="student-footnote">Self-reported, not verified.</p>
   </section>;
 }

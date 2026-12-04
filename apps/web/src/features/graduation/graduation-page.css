@@ -23,7 +23,7 @@
 .graduation-card > h2:first-child { margin-top: 0; }
 .graduation-status { display: inline-block; border-radius: 8px; padding: 8px 14px; font-size: var(--font-size-body); font-weight: 650; background: var(--gp-subtle); color: var(--gp-heading); }
 .graduation-status--met { background: var(--color-success-bg, #f0fdf4); color: var(--color-success-text, #166534); }
-.graduation-status--unmet { background: var(--color-danger-bg, #fef2f2); color: var(--color-danger-text, #b91c1c); }
+.graduation-status--unmet { background: var(--color-warning-bg, #fffbeb); color: var(--color-warning-text, #92400e); }
 .graduation-status--neutral { background: var(--color-info-bg, #eff6ff); color: var(--color-info-text, #1d4ed8); }
 .graduation-bar { margin-top: 20px; }
 .graduation-bar label { display: block; margin-bottom: 8px; font-weight: 650; color: var(--gp-heading); }

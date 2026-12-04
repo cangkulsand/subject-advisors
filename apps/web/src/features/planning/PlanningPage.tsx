@@ -53,19 +53,18 @@ function Comparison({ input, baseline, scenario }: { input: PlanningInput; basel
       : completion?.label ?? 'Cannot be completed';
   const afterByKey = new Map(after.requirements.map(r => [r.key, r]));
   return <section className="planning-card" aria-labelledby="planning-compare-heading">
-    <h2 id="planning-compare-heading">Compare with your plan</h2>
+    <h2 id="planning-compare-heading">Effect of your changes</h2>
     <dl className="planning-summary">
-      <div><dt>Baseline plan</dt><dd>{sideLabel(before, baseline, comparison.baseline)}</dd></div>
-      <div><dt>With your changes</dt><dd>{sideLabel(after, scenario, comparison.scenario)}</dd></div>
+      <div><dt>Your plan</dt><dd>{sideLabel(before, baseline, comparison.baseline)}</dd></div>
+      <div><dt>With changes</dt><dd>{sideLabel(after, scenario, comparison.scenario)}</dd></div>
       <div><dt>Difference</dt><dd className={reliable && comparison.semesterDifference && comparison.semesterDifference > 0 ? 'planning-later' : undefined}>
-        {reliable ? differenceText(comparison.semesterDifference) : 'Cannot compare reliably'}</dd>
-        {!reliable && <p>Projection cannot be confirmed for every requirement, so no completion delay is shown.</p>}</div>
+        {reliable ? differenceText(comparison.semesterDifference) : "Can't compare yet"}</dd></div>
     </dl>
     <details className="planning-requirements">
       <summary>Requirement changes</summary>
       <div className="planning-table-scroll" role="region" aria-label="Requirement comparison" tabIndex={0}>
         <table className="planning-table">
-          <thead><tr><th scope="col">Requirement</th><th scope="col">Baseline plan</th><th scope="col">With your changes</th></tr></thead>
+          <thead><tr><th scope="col">Requirement</th><th scope="col">Your plan</th><th scope="col">With changes</th></tr></thead>
           <tbody>{before.requirements.map(row => {
             const other = afterByKey.get(row.key);
             const cell = (r: RequirementProgress | undefined) => r === undefined ? '—'
@@ -75,9 +74,8 @@ function Comparison({ input, baseline, scenario }: { input: PlanningInput; basel
         </table>
       </div>
     </details>
-    {comparison.moved.length === 0 ? <p className="planning-empty">No subject moves to a different semester.</p>
-      : <div className="planning-table-scroll" role="region" aria-label="Subjects that move" tabIndex={0}><table className="planning-table">
-        <thead><tr><th scope="col">Subject</th><th scope="col">Your plan</th><th scope="col">With your changes</th></tr></thead>
+    {comparison.moved.length > 0 && <div className="planning-table-scroll" role="region" aria-label="Subjects that move" tabIndex={0}><table className="planning-table">
+        <thead><tr><th scope="col">Subject</th><th scope="col">Your plan</th><th scope="col">With changes</th></tr></thead>
         <tbody>{comparison.moved.map(m => <tr key={m.curriculumSubjectId} data-subject={m.subjectCode}>
           <th scope="row"><span className="planning-subject-name">{m.subjectName}</span><span className="planning-subject-code">{m.subjectCode}</span></th>
           <td>{m.from ?? 'Not in plan'}</td><td>{m.to ?? 'Not in plan'}</td></tr>)}</tbody></table></div>}
@@ -123,8 +121,7 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
   // Errors are toasts as well as inline state, so the student sees them without scrolling back to the top (S3-P004-028).
   const { toasts, notify, dismissToast, onToastAnimationEnd } = useToastNotifications();
   const warn = (reason: string) => notify(reason, 'warning');
-  useEffect(() => { if (status === 'failed' && !outdated) notify('Your last change was not saved. Use Try again at the top of the plan.', 'danger'); }, [status]);
-  useEffect(() => { if (outdated) notify('This plan view is out of date, so your latest change was not saved. Refresh the plan to keep working.', 'warning'); }, [outdated]);
+  useEffect(() => { if (status === 'failed' && !outdated) notify('Change not saved.', 'danger'); }, [status]);
   useEffect(() => {
     if (confirmReset || confirmRefresh || !pendingFocus) return;
     const target = pendingFocus.isConnected ? pendingFocus : refreshButtonRef.current;
@@ -177,18 +174,17 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
     setPendingFocus(after === 'trigger' ? dialogTriggerRef.current : refreshButtonRef.current);
   };
   return <section className="planning-page" aria-label="Study Plan">
-    <header className="planning-head"><div><p className="planning-eyebrow">Study Plan</p><h1>When could you finish?</h1></div>
+    <header className="planning-head"><div><h1>When could you finish?</h1></div>
       <div className="planning-header-actions">
         <IconButton ref={refreshButtonRef} icon="refresh" label="Refresh plan" disabled={saving} onClick={() => requestRefresh(refreshButtonRef.current)}/>
         <SaveState status={status} retry={outdated ? undefined : () => queueRef.current?.retry()}/>
       </div></header>
     {error && <div role="alert" className="planning-error"><p>{error}</p><button type="button" className="planning-button" onClick={() => setRefresh(n => n + 1)}>Try again</button></div>}
-    {!input && !error && <p role="status">Loading your graduation plan…</p>}
+    {!input && !error && <p role="status">Loading…</p>}
     {input && baseline && shown && <>
-      {outdated && <div className="planning-stale" role="status"><WarningIcon /><span>This plan view is out of date: your programme, records or semester setup changed, so your latest change was not saved. Refresh the plan to keep working.</span>
+      {outdated && <div className="planning-stale" role="status"><WarningIcon /><span>Plan is out of date. Your changes weren&apos;t saved.</span>
         <button type="button" className="planning-button" disabled={saving} onClick={event => requestRefresh(event.currentTarget)}>Refresh plan</button></div>}
       {stale && <p className="planning-stale" role="status"><WarningIcon />Some saved changes no longer apply and were removed.</p>}
-      {outdated && changes.length > 0 && <p className="planning-stale" role="status"><WarningIcon />Your unsaved what-if changes are still shown below, out of date; nothing more will be saved until you refresh.</p>}
       <PlanNotices plan={shown}/>
       {shown && <div className="planning-toolbar">
         <div className="planning-toggle" role="group" aria-label="Plan view">
@@ -206,12 +202,14 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
         <h2 id="planning-bottleneck-heading">Subjects not to delay</h2>
         <ul className="planning-bottlenecks">{baseline.bottlenecks.map(b => <li key={b.curriculumSubjectId}><strong>{b.subjectName}</strong> <span className="planning-subject-code">{b.subjectCode}</span><p>{b.explanation}</p></li>)}</ul>
       </section>}
-      <section className="planning-notice" aria-label="How this plan is made"><h2>How this plan is made</h2><ul>{(shown ?? baseline).assumptions.map(a => <li key={a}>{a}</li>)}</ul></section>
+      {/* A quiet footnote; the rules sit in a closed "About this plan" (student batch 1). */}
+      <div className="student-footnote planning-about"><p>Advice only. Not a registration.</p>
+        <details><summary>About this plan</summary><ul>{(shown ?? baseline).assumptions.map(a => <li key={a}>{a}</li>)}</ul></details></div>
     </>}
-    {confirmReset && <ConfirmDialog title="Reset to your plan?" lead="This discards every what-if change you made and shows your plan again. Your records do not change."
+    {confirmReset && <ConfirmDialog title="Reset to your plan?" lead="Your changes will be removed."
       confirm="Reset to my plan" onCancel={() => { setConfirmReset(false); closeDialog('trigger'); }}
       onConfirm={() => { setConfirmReset(false); apply(null); closeDialog('refresh'); }}/>}
-    {confirmRefresh && <ConfirmDialog title="Refresh the plan?" lead="This loads the latest plan and discards your unsaved what-if changes. Cancel keeps them on screen."
+    {confirmRefresh && <ConfirmDialog title="Refresh the plan?" lead="Loads the latest plan and removes your changes."
       confirm="Refresh plan" onCancel={() => { setConfirmRefresh(false); closeDialog('trigger'); }}
       onConfirm={() => { setConfirmRefresh(false); setRefresh(n => n + 1); closeDialog('refresh'); }}/>}
     <ToastStack toasts={toasts} onDismiss={dismissToast} onExitAnimationEnd={onToastAnimationEnd}/>

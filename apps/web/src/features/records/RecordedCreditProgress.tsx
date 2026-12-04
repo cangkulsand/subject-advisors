@@ -16,15 +16,13 @@ export function RecordedCreditProgress({ subjects, records, totalCreditRequired 
   const remainingCredits = ready ? Math.max(0, configuredTotal - recordedCredits) : null;
   const unavailable = !summary.complete
     ? summary.mappedSubjectCount === 0
-      ? 'Credit progress unavailable because current curriculum subjects could not be mapped.'
-      : `Credit progress unavailable because ${summary.unresolvedCount} current subject mapping${summary.unresolvedCount === 1 ? ' is' : 's are'} missing or ambiguous. Known totals below are partial.`
-    : configuredTotal === undefined
-      ? 'Credit progress unavailable because this curriculum has no configured credit total.'
-      : 'Credit progress unavailable because the configured curriculum total is zero.';
+      ? 'Credit progress unavailable: subjects not matched yet.'
+      : `Credit progress unavailable: ${summary.unresolvedCount} subject${summary.unresolvedCount === 1 ? '' : 's'} not matched. Totals below are partial.`
+    : 'Credit progress unavailable: credit total not set yet.';
 
   return <section className="p001-degree-progress" aria-labelledby="p001-degree-progress-title">
     <div className="p001-degree-heading">
-      <div><p className="p001-degree-eyebrow">SUMMARY</p><h2 id="p001-degree-progress-title">Academic Progress</h2></div>
+      <div><h2 id="p001-degree-progress-title">Credits</h2></div>
     </div>
     {ready ? <>
       <div className="p001-degree-result"><strong>{recordedCredits}<span> / {configuredTotal}</span></strong><span>credits recorded</span></div>
@@ -39,9 +37,9 @@ export function RecordedCreditProgress({ subjects, records, totalCreditRequired 
     </> : <p className="p001-degree-unavailable">{unavailable}</p>}
     <div className="p001-degree-metrics" aria-label="Recorded credit breakdown">
       <div><strong>{summary.mappedSubjectCount ? summary.earnedCredits : '—'}</strong><span>{summary.complete ? 'Earned credits' : 'Known earned credits'}</span>
-        {summary.complete && <small>{summary.takenCount} Taken subjects</small>}</div>
+        {summary.complete && <small>{summary.takenCount} {summary.takenCount === 1 ? 'subject' : 'subjects'}</small>}</div>
       <div><strong>{summary.mappedSubjectCount ? summary.exemptedCredits : '—'}</strong><span>{summary.complete ? 'Exempted credits' : 'Known exempted credits'}</span>
-        {summary.complete && <small>{summary.exemptedCount} Exempted subjects</small>}</div>
+        {summary.complete && <small>{summary.exemptedCount} {summary.exemptedCount === 1 ? 'subject' : 'subjects'}</small>}</div>
       <div><strong>{remainingCredits ?? '—'}</strong><span>Remaining credits</span>
         {ready && recordedCredits > configuredTotal! && <small>Recorded total exceeded</small>}</div>
     </div>

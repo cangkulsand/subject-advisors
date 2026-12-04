@@ -21,7 +21,7 @@ function sameSet(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every(id => right.includes(id));
 }
 function errorMessage(error: unknown): string {
-  return error instanceof OfferingApiError ? error.message : 'We could not reach offerings services. Please retry. Your changes have not been confirmed as saved.';
+  return error instanceof OfferingApiError ? error.message : "Couldn't connect. Try again.";
 }
 function historyLabel(subject: OfferingSubject, data: OfferingPageData): string {
   const state = offeringHistoryState(subject, data.academicHistory);
@@ -171,10 +171,10 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   const blocked = loadError instanceof OfferingApiError && [401, 403].includes(loadError.status);
   const selectionWindow = data?.window;
   const stateCard: { title: string; text: string; profileLink?: boolean } | null =
-    status === 'NO_NEXT_SEMESTER' ? { title: 'No next semester', text: 'No next semester is configured yet.' } :
-    status === 'NO_LEARNING_CENTRE' ? { title: 'Choose your learning centre', text: 'Choose your learning centre in your academic profile to see the subjects offered to you.', profileLink: true } :
-    status === 'NOT_SCHEDULED' ? { title: 'Offerings are not open', text: 'Offerings are not open yet. The selection date has not been scheduled.' } :
-    status === 'NOT_OPEN' ? { title: 'Offerings are not open', text: `Offerings open on ${selectionWindow?.selectionOpensAt ? formatWhen(selectionWindow.selectionOpensAt) : 'a date to be announced'}.` } : null;
+    status === 'NO_NEXT_SEMESTER' ? { title: 'No next semester', text: 'No next semester yet.' } :
+    status === 'NO_LEARNING_CENTRE' ? { title: 'Choose your learning centre', text: 'Choose it in your profile.', profileLink: true } :
+    status === 'NOT_SCHEDULED' ? { title: 'Offerings are not open', text: 'Not open yet.' } :
+    status === 'NOT_OPEN' ? { title: 'Offerings are not open', text: selectionWindow?.selectionOpensAt ? `Opens ${formatWhen(selectionWindow.selectionOpensAt)}.` : 'Not open yet.' } : null;
   const closesLabel = selectionWindow?.selectionClosesAt ? formatWhen(selectionWindow.selectionClosesAt) : null;
   const searched = (data?.subjects ?? []).filter(subject => `${subject.code} ${subject.name}`.toLowerCase().includes(query.trim().toLowerCase()));
   const displayEligible = searched.filter(subject => shownInOfferingSemester(subject, semester?.semesterNo ?? 1));
@@ -185,26 +185,27 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   const hiddenSelected = selected.filter(subject => !remaining.some(visibleSubject => visibleSubject.curriculumSubjectId === subject.curriculumSubjectId));
 
   return <div className="offerings" aria-busy={loading || saving}>
+    <h1 className="offerings-page-title">Semester offerings</h1>
     <ToastStack toasts={toasts} onDismiss={dismissToast} onExitAnimationEnd={onToastAnimationEnd} />
 
-    {loading && <div className="offerings-card offerings-loading" role="status">Loading your curriculum and semester offerings…</div>}
+    {loading && <div className="offerings-card offerings-loading" role="status">Loading…</div>}
     {!loading && loadError !== null && <div className="offerings-card offerings-error" role="alert" ref={errorPanel} tabIndex={-1}>
       <h2>{blocked ? 'Account access required' : 'Offerings are unavailable'}</h2><p>{errorMessage(loadError)}</p>
       {loadError instanceof OfferingApiError && loadError.status === 401 && <a href="/sign-in">Sign in</a>}
       {loadError instanceof OfferingApiError && loadError.code === 'PROFILE_SETUP_REQUIRED' && <a href="/student/setup">Complete academic profile</a>}
-      <button type="button" onClick={() => setAttempt(value => value + 1)}>Retry loading</button>
+      <button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>
     </div>}
     {!loading && !loadError && data && (data.withdrawnSubjects?.length ?? 0) > 0 && <div className="offerings-withdrawn" role="status">
-      <strong>Withdrawn by the coordinator</strong>
-      <ul>{data.withdrawnSubjects!.map(item => <li key={item.subjectId}>{item.code} was withdrawn by the coordinator</li>)}</ul>
+      <strong>Withdrawn by coordinator</strong>
+      <ul>{data.withdrawnSubjects!.map(item => <li key={item.subjectId}>{item.code}</li>)}</ul>
     </div>}
     {!loading && !loadError && data && stateCard && <section className="offerings-card offerings-state" aria-label={stateCard.title}>
       <h2>{stateCard.title}</h2><p>{stateCard.text}</p>
-      {stateCard.profileLink && <a href="/student/profile">Open academic profile</a>}
+      {stateCard.profileLink && <a href="/student/profile">Open profile</a>}
     </section>}
     {!loading && !loadError && data && !stateCard && <>
-      {!semester ? <section className="offerings-card"><h2>No semesters configured</h2><p>Semester setup is needed before you can report offerings. No subject availability has been assumed.</p></section> : <>
-        <div className="offerings-links"><p className="offerings-current-semester"><a href="/student/profile">Edit academic profile</a></p>{SUBJECT_REQUESTS_VISIBLE && <p><a href="/student/subject-requests">Request a subject</a></p>}</div>
+      {!semester ? <section className="offerings-card"><h2>No semesters configured</h2><p>Semester setup is needed first.</p></section> : <>
+        {SUBJECT_REQUESTS_VISIBLE && <div className="offerings-links"><p><a href="/student/subject-requests">Request a subject</a></p></div>}
         {!closed && <ol className="offerings-steps" aria-label="Save offerings steps">
           {['Select subjects', 'Review & confirm', 'Saved'].map((label, index) => {
             const current = mode === 'select' ? 0 : mode === 'review' ? 1 : 2;
@@ -233,11 +234,11 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
             {closed && <div className="offerings-success" role="status"><strong>Selection closed on {closesLabel ?? 'the closing time'}. Your picks are read-only.</strong></div>}
             {!closed && mode === 'saved' && <div className="offerings-success" role="status"><strong>{demonstration ? 'Saved in this browser for demonstration.' : 'Your picks were saved.'}</strong>
               <p>You can return to edit your picks whenever you need.</p></div>}
-            {!closed && <p className="offerings-deadline-hint">Picks can be changed until {closesLabel ?? 'selection closes'}</p>}
+            {!closed && closesLabel && <p className="offerings-deadline-hint"><span className="offerings-chip">Closes {closesLabel}</span></p>}
             {mode === 'select' ? <>
               <div className="offerings-filters">
                 <div className="offerings-search"><TableToolbar label="Subject search"><SearchField label="Find a subject" value={query} onChange={setQuery} placeholder="Search by subject code or name"/></TableToolbar>
-                  <div className="offerings-search-count"><span>{remaining.length} matching subjects shown</span>{query && <button type="button" onClick={() => setQuery('')}>Clear search</button>}</div></div>
+                  {query && <div className="offerings-search-count"><span>{remaining.length} {remaining.length === 1 ? 'subject' : 'subjects'}</span><button type="button" onClick={() => setQuery('')}>Clear search</button></div>}</div>
                 {/* <div className="offerings-field"><label htmlFor="offerings-category">Category</label>
                   <select id="offerings-category" value={category} onChange={event => setCategory(event.target.value)}>
                     <option value="all">All categories</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}
@@ -245,13 +246,12 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                 </div> */}
               </div>
               {limitMessage && <p className="offerings-limit-message" role="alert">{limitMessage}</p>}
-              {data.subjects.some(subject => !subject.subjectCategory?.trim()) && <p className="offerings-data-note">Unrecorded categories are shown as Other / unknown. Display rules use code or credit-hour facts where conclusive; other rows remain visible without a category-based classification.</p>}
 
               {data.academicHistory?.status === 'unavailable' && <p className="offerings-data-note" role="status"><a href="/student/records">Add or reload your academic records so eligibility can be checked.</a></p>}
               {hasIneligiblePick && <p className="offerings-limit-message" role="alert">{NOT_ELIGIBLE_SAVE_MESSAGE}</p>}
               {data.academicHistory?.status !== 'available' && <p className="offerings-data-note">Academic history is unavailable. Subjects with a recorded completed or exempted status cannot be identified.</p>}
-              {!data.subjects.length && <div className="offerings-empty"><h3>No subjects are offered yet</h3><p>The coordinator has not approved any subject for your programme and learning centre this semester.</p></div>}
-              {data.subjects.length > 0 && !remaining.length && <div className="offerings-empty"><h3>No matching subjects</h3><p>Adjust your search. Selected subjects remain available in the summary when search hides them.</p></div>}
+              {!data.subjects.length && <div className="offerings-empty"><h3>No subjects are offered yet</h3><p>Nothing confirmed yet.</p></div>}
+              {data.subjects.length > 0 && !remaining.length && <div className="offerings-empty"><h3>No matches</h3></div>}
               <p className="offerings-table-hint">Scroll the subject table to see category and credits.</p>
               <div className="offerings-table-scroll" role="region" aria-label="Subject catalogue table; scroll horizontally" tabIndex={0}>
               <table className="offerings-subject-table"><thead><tr><th scope="col">Select</th><th scope="col">Subject</th><th className="offerings-prerequisites-column" scope="col">Prerequisites</th><th scope="col">Category</th><th scope="col">Credits</th></tr></thead><tbody>{remaining.map(subject => {
@@ -291,7 +291,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
               <div className="offerings-metrics"><div><strong>{selected.length}</strong><span>subjects selected</span></div><div><strong>{totalCredits}</strong><span>credits represented</span></div></div>
               {limits && !closed && <p className="offerings-limit-counter">{selected.length} of {limits.maxSubjects} subjects · {totalCredits} of {limits.maxCredits} credits</p>}
               {mode === 'select' && hiddenSelected.length > 0 && <div className="offerings-hidden-selection" role="status">{hiddenSelected.length} selected subject(s) hidden by filters; retained here and in review.</div>}
-              {!selected.length ? <div className="offerings-empty"><strong>No subjects selected yet</strong><p>Pick the subjects you plan to take this semester. A pick is not a registration.</p></div> :
+              {!selected.length ? <div className="offerings-empty"><strong>No picks yet</strong></div> :
                 <ul className="offerings-selected-list">{selected.map(subject => <li key={subject.curriculumSubjectId}><span>{subject.code}</span>
                   {mode === 'select' ? <button type="button" aria-label={`Remove ${subject.code}`} onClick={() => toggle(subject.curriculumSubjectId)}>Remove</button> : <span>{subject.creditHours} credits.</span>}</li>)}</ul>}
               <div className="offerings-summary-actions">
@@ -305,7 +305,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                   <button className="offerings-cancel" type="button" disabled={saving} onClick={cancel}>Cancel changes</button></>}
                 {mode === 'saved' && !closed && <button className="offerings-primary" type="button" onClick={() => { setMode('select'); heading.current?.focus(); }}>Edit offerings</button>}
               </div>
-              <p className="offerings-save-state">{closed ? (saved.length ? 'Read-only · picks as saved' : 'No picks were saved for this semester') : mode === 'saved' ? '✓ Saved' : dirty ? '● Unsaved changes' : saved.length ? 'Previously saved list' : 'No saved offerings for this semester'}</p>
+              {(closed || mode === 'saved' || dirty) && <p className="offerings-save-state">{closed ? (saved.length ? 'Read-only · picks as saved' : 'No picks were saved for this semester') : mode === 'saved' ? '✓ Saved' : '● Unsaved changes'}</p>}
             </section>
 
          </aside>

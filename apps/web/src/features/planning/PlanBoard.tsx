@@ -38,7 +38,7 @@ function SubjectCard({ subject, editable, onMove }: { subject: PlannedSubject; e
   const note = subjectNote(subject);
   const classes = ['planning-subject-card', locked ? 'planning-locked planning-failed' : '', subject.pinned ? 'planning-pinned' : ''].filter(Boolean).join(' ');
   return <li className={classes} data-subject={subject.subjectCode} data-id={subject.curriculumSubjectId}>
-    {editable && !locked && <span className="planning-grip" aria-hidden="true" title="Drag to another semester"><GripIcon /></span>}
+    {editable && !locked && <span className="planning-grip" aria-hidden="true"><GripIcon /></span>}
     <div className="planning-card-body">
       <span className="planning-subject-name">{subject.subjectName}</span>
       <span className="planning-card-meta"><span className="planning-subject-code">{subject.subjectCode}</span><span className="planning-card-credits">{subject.creditHours} credits</span></span>
@@ -61,16 +61,16 @@ function SemesterPanel({ panel, editable, blocked, onMove, estimate = false }: {
     <div className="planning-semester-head">
       <h4>{semester.label}</h4>
       <span className="planning-semester-type">{short ? <ShortIcon /> : <NormalIcon />}{short ? 'Short semester' : 'Normal semester'}</span>
-      {estimate && <span className="planning-estimate-note" role="note">Offerings for {semester.label} aren&apos;t out yet. This semester is an estimate.</span>}
-      <span className="planning-semester-load">{semester.subjects.length} of {semester.maxSubjects} subjects · {semester.credits} of {semester.maxCredits} credits{full ? ' · Full' : ''}</span>
+      {estimate && <span className="planning-estimate-note" role="note">Estimate</span>}
+      <span className="planning-semester-load">{semester.subjects.length}/{semester.maxSubjects} subjects · {semester.credits}/{semester.maxCredits} credits{full && <> <span className="planning-full">Full</span></>}</span>
     </div>
     <ul className="planning-cards" data-key={keyOf(semester)} aria-label={semester.label + ' subjects'}>
       {semester.subjects.map(s => <SubjectCard key={s.curriculumSubjectId + (s.failedAttempt ? '-failed' : '')} subject={s} editable={editable} onMove={onMove} />)}
     </ul>
-    {semester.subjects.length === 0 && <p className="planning-empty">{panel.unconfigured ? 'Not set up for moving subjects'
-      : panel.trailing ? 'Drop here to move a subject later'
-      : 'Nothing can be taken this semester: the subjects left are waiting for a prerequisite or run in the other semester type.'}</p>}
-    {semester.subjects.length > 0 && panel.unconfigured && <p className="planning-empty">Not set up for moving subjects</p>}
+    {semester.subjects.length === 0 && <p className="planning-empty">{panel.unconfigured ? 'Not open yet'
+      : panel.trailing ? 'Drop a subject here'
+      : 'Nothing to take yet'}</p>}
+    {semester.subjects.length > 0 && panel.unconfigured && <p className="planning-empty">Not open yet</p>}
   </li>;
 }
 
@@ -97,17 +97,17 @@ function MoveDialog({ subject, current, targets, others, onClose, onConfirm, onO
   const open = listed.filter(t => t.ok);
   const closed = listed.filter(t => !t.ok);
   return <dialog ref={ref} className="planning-dialog" aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onClose(); }}>
-    <DialogHead onClose={onClose}><h3 id={titleId}>Move {subject.subjectCode}</h3></DialogHead>
-    <p className="planning-dialog-lead">{subject.subjectName}{current && <><br />Now in <strong>{current.label}</strong></>}</p>
+    <DialogHead onClose={onClose}><h3 id={titleId}>Move {subject.subjectName}</h3></DialogHead>
+    {current && <p className="planning-dialog-lead">Now in <strong>{current.label}</strong></p>}
     <div className="planning-dialog-group" role="group" aria-labelledby={titleId + '-to'}>
       <h4 id={titleId + '-to'}>Move to</h4>
       {open.length > 0
         ? <div className="planning-target-grid">{open.map(target => <button key={keyOf(target.semester)} type="button"
           className={'planning-target planning-target--n' + target.semester.semesterNo} data-semester-no={target.semester.semesterNo}
           onClick={() => onConfirm(target.semester)}>{target.label}</button>)}</div>
-        : <p className="planning-dialog-note">This subject can&apos;t move to another semester right now. You can still try a what-if below.</p>}
+        : <p className="planning-dialog-note">No other semester fits.</p>}
       {closed.length > 0 && <details className="planning-unavailable-list">
-        <summary>{closed.length} {closed.length === 1 ? 'semester' : 'semesters'} not available</summary>
+        <summary>{closed.length} unavailable</summary>
         <ul>{closed.map(target => <li key={keyOf(target.semester)} className="planning-unavailable"><strong>{target.label}</strong><span>{target.reason}</span></li>)}</ul>
       </details>}
     </div>
@@ -115,9 +115,6 @@ function MoveDialog({ subject, current, targets, others, onClose, onConfirm, onO
       <h4 id={titleId + '-if'}>What if…</h4>
       <div className="planning-whatif-list">{others.map(o => <button key={o.key} type="button" className="planning-whatif" onClick={() => onOther(o.change)}>{o.label}</button>)}</div>
     </div>}
-    <div className="planning-dialog-actions">
-      <button type="button" className="planning-button" onClick={onClose}>Cancel</button>
-    </div>
   </dialog>;
 }
 

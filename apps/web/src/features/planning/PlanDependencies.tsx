@@ -13,15 +13,15 @@ export function PlanDependencies({ input, plan, baseline }: { input: PlanningInp
   const [tableOpen, setTableOpen] = useState(false);
   const byId = useMemo(() => new Map(input.subjects.map(s => [String(s.curriculumSubjectId), s])), [input]);
   const labelOf = (id: number) => byId.get(String(id))?.subjectCode ?? String(id);
-  return <section className="planning-card planning-dependencies" aria-labelledby="planning-deps-heading">
-    <h2 id="planning-deps-heading">Subject dependencies</h2>
-    <p className="planning-lead">How the subjects link and where this view puts them. Dashed outlines mark subjects whose semester changed from the baseline plan.</p>
+  // The Plan view toggle already names this view; no heading or lead (student batch 1).
+  const moved = Object.values(annotations).some(note => note?.changed);
+  return <section className="planning-card planning-dependencies" aria-label="Subject dependencies">
     <div className="planning-deps-canvas"><TalentTree graph={graph} annotations={annotations} /></div>
-    <p className="planning-deps-legend"><span className="planning-deps-sample" aria-hidden="true" />Dashed outline: moved in this what-if</p>
-    <button type="button" className="planning-button" aria-expanded={tableOpen} onClick={() => setTableOpen(open => !open)}>View dependencies as a table</button>
+    {moved && <p className="planning-deps-legend"><span className="planning-deps-sample" aria-hidden="true" />Dashed = moved</p>}
+    <button type="button" className="planning-button" aria-expanded={tableOpen} onClick={() => setTableOpen(open => !open)}>Table</button>
     {tableOpen && <div className="planning-table-scroll" role="region" aria-label="Subject dependencies" tabIndex={0}>
       <table className="planning-table">
-        <thead><tr><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Must finish first</th><th scope="col">Same or earlier semester</th><th scope="col">In this view</th><th scope="col">Baseline plan</th></tr></thead>
+        <thead><tr><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Needs</th><th scope="col">With</th><th scope="col">Semester</th><th scope="col">Was</th></tr></thead>
         <tbody>{input.subjects.map(s => {
           const id = String(s.curriculumSubjectId);
           const note = annotations[id]!;

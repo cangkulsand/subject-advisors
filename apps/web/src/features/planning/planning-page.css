@@ -217,4 +217,18 @@
 .planning-postponed { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 8px 0 0; padding: 0; }
 .planning-postponed li { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--color-surface-subtle); font-size: var(--font-size-control); }
 .planning-semester--estimate .planning-cards { opacity: .55; }
-.planning-estimate-note { display: block; width: 100%; font-size: var(--font-size-small); color: var(--color-muted-text); }
+.planning-estimate-note, .planning-full { display: inline-flex; align-items: center; width: fit-content; margin-left: 6px; padding: 1px 8px; border: 1px solid var(--pl-outline); border-radius: 999px; background: var(--pl-surface); color: var(--pl-heading); font-size: var(--font-size-small); font-weight: 600; }
+.planning-semester-head > .planning-estimate-note { margin-left: 0; }
+
+/* Dark mode (student batch 1): dark semester tints, lighter accents. */
+.student-dark .planning-page {
+  --plan-sem-1-accent: #6fb5b9; --plan-sem-1-tint: #1f3534;
+  --plan-sem-2-accent: #a998d8; --plan-sem-2-tint: #2b2640;
+  --plan-sem-3-accent: #d8a85a; --plan-sem-3-tint: #3a2f1c;
+}
+/* Student batch 1: a 44px hit area on chip remove buttons; title and refresh stay on one row on phones; the plan footnote. */
+.planning-chip-remove { position: relative; }
+.planning-chip-remove::after { content: ''; position: absolute; inset: -8px; }
+@media (max-width: 640px) { .planning-head { align-items: center; } .planning-head .planning-header-actions { margin-left: auto; } }
+.planning-about ul { margin: 8px 0 0; padding-left: 20px; }
+.planning-about details summary { width: fit-content; min-height: 32px; display: inline-flex; align-items: center; cursor: pointer; color: var(--pl-accent); font-weight: 600; }

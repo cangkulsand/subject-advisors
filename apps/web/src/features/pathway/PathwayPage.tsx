@@ -63,9 +63,7 @@ export const PathwayPage: ComponentType<StudentPageProps> = ({ getToken }) => {
       <header className="pathway-header">
         <div>
           <h1>Academic pathway</h1>
-          <p className="pathway-subtitle">
-            {displayed.programmeName} · Curriculum {displayed.curriculumVersion}
-          </p>
+          <p className="pathway-subtitle">{displayed.programmeName}</p>
         </div>
         <div className="pathway-actions">
           <button type="button" onClick={() => setView(view === 'graph' ? 'list' : 'graph')}>
@@ -79,15 +77,14 @@ export const PathwayPage: ComponentType<StudentPageProps> = ({ getToken }) => {
 
       {displayed.demo && (
         <p className="pathway-demo-banner" role="note">
-          Demonstration data only — not official UTMSPACE data. Switch back to your real pathway for saved records.
+          Demo data
         </p>
       )}
 
       {displayed.nodes.length === 0 ? (
         <section className="pathway-empty">
-          <h2>No subjects in your curriculum yet</h2>
-          <p>Your curriculum has no mapped subjects. Once your programme catalogue is configured, your prerequisite map will appear here.</p>
-          <p>You can also <AppLink href="/student/records">add subject records</AppLink> to reflect your academic history.</p>
+          <h2>No subjects yet</h2>
+          <p><AppLink href="/student/records">Add records</AppLink></p>
         </section>
       ) : view === 'graph' ? (
         <TalentTree key={`${displayed.demo}-${displayed.curriculumId}-${displayed.curriculumVersion}`} graph={displayed} />
@@ -95,7 +92,7 @@ export const PathwayPage: ComponentType<StudentPageProps> = ({ getToken }) => {
         <PathwayList graph={displayed} />
       )}
 
-      <p className="pathway-note">Advisory roadmap — future offerings and graduation dates are not guaranteed. Subject statuses reflect your saved records and configured prerequisites only.</p>
+      <p className="student-footnote">From your saved records. Not official.</p>
     </section>
   );
 };
@@ -114,7 +111,7 @@ function PathwayList({ graph }: { graph: PathwayGraph }) {
             </div>
             <div>{node.subjectName}</div>
             <div className="pathway-list-item-status">{statusLabel(node)}</div>
-            {node.prerequisiteSummary && <p><strong>Curriculum prerequisite information:</strong> {node.prerequisiteSummary}</p>}
+            {node.prerequisiteSummary && <p><strong>Note:</strong> {node.prerequisiteSummary}</p>}
             <PrerequisiteSummary node={node} graph={graph} byId={byId} />
           </li>
         ))}

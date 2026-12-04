@@ -28,14 +28,15 @@ function wrapText(value: string, maxLength: number) {
 }
 
 const STATUS_META: Record<PathwayNodeStatus, { label: string; description: string }> = {
-  COMPLETED: { label: 'Completed', description: 'Recorded as completed.' },
-  EXEMPTED: { label: 'Exempted', description: 'Recorded as exempted; may carry zero recognized credits.' },
-  IN_PROGRESS: { label: 'In progress', description: 'Currently being taken. Not derived from Sprint 1 records.' },
-  ELIGIBLE: { label: 'Eligible', description: 'Prerequisites met. Not derived from Sprint 1 records.' },
-  LOCKED: { label: 'Locked', description: 'A mandatory prerequisite is not yet satisfied.' },
-  RECOMMENDED: { label: 'Recommended', description: 'Suggested next subject. Not derived from Sprint 1 records.' },
-  REMAINING: { label: 'Remaining', description: 'Outstanding and not blocked by a mandatory prerequisite.' },
-  UNKNOWN: { label: 'Not calculated', description: 'State cannot be derived from stored records yet.' },
+  // Only Locked needs a line of explanation; the label says the rest (student batch 1).
+  COMPLETED: { label: 'Completed', description: '' },
+  EXEMPTED: { label: 'Exempted', description: '' },
+  IN_PROGRESS: { label: 'In progress', description: '' },
+  ELIGIBLE: { label: 'Eligible', description: '' },
+  LOCKED: { label: 'Locked', description: 'Needs a required subject first.' },
+  RECOMMENDED: { label: 'Recommended', description: '' },
+  REMAINING: { label: 'Remaining', description: '' },
+  UNKNOWN: { label: 'Not worked out yet', description: '' },
 };
 
 export function Legend() {
@@ -136,17 +137,12 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
     <div className="pathway-tree" onKeyDown={event => {
       if (event.key === 'Escape') setSelectedId(null);
     }}>
-      <div className="pathway-map-heading">
-        <div><h2>Curriculum prerequisite map</h2><p>Read from top to bottom. Select a subject to inspect it.</p></div>
-        <span>{graph.nodes.length} subjects · {routes.size} links</span>
-      </div>
       <div className="pathway-map-legend">
         <div className="pathway-link-legend" aria-label="Prerequisite relationship legend">
-          <span><i className="pathway-link-sample" aria-hidden="true" />Mandatory prerequisite</span>
-          <span><i className="pathway-link-sample is-recommended" aria-hidden="true" />Recommended prior knowledge</span>
+          <span><i className="pathway-link-sample" aria-hidden="true" />Required</span>
+          <span><i className="pathway-link-sample is-recommended" aria-hidden="true" />Recommended</span>
           <span><i className="pathway-link-sample is-corequisite" aria-hidden="true" />Corequisite</span>
-          <span><i className="pathway-link-sample is-completed" aria-hidden="true" />Completed path</span>
-          <span><i className="pathway-link-sample is-highlighted" aria-hidden="true" />Highlighted path (thicker line)</span>
+          <span><i className="pathway-link-sample is-completed" aria-hidden="true" />Done</span>
         </div>
         <Legend />
       </div>
@@ -156,7 +152,6 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
         <output aria-label="Zoom level">{Math.round(displayedScale * 100)}%</output>
         <button type="button" onClick={fit}>Fit to view</button>
         <button type="button" onClick={() => setScale(1)}>Actual size</button>
-        <button type="button" onClick={() => setSelectedId(null)} disabled={selectedId === null}>Unselect node</button>
       </div>
       <div
         ref={canvasRef}
@@ -292,7 +287,7 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
           </g>
         </svg>
       </div>
-      <p className="pathway-canvas-help" id={`${graphId}-help`}>Drag the background or swipe to pan. Use Tab and Enter to select subjects; Escape clears selection. Focus the map and use arrow keys to pan, +/− to zoom, or Home to fit.</p>
+      <p className="pathway-canvas-help tt-sr-only pathway-sr-only" id={`${graphId}-help`}>Drag the background or swipe to pan. Use Tab and Enter to select subjects; Escape clears selection. Focus the map and use arrow keys to pan, +/− to zoom, or Home to fit.</p>
       {selected && <NodeDetails node={selected} graph={graph} annotation={annotations?.[selected.id]} />}
     </div>
   );
@@ -303,29 +298,29 @@ function NodeDetails({ node, graph, annotation }: { node: PathwaySubjectNode; gr
   const incoming = graph.edges.filter(edge => edge.target === node.id);
   return (
     <aside className="pathway-node-details" aria-label="Selected subject details">
-      <h3>{node.subjectCode} — {node.subjectName}</h3>
+      <h3>{node.subjectName} <span className="pathway-detail-code">{node.subjectCode}</span></h3>
       <dl>
         <dt>Credits</dt><dd>{node.creditHours}</dd>
         <dt>Category</dt><dd>{node.subjectCategory ?? 'Not set'}</dd>
         <dt>Status</dt><dd>{meta.label}</dd>
         {annotation && <><dt>In this plan</dt><dd>{annotation.semester}</dd></>}
-        {annotation?.baselineSemester !== undefined && annotation.changed && <><dt>Baseline plan</dt><dd>{annotation.baselineSemester}</dd></>}
+        {annotation?.baselineSemester !== undefined && annotation.changed && <><dt>Was</dt><dd>{annotation.baselineSemester}</dd></>}
         {node.grade && <><dt>Grade</dt><dd>{node.grade}</dd></>}
-        {node.recognizedCredits !== null && <><dt>Recognized credits</dt><dd>{node.recognizedCredits}</dd></>}
+        {node.recognizedCredits !== null && <><dt>Credits counted</dt><dd>{node.recognizedCredits}</dd></>}
       </dl>
-      <p>{meta.description}</p>
-      {node.prerequisiteSummary && <p><strong>Curriculum prerequisite information:</strong> {node.prerequisiteSummary}</p>}
-      <h4>Configured prerequisites</h4>
+      {meta.description && <p>{meta.description}</p>}
+      {node.prerequisiteSummary && <p><strong>Note:</strong> {node.prerequisiteSummary}</p>}
+      <h4>Needs</h4>
       {incoming.length ? (
         <ul className="pathway-detail-prereqs">
           {incoming.map(edge => {
             const source = graph.nodes.find(subject => subject.id === edge.source);
             if (!source) return null;
-            const relationship = edge.requirementType === 'COREQUISITE' ? 'Corequisite' : edge.requirementType === 'MANDATORY' ? 'Mandatory prerequisite' : 'Recommended prior knowledge';
-            return <li key={edge.id}><strong>{source.subjectCode}</strong> — {source.subjectName}<span>{relationship} · {STATUS_META[source.status].label}</span></li>;
+            const relationship = edge.requirementType === 'COREQUISITE' ? 'Corequisite' : edge.requirementType === 'MANDATORY' ? 'Required' : 'Recommended';
+            return <li key={edge.id}><strong>{source.subjectName}</strong> {source.subjectCode}<span>{relationship} · {STATUS_META[source.status].label}</span></li>;
           })}
         </ul>
-      ) : <p>No prerequisite links are configured for this subject. Other programme requirements may still apply.</p>}
+      ) : <p>None</p>}
     </aside>
   );
 }

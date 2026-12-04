@@ -1,15 +1,14 @@
 /* UC17 interactive academic pathway. Uses the shared burgundy theme tokens. */
-.pathway-page {
-  --pathway-link: #536e96; --pathway-completed: #2e7d32; --pathway-selection: var(--color-focus);
-  max-width: none; min-width: 0;
-}
+.pathway-page { max-width: none; min-width: 0; }
+/* Link colours also reach the tree inside the Study Plan's Dependencies view (student batch 1). */
+.pathway-page, .planning-page { --pathway-link: #536e96; --pathway-completed: #2e7d32; --pathway-selection: var(--color-focus); }
 .pathway-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .pathway-subtitle { margin: -4px 0 0; color: var(--color-muted-text); overflow-wrap: anywhere; }
 .pathway-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .pathway-actions button,
 .pathway-toolbar button,
 .pathway-page > button {
-  min-height: 40px; padding: 8px 14px; border: 1px solid var(--color-outline); border-radius: 8px;
+  min-height: 44px; padding: 8px 14px; border: 1px solid var(--color-outline); border-radius: 8px;
   background: var(--color-surface); color: var(--color-body); font-weight: 500;
 }
 .pathway-actions button:hover,
@@ -138,3 +137,16 @@ marker .pathway-edge-completed { fill: var(--pathway-completed); stroke: none; }
   .pathway-canvas-help { margin-right: 16px; margin-left: 16px; }
   .pathway-list-item-head { flex-wrap: wrap; gap: 4px 12px; }
 }
+
+/* Dark mode (student batch 1): dark status tints with light text. */
+.student-dark :is(.pathway-page, .planning-page) { --pathway-link: #8fa8cc; --pathway-completed: #7cc287; }
+.student-dark .pathway-status-completed { --status-color: #a6d0b1; --status-bg: #23352a; }
+.student-dark .pathway-status-exempted { --status-color: #9cc3dd; --status-bg: #1f2f3a; }
+.student-dark .pathway-status-in_progress { --status-color: #e5c285; --status-bg: #3b3021; }
+.student-dark .pathway-status-eligible { --status-color: #8fd0cb; --status-bg: #1d3433; }
+.student-dark .pathway-status-locked { --status-color: #bca2ac; --status-bg: #33282b; }
+.student-dark .pathway-status-recommended { --status-color: #edb8c7; --status-bg: #3f252e; }
+.student-dark .pathway-status-remaining { --status-color: #e4d3d9; --status-bg: #2c2225; }
+.student-dark .pathway-status-unknown { --status-color: #bca2ac; --status-bg: #33282b; }
+.pathway-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.pathway-detail-code { color: var(--color-muted-text); font-size: var(--font-size-small); font-weight: 500; }
