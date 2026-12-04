@@ -17,7 +17,7 @@ const HOW_STEPS = [
   'Only subjects your coordinator approved that you can take now.',
   'Every mix that fits your subject and credit limits is tried.',
   'The mix that lets you graduate soonest wins.',
-  'If two mixes tie: subjects that unlock more later subjects, then compulsory ones, then more credits.',
+  'If two mixes tie: subjects that lead to longer chains of later subjects, then compulsory ones, then more credits.',
   'AI only writes the short reasons. It does not choose the subjects.',
 ];
 
@@ -96,10 +96,11 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
       <button type="button" className="offerings-advice-ghost offerings-advice-toggle" aria-expanded={open} aria-controls="offerings-advice-body"
         aria-label={open ? 'Hide AI advice' : 'Show AI advice'} title={open ? 'Hide AI advice' : 'Show AI advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
-    {howOpen && <section id="offerings-advice-how" className="offerings-advice-how" aria-label="How the advice works">
+    {/* Always in the page so aria-controls names a real element; hidden while closed (review). */}
+    <section id="offerings-advice-how" className="offerings-advice-how" aria-label="How the advice works" hidden={!howOpen}>
       <ol>{HOW_STEPS.map(step => <li key={step}>{step}</li>)}</ol>
       <p>Finish dates assume later semesters offer every subject.</p>
-    </section>}
+    </section>
     <div id="offerings-advice-body" className="offerings-advice-body" data-open={open} inert={!open}><div className="offerings-advice-inner">
       {!advice && !loading && !error && <p className="offerings-advice-intro">See the fastest way to graduate.</p>}
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}

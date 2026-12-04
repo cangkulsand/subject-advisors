@@ -785,6 +785,8 @@ try {
     const info = panel.getByRole('button', { name: 'How the advice works' });
     assert.equal(await info.getAttribute('aria-expanded'), 'false');
     assert.equal(await panel.getByRole('region', { name: 'How the advice works' }).count(), 0);
+    // aria-controls always names an element in the page, open or closed (review).
+    assert.equal(await page.locator('#' + await info.getAttribute('aria-controls')).count(), 1, 'aria-controls target exists while closed');
     await info.click();
     assert.equal(await info.getAttribute('aria-expanded'), 'true');
     const how = panel.getByRole('region', { name: 'How the advice works' });
@@ -792,7 +794,7 @@ try {
       'Only subjects your coordinator approved that you can take now.',
       'Every mix that fits your subject and credit limits is tried.',
       'The mix that lets you graduate soonest wins.',
-      'If two mixes tie: subjects that unlock more later subjects, then compulsory ones, then more credits.',
+      'If two mixes tie: subjects that lead to longer chains of later subjects, then compulsory ones, then more credits.',
       'AI only writes the short reasons. It does not choose the subjects.',
     ]);
     await how.getByText('Finish dates assume later semesters offer every subject.', { exact: true }).waitFor();

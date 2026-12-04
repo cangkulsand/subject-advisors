@@ -9,7 +9,7 @@
   1. Only subjects your coordinator approved that you can take now.
   2. Every mix that fits your subject and credit limits is tried.
   3. The mix that lets you graduate soonest wins.
-  4. If two mixes tie: subjects that unlock more later subjects, then compulsory ones, then more credits.
+  4. If two mixes tie: subjects that lead to longer chains of later subjects, then compulsory ones, then more credits.
   5. AI only writes the short reasons. It does not choose the subjects.
 
   Then a muted line: "Finish dates assume later semesters offer every subject."
@@ -26,3 +26,16 @@
   - offerings 71, integration 83;
   - `npm test` 2297;
   - lint, typecheck and `check:cloudflare` pass.
+
+## Review
+A fresh reviewer found no critical issues and two important ones, both fixed test-first:
+- **Step 4 named the wrong tie-break.** The rules add up how long each subject's chain of later subjects is (`recommend.ts`). They do not count how many subjects each one unlocks, which the "Unlocks N" reasons show. The step now says "subjects that lead to longer chains of later subjects".
+- **`aria-controls` named a missing element.** The box is now always in the page and `hidden` while closed. The check asserts that the target exists while the box is closed.
+
+Deferred minors:
+- The box stays open when the panel is collapsed.
+- It uses a region landmark where a plain `div` would do.
+- Step 1 says "now" where it means next semester.
+- Steps 2 and 3 could be shorter.
+- The focus ring touches Refresh.
+- There are no keyboard or collapsed-panel checks.
