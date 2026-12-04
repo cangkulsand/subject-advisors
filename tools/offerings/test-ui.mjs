@@ -778,6 +778,40 @@ try {
     await page.getByText(/Selection closed on/).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Get advice', exact: true }).count(), 0, 'hidden when selection is not open');
   });
+  await check('AI advice: the i button shows how the advice is chosen, in plain steps (S4-P004-018)', async page => {
+    await page.goto(base + '/test?scenario=advice');
+    await subject(page).waitFor();
+    const panel = page.locator('section.offerings-advice');
+    const info = panel.getByRole('button', { name: 'How the advice works' });
+    assert.equal(await info.getAttribute('aria-expanded'), 'false');
+    assert.equal(await panel.getByRole('region', { name: 'How the advice works' }).count(), 0);
+    // aria-controls always names an element in the page, open or closed (review).
+    assert.equal(await page.locator('#' + await info.getAttribute('aria-controls')).count(), 1, 'aria-controls target exists while closed');
+    await info.click();
+    assert.equal(await info.getAttribute('aria-expanded'), 'true');
+    const how = panel.getByRole('region', { name: 'How the advice works' });
+    assert.deepEqual(await how.getByRole('listitem').allInnerTexts(), [
+      'Only subjects your coordinator approved that you can take now.',
+      'Every mix that fits your subject and credit limits is tried.',
+      'The mix that lets you graduate soonest wins.',
+      'If two mixes tie: subjects that lead to longer chains of later subjects, then compulsory ones, then more credits.',
+      'AI only writes the short reasons. It does not choose the subjects.',
+    ]);
+    await how.getByText('Finish dates assume later semesters offer every subject.', { exact: true }).waitFor();
+    // Works before and after a result, and closes with the same button.
+    await panel.getByRole('button', { name: 'Get advice', exact: true }).click();
+    await panel.getByText('Best for next semester', { exact: true }).waitFor();
+    await how.waitFor();
+    await info.click();
+    assert.equal(await panel.getByRole('region', { name: 'How the advice works' }).count(), 0);
+    await info.click();
+    await page.setViewportSize({ width: 320, height: 900 });
+    await noOverflow(page);
+    // After a result the header is one row at 320: refresh and the collapse arrow sit beside the title.
+    const [title, toggle] = [await page.locator('#offerings-advice-heading').boundingBox(), await panel.locator('.offerings-advice-toggle').boundingBox()];
+    assert.ok(Math.abs((title.y + title.height / 2) - (toggle.y + toggle.height / 2)) < 12, 'collapse arrow on the title row');
+    await page.screenshot({ path: resolve(artifacts, 'advice-how-320.png'), fullPage: true });
+  });
   await check('AI advice header fits 320px before a result, on one line (review fix, S4-P004-017)', async page => {
     await page.goto(base + '/test?scenario=advice');
     await subject(page).waitFor();
