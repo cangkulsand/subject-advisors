@@ -486,6 +486,13 @@ describe.skipIf(!databaseUrl)('UC20 import repository on PostgreSQL (disposable 
       const pickers = await handleForecastingRequest(new Request(base + `offering-decisions/${ids.s101}/pickers?programmeId=${ids.programme}&learningCentreId=${ids.centre}&targetSemesterId=${ids.target}`), deps) as Response;
       expect(pickers.headers.get('cache-control')).toBe('no-store');
       expect((await pickers.json()).data).toMatchObject({ pickCount: 1, pickers: [{ studentId: here, studentName: 'Picker Here' }] });
+      // Student Picks (S4-P004-015): the roster lists students with and without picks; other centres and other semesters stay out.
+      const idle = await student('Picker Idle', ids.centre);
+      const roster = await handleForecastingRequest(new Request(base + `offering-decisions/students?programmeId=${ids.programme}&learningCentreId=${ids.centre}&targetSemesterId=${ids.target}`), deps) as Response;
+      const rosterData = (await roster.json()).data as { students: Array<{ studentId: number; picks: Array<{ subjectId: number }> }> };
+      expect(rosterData.students.find((row) => row.studentId === here)?.picks.map((p) => p.subjectId).sort()).toEqual([ids.s101, ids.s102].sort());
+      expect(rosterData.students.find((row) => row.studentId === idle)?.picks).toEqual([]);
+      expect(rosterData.students.some((row) => row.studentId === elsewhere)).toBe(false);
       const set = await handleForecastingRequest(new Request(base + `offering-decisions?programmeId=${ids.programme}&learningCentreId=${ids.centre}&targetSemesterId=${ids.target}`), deps) as Response;
       expect((await set.json()).data.pickCounts).toEqual([{ subjectId: ids.s101, pickCount: 1 }, { subjectId: ids.s102, pickCount: 1 }]);
 

@@ -2,7 +2,7 @@ import type { ClassType, ForecastScope } from '../../../../../packages/shared/sr
 import type { OfferingDecisionAuditEntry, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import type { SubjectRequestReason } from '../../../../../packages/shared/src/offerings/subject-requests';
 import { DECISION_GUARD_STALE, mapForecastingDatabaseError } from './errors';
-import type { DecisionRow, OfferingDecisionsRepository, PickerRow } from './decisions-contracts';
+import type { DecisionRow, OfferingDecisionsRepository, PickerRow, StudentPickRow } from './decisions-contracts';
 import type { ForecastingQuery, ForecastingStatement, ForecastingTransaction } from './repository';
 
 const integer = (value: unknown): number => {
@@ -110,6 +110,34 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
       const rows = await query(`SELECT cs.subject_id, count(*)::int AS pick_count ${PICKS_FROM} GROUP BY cs.subject_id ORDER BY cs.subject_id`,
         [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]);
       return rows.map((row) => ({ subjectId: integer(row.subject_id), pickCount: integer(row.pick_count) }));
+    }),
+
+    // Student Picks (S4-P004-015): the roster comes from the profiles, so students who picked nothing are listed too.
+    studentPicks: (scope) => guarded(async () => {
+      const [rows, semester] = await Promise.all([
+        query(`SELECT p.student_id, p.student_name, p.matric_no, s.subject_id, s.subject_code, s.subject_name, s.credit_hours
+          FROM public.student_profile p
+          JOIN public.curriculum c ON c.curriculum_id = p.curriculum_id
+          LEFT JOIN public.semester_offering o ON o.student_id = p.student_id AND o.semester_id = $3::integer
+          LEFT JOIN public.curriculum_subject cs ON cs.curriculum_subject_id = o.curriculum_subject_id
+          LEFT JOIN public.subject s ON s.subject_id = cs.subject_id
+          WHERE c.programme_id = $1::integer AND p.learning_centre_id = $2::integer
+          ORDER BY p.student_name, p.student_id, s.subject_code`, [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]),
+        query('SELECT max_subjects, max_credits FROM public.academic_semester WHERE semester_id = $1::integer', [scope.targetSemesterId]),
+      ]);
+      const students = new Map<number, StudentPickRow>();
+      for (const row of rows) {
+        const studentId = integer(row.student_id);
+        let student = students.get(studentId);
+        if (!student) {
+          student = { studentId, studentName: text(row.student_name), matricNo: typeof row.matric_no === 'string' && row.matric_no.trim() ? row.matric_no.trim() : null, picks: [] };
+          students.set(studentId, student);
+        }
+        if (row.subject_id != null) student.picks.push({ subjectId: integer(row.subject_id), subjectCode: text(row.subject_code), subjectName: text(row.subject_name), creditHours: Number(row.credit_hours) });
+      }
+      const limit = semester[0];
+      const limits = limit && limit.max_subjects != null && limit.max_credits != null ? { maxSubjects: integer(limit.max_subjects), maxCredits: integer(limit.max_credits) } : null;
+      return { limits, students: [...students.values()] };
     }),
 
     pickers: (scope, subjectId) => guarded(async () => {

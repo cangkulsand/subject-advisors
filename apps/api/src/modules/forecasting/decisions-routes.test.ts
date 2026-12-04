@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ScopeProvider } from './scope-provider';
 import { assignedTo, testScopeProvider } from './scope-provider.test-support';
 import type { OfferingDecisionAuditEntry, OfferingDecisionSet, DecideOfferingResult, DecisionPickers, SubjectRequestList } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { StudentPicksList } from '../../../../../packages/shared/src/forecasting/student-picks';
 import type { ForecastingDependencies, ForecastingRepository, ImportBatchRow, ProgrammeCatalogue } from './contracts';
 import { handleForecastingRequest } from './routes';
 import { fakeDecisionsRepository } from './decisions-testing';
@@ -326,6 +327,50 @@ describe('offering picks', () => {
     expect(fake.audit).toEqual([]);
     const normalSet = await readData<OfferingDecisionSet>(await get(deps, 'offering-decisions?programmeId=5&learningCentreId=1&targetSemesterId=4'));
     expect(normalSet.editable).toBe(true);
+  });
+});
+
+describe('student picks (S4-P004-015)', () => {
+  const path = (query = QUERY) => `offering-decisions/students?${query}`;
+  const roster = [
+    { studentId: 7, studentName: 'Siti Aminah', matricNo: 'A22EC0007' },
+    { studentId: 3, studentName: 'Ali Hassan', matricNo: null },
+    { studentId: 9, studentName: 'Bala Kumar', matricNo: 'A22EC0009' },
+  ];
+
+  it('lists every student in the scope with their picks, including students with none, no-store', async () => {
+    const { deps, fake } = fixture({ portalContacts: async () => ({ emailsAvailable: true, contacts: new Map([[3, { matricNo: 'A22EC0003', email: 'ali@graduate.utm.my' }]]) }) });
+    fake.seedRoster(scope, roster, { maxSubjects: 7, maxCredits: 20 });
+    fake.seedPicks(scope, A, [roster[0]!, roster[1]!]);
+    fake.seedPicks(scope, B, [roster[0]!]);
+    const response = await get(deps, path());
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const data = await readData<StudentPicksList>(response);
+    expect(data).toMatchObject({ scope, limits: { maxSubjects: 7, maxCredits: 20 }, emailsAvailable: true, semester: { semesterId: 2 } });
+    expect(data.students.map((student) => [student.studentName, student.matricNo, student.email, student.picks.map((pick) => pick.subjectCode)])).toEqual([
+      ['Ali Hassan', 'A22EC0003', 'ali@graduate.utm.my', ['LEC101']],
+      ['Bala Kumar', 'A22EC0009', null, []],
+      ['Siti Aminah', 'A22EC0007', null, ['LAB102', 'LEC101']],
+    ]);
+    expect(data.students[0]!.picks[0]).toEqual({ subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', creditHours: 3 });
+  });
+
+  it('keeps working when the email lookup fails', async () => {
+    const { deps, fake } = fixture({ portalContacts: async () => { throw new Error('Identity provider down'); } });
+    fake.seedRoster(scope, roster.slice(0, 1), null);
+    const data = await readData<StudentPicksList>(await get(deps, path()));
+    expect(data).toMatchObject({ emailsAvailable: false, limits: null, students: [{ studentId: 7, email: null, picks: [] }] });
+  });
+
+  it('is coordinator-scoped, GET only and rejects bad parameters', async () => {
+    const forbidden = await get(fixture({ scopes: assignedTo([5, 2]) }).deps, path());
+    expect(forbidden.status).toBe(403);
+    expect(await errorCode(forbidden)).toBe('SCOPE_NOT_ASSIGNED');
+    const open = fixture().deps;
+    expect((await call(open, path(), { method: 'POST' })).status).toBe(405);
+    expect((await get(open, path(QUERY + '&extra=1'))).status).toBe(400);
+    expect((await get(open, path('programmeId=5&learningCentreId=1'))).status).toBe(400);
   });
 });
 

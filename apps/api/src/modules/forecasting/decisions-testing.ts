@@ -3,6 +3,7 @@ import type { ClassType, ForecastScope } from '../../../../../packages/shared/sr
 import type { OfferingDecisionAuditEntry, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import { ForecastingError } from './errors';
 import type { DecisionRow, OfferingDecisionsRepository, PickerRow } from './decisions-contracts';
+import type { OfferingPickLimits } from '../../../../../packages/shared/src/offerings/offerings';
 
 export interface FakeDecisionSubject { subjectCode: string; subjectName: string; creditHours: number; classType: ClassType }
 
@@ -14,6 +15,7 @@ export function fakeDecisionsRepository(subjects: Map<number, FakeDecisionSubjec
   const withdrawals: Array<{ auditId: number; studentId: number; subjectId: number }> = [];
   const requests = new Map<string, SubjectRequestList['requests']>();
   const replies = new Map<string, SubjectRequestReply>();
+  const rosters = new Map<string, { students: PickerRow[]; limits: OfferingPickLimits | null }>();
   let nextAudit = 1; let tick = 0;
   const clock = () => new Date(Date.UTC(2026, 10, 1, 12, 0, tick++)).toISOString();
   const scopeKey = (scope: ForecastScope) => scope.programmeId + ':' + scope.learningCentreId + ':' + scope.targetSemesterId;
@@ -43,6 +45,18 @@ export function fakeDecisionsRepository(subjects: Map<number, FakeDecisionSubjec
       .sort((a, b) => b.auditId - a.auditId).slice(0, limit).map((entry) => structuredClone(entry)),
     pickCounts: async (scope) => [...picks.entries()].filter(([key, rows]) => key.startsWith(scopeKey(scope) + '|') && rows.length)
       .map(([key, rows]) => ({ subjectId: Number(key.split('|')[1]), pickCount: rows.length })).sort((a, b) => a.subjectId - b.subjectId),
+    studentPicks: async (scope) => {
+      const roster = rosters.get(scopeKey(scope)) ?? { students: [], limits: null };
+      const scoped = [...picks.entries()].filter(([key]) => key.startsWith(scopeKey(scope) + '|'));
+      const students = roster.students.map((student) => ({
+        ...student,
+        picks: scoped.filter(([, rows]) => rows.some((row) => row.studentId === student.studentId)).map(([key]) => {
+          const subjectId = Number(key.split('|')[1]); const meta = subjects.get(subjectId)!;
+          return { subjectId, subjectCode: meta.subjectCode, subjectName: meta.subjectName, creditHours: meta.creditHours };
+        }).sort((a, b) => a.subjectCode.localeCompare(b.subjectCode)),
+      })).sort((a, b) => a.studentName.localeCompare(b.studentName) || a.studentId - b.studentId);
+      return { limits: roster.limits ? { ...roster.limits } : null, students };
+    },
     pickers: async (scope, subjectId) => [...(picks.get(scopeKey(scope) + '|' + subjectId) ?? [])]
       .sort((a, b) => a.studentName.localeCompare(b.studentName) || a.studentId - b.studentId),
     requestCounts: async (scope) => [...requests.entries()].filter(([key, rows]) => key.startsWith(scopeKey(scope) + '|') && rows.length)
@@ -55,5 +69,6 @@ export function fakeDecisionsRepository(subjects: Map<number, FakeDecisionSubjec
   };
   const seedPicks = (scope: ForecastScope, subjectId: number, students: PickerRow[]) => { picks.set(scopeKey(scope) + '|' + subjectId, students.map((student) => ({ ...student }))); };
   const seedRequests = (scope: ForecastScope, subjectId: number, rows: SubjectRequestList['requests']) => { requests.set(scopeKey(scope) + '|' + subjectId, rows.map((row) => ({ ...row }))); };
-  return { repository, decisions, audit, picks, withdrawals, seedPicks, seedRequests, replies };
+  const seedRoster = (scope: ForecastScope, students: PickerRow[], limits: OfferingPickLimits | null) => { rosters.set(scopeKey(scope), { students: students.map((student) => ({ ...student })), limits }); };
+  return { repository, decisions, audit, picks, withdrawals, seedPicks, seedRequests, seedRoster, replies };
 }
