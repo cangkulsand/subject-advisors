@@ -41,3 +41,16 @@ The coordinator and admin top bar (`apps/web/src/features/admin/staff-navigation
   - integration 83 (one run failed once, and the rerun passed);
   - `npm test` 2297;
   - lint, typecheck and `check:cloudflare` pass.
+## Review
+A fresh reviewer found no critical issues and three important ones. All three are fixed, and the first two each have a test that failed first:
+- **The workspace switch was cut off in the phone account menu.** An old 600px rule capped the select at 140px. The rule is removed, along with the dead badge rule beside it. The check now asserts that the select fills the menu.
+- **Curriculum tabs slid under the sticky bar.** The tabs now stick at `--staff-topbar-height` (77px, or 72px on phones). The check asserts that sticky tabs start below the bar.
+- **The README had been rewritten with CRLF endings.** It was restored from `main`, plus the one new row.
+
+Deferred minors:
+- Focus lands on the page body when the screen crosses 760px with the drawer open.
+- Closing the account menu with Escape does not return focus to the account button (the student bar has the same gap).
+- Opening the drawer leaves the account menu open behind it.
+- The phone workspace switch loses its error message when the menu closes.
+- `aria-controls` on the account button names the menu only while it is open (the same as the student bar).
+- The checks write screenshots on every run, and nothing covers crossing the breakpoint.

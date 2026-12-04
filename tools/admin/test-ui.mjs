@@ -145,6 +145,13 @@ else {
       assert.equal(await page.getByRole('combobox', { name: 'Workspace view' }).inputValue(), 'COORDINATOR');
       assert.equal(await page.getByRole('heading', { name: 'Academic profile setup' }).count(), 0);
     });
+    // Review fix: sticky curriculum tabs stop under the sticky top bar instead of sliding behind it.
+    // The admin mock has no curriculum detail, so a tab strip with the page's class is placed in the content and its style read.
+    async function tabsBelowBar(page) {
+      const [top, bar] = await page.evaluate(() => { const tabs = document.createElement('div'); tabs.className = 'admin-curriculum-tabs'; document.querySelector('#staff-content').append(tabs);
+        return [parseFloat(getComputedStyle(tabs).top), document.querySelector('header.admin-topbar').getBoundingClientRect().height]; });
+      assert.ok(top >= bar - 1, 'tabs stick at ' + top + 'px under a ' + bar + 'px bar');
+    }
     for (const [path, heading, short] of [['/admin', 'Assigned roles', 'Admin'], ['/coordinator', 'Overview', 'Coordinator']]) {
       await check('top bar matches the student bar on desktop: ' + short + ' (S4-P004-019)', async page => {
         await mock(page); await page.goto(base + path); await page.getByRole('heading', { name: heading, exact: true }).waitFor();
@@ -173,6 +180,7 @@ else {
         await page.screenshot({ path: '.wrangler/staff-menu-review/' + short.toLowerCase() + '-compact.png' });
         await toggle.click(); await page.waitForFunction(() => document.querySelector('.admin-sidebar').getBoundingClientRect().width >= 240, null, { timeout: 3000 }); await page.mouse.move(900, 600);
         await page.screenshot({ path: '.wrangler/staff-menu-review/' + short.toLowerCase() + '-desktop.png' });
+        await tabsBelowBar(page);
       });
       await check('top bar matches the student bar on phones: ' + short + ' (S4-P004-019)', async page => {
         await mock(page); await page.goto(base + path); await page.getByRole('heading', { name: heading, exact: true }).waitFor();
@@ -185,9 +193,13 @@ else {
         assert.equal((await account.innerText()).trim(), '', 'avatar only on phones');
         assert.equal(await header.getByRole('combobox', { name: 'Workspace view' }).count(), 0, 'role switch moves into the account menu');
         await account.click();
-        await page.locator('#staff-account-menu').getByRole('combobox', { name: 'Workspace view' }).waitFor();
+        const select = page.locator('#staff-account-menu').getByRole('combobox', { name: 'Workspace view' }); await select.waitFor();
+        // Review fix: the switch fills the menu width; an old 140px cap cut "Academic Coordinator" short.
+        const [menuBox, selectBox] = [await page.locator('#staff-account-menu').boundingBox(), await select.boundingBox()];
+        assert.ok(selectBox.width >= menuBox.width - 60, 'select is ' + selectBox.width + 'px in a ' + menuBox.width + 'px menu');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await page.screenshot({ path: '.wrangler/staff-menu-review/' + short.toLowerCase() + '-phone-account.png' });
+        await tabsBelowBar(page);
       }, 375);
     }
     await check('guarded staff boundaries deny incompatible roles and unknown nested paths', async page => {

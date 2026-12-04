@@ -13,6 +13,8 @@
   --staff-nav-active-background: color-mix(in srgb, #faf6ee 14%, transparent);
   --staff-nav-active-foreground: #fff;
   --staff-nav-indicator: #faf6ee;
+  /* Height of the sticky top bar; sticky content below it starts here (S4-P004-019 review). */
+  --staff-topbar-height: 77px;
   color: var(--admin-text);
   background: var(--color-app-bg);
   min-height: 100vh;
@@ -75,7 +77,7 @@
 .admin-sidebar-foot { margin-top: auto !important; font-size: var(--font-size-small); color: var(--staff-nav-muted); padding: 20px 12px 0; }
 .admin-main { min-width: 0; }
 /* Top bar: same layout as the student bar (S4-P004-019). */
-.admin-topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 16px; min-height: 77px; padding: 16px 24px; background: var(--color-app-bg); border-bottom: 1px solid var(--admin-border); }
+.admin-topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 16px; min-height: var(--staff-topbar-height); padding: 16px 24px; background: var(--color-app-bg); border-bottom: 1px solid var(--admin-border); }
 .admin-topbar-actions { display: flex; align-items: center; gap: 16px; margin-left: auto; }
 .admin-shell .staff-icon-button { display: grid; flex: none; width: 44px; height: 44px; padding: 0; place-items: center; color: var(--color-muted-text); background: var(--color-surface); border: 1px solid var(--color-outline); border-radius: 8px; }
 .admin-shell .staff-icon-button:hover { background: var(--color-surface-subtle); }
@@ -245,7 +247,8 @@
   .admin-shell { display: block; }
   .admin-sidebar { display: none; }
   /* Phones: the bar takes the menu colour, with menu, brand and account on one row (as the student bar). */
-  .admin-topbar { min-height: 72px; padding: 12px; gap: 8px; justify-content: space-between; background: var(--staff-nav-background); color: var(--staff-nav-foreground); border-bottom-color: var(--color-nav-divider); }
+  .admin-shell { --staff-topbar-height: 72px; }
+  .admin-topbar { min-height: var(--staff-topbar-height); padding: 12px; gap: 8px; justify-content: space-between; background: var(--staff-nav-background); color: var(--staff-nav-foreground); border-bottom-color: var(--color-nav-divider); }
   .admin-shell .admin-topbar > .staff-icon-button { color: var(--staff-nav-foreground); background: transparent; border-color: var(--staff-nav-muted); }
   .admin-shell .admin-topbar > .staff-icon-button:hover { background: var(--staff-nav-hover); }
   .admin-shell .admin-topbar > :is(.staff-icon-button, .staff-mobile-brand):focus-visible, .admin-shell .staff-account-toggle:focus-visible { outline-color: var(--staff-nav-indicator); }
@@ -474,7 +477,7 @@
 .admin-curriculum-panes { min-width: 0; }
 .admin-curriculum-panes h2 { margin-bottom: 14px; }
 .admin-curriculum > * { min-width: 0; }
-.admin-curriculum-tabs { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--admin-border); background: var(--color-surface); }
+.admin-curriculum-tabs { position: sticky; top: var(--staff-topbar-height); z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--admin-border); background: var(--color-surface); }
 .admin-shell .admin-curriculum-tabs [role="tab"] { border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; margin-bottom: -1px; padding: 9px 16px; color: var(--color-body); }
 .admin-shell .admin-curriculum-tabs [role="tab"][aria-selected="true"] { color: var(--color-brand); border-bottom-color: var(--color-brand); background: var(--color-surface-subtle); }
 .admin-curriculum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
@@ -509,11 +512,9 @@
   .admin-page-heading > :first-child { flex: 1 1 200px; min-width: 0; }
 }
 @media (max-width: 600px) {
-  /* The selected role already shows in the role switcher, so the badge steps aside and the top bar stays on one row. */
+  /* The top bar stays on one row. */
   .admin-topbar { flex-wrap: nowrap; }
   .admin-topbar-actions { flex-wrap: nowrap; }
-  .admin-topbar:has(.auth-role-switcher) .admin-admin-badge { display: none; }
-  .admin-topbar-actions .auth-role-switcher select { max-width: 140px; }
   /* Stacked rows: each row becomes a block with a visible label per value, so status and actions need no sideways scroll. */
   .admin-stack.admin-table-scroll { overflow-x: visible; }
   .admin-stack table, .admin-stack tbody, .admin-stack tr, .admin-stack td { display: block; width: 100%; min-width: 0; }
