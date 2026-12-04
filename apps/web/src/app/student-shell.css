@@ -137,3 +137,10 @@
 .student-sidebar nav { margin-top:24px; }
 /* Routine notes ("not official") are a quiet footnote, not a warning box (student batch 1). */
 .student-content .student-footnote { margin: 28px 0 0; padding: 0; border: 0; background: none; color: var(--color-muted-text); font-size: var(--font-size-small); line-height: 1.5; }
+/* Dark mode for the shared table toolbar and the records undo bar (student batch 1); staff screens are untouched. */
+.student-dark .table-toolbar :is(.tt-search, .tt-menu-button, .tt-popover) { background: var(--color-surface); border-color: var(--color-outline); color: var(--color-body); }
+.student-dark .table-toolbar .tt-search input[type="search"] { color: var(--color-heading); }
+.student-dark .table-toolbar .tt-segmented { background: var(--color-surface-subtle); }
+.student-dark .table-toolbar .tt-segment[aria-pressed="true"] { background: var(--color-surface); color: var(--color-heading); }
+.student-dark .table-toolbar :is(.tt-option:hover, .tt-option[aria-checked="true"], .tt-menu-button:hover) { background: var(--color-surface-subtle); }
+.student-dark .p001-undo { border-left-color: var(--color-accent); background: var(--color-surface-subtle); color: var(--color-heading); }

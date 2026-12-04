@@ -486,7 +486,7 @@ try{
   await page.goto(base+'/student/profile?scenario=sdk-boot');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});
   const mounts=await page.evaluate(()=>document.documentElement.dataset.clerkMounts);
   await page.evaluate(()=>{document.documentElement.dataset.sameDocument='yes';new MutationObserver(()=>{if(document.body.innerText.includes('Loading sign-in'))document.documentElement.dataset.repeatedSignInLoading='yes';}).observe(document.body,{childList:true,subtree:true,characterData:true});});
-  for(const name of ['Subject records','Semester offerings','Academic pathway','Academic profile']){await clickStudentLink(page,name);await page.waitForFunction(expected=>document.querySelector('nav[aria-label="Student navigation"] a[aria-current="page"]')?.textContent?.trim()===expected,name);}
+  for(const name of ['Records','Offerings','Pathway','Profile']){await clickStudentLink(page,name);await page.waitForFunction(expected=>document.querySelector('nav[aria-label="Student navigation"] a[aria-current="page"]')?.textContent?.trim()===expected,name);}
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.sameDocument),'yes');assert.equal(await page.evaluate(()=>document.documentElement.dataset.clerkMounts),mounts);assert.equal(await page.evaluate(()=>document.documentElement.dataset.repeatedSignInLoading),undefined);assert.equal(documents,1);assert.equal(state.accountReads,1);
  });
  await check('browser back and forward update the student page without restarting Clerk',async page=>{
@@ -523,6 +523,10 @@ try{
   await page.getByLabel('Programme',{exact:true}).selectOption('1');await page.getByLabel('Intake year',{exact:true}).selectOption('2023');await page.getByText('Curriculum: DEMO (from 2022) · 131 credits',{exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'.wrangler/profile-setup-intake-375'+(dark?'-dark':'')+'.png',fullPage:true});
  },375);
+ await check('theme follows the device setting when nothing is stored (student batch 1)',async page=>{
+  await page.emulateMedia({colorScheme:'dark'});await mock(page);await page.goto(base+'/student/profile');await page.getByRole('button',{name:'Switch to light mode'}).waitFor();
+  assert.equal(await page.locator('.student-shell').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(30, 21, 24)');
+ },1440);
  await check('theme, dark preference, account and responsive sidebar',async page=>{
   await mock(page);await page.goto(base+'/student/profile');await page.getByRole('button',{name:'Toggle sidebar',exact:true}).waitFor();
   const sidebar=page.locator('#student-sidebar');
@@ -538,6 +542,9 @@ try{
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
   await page.reload();await page.getByRole('button',{name:'Switch to light mode'}).waitFor();
   assert.equal(await page.locator('.student-shell').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(30, 21, 24)');
+  // Student batch 1: the shared search box is dark in dark mode too (offerings page).
+  const searchBg=await page.locator('.table-toolbar .tt-search').first().evaluate(el=>getComputedStyle(el).backgroundColor.match(/\d+/g).slice(0,3).map(Number));
+  assert.ok(searchBg.reduce((a,b)=>a+b,0)<300,'dark search box '+searchBg);
   await page.getByRole('button',{name:'Student account',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).waitFor();
   await page.keyboard.press('Escape');assert.equal(await page.locator('#student-account-menu').count(),0);
   await page.screenshot({path:'.wrangler/theme-dark.png',fullPage:true});

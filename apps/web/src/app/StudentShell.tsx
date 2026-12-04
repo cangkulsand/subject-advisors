@@ -43,7 +43,8 @@ export function StudentShell({ area, title, children }: { area: StudentArea; tit
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [dark, setDark] = useState(() => { try { return localStorage.getItem('subject-advisors-theme') === 'dark'; } catch { return false; } });
+  // A stored choice wins; otherwise follow the device setting (student batch 1).
+  const [dark, setDark] = useState(() => { try { const stored = localStorage.getItem('subject-advisors-theme'); if (stored) return stored === 'dark'; } catch { /* Preference storage is optional. */ } return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false; });
   const headerRef = useRef<HTMLElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
