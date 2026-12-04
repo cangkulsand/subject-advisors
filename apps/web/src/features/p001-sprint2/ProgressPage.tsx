@@ -43,7 +43,7 @@ export function ProgressPage({ api, offerings }: { api: Sprint2Client; offerings
     if (mappingId !== null) requestAnimationFrame(() => openers.current.get(mappingId)?.focus());
   }
   return <section className="progress-page" aria-label="Academic progress">
-    <header><p className="progress-eyebrow">Academic progress</p><h1>Your programme progress</h1><p className="progress-lead">Credits and subject completion from your saved academic history.</p></header>
+    <header><h1>Your programme progress</h1></header>
     <p className="progress-notice">Student-reported information. This summary does not confirm official graduation eligibility.</p>
     <div className="progress-actions"><AppLink className="progress-button" href="/student/records">Update subject records</AppLink><IconButton icon="refresh" label="Refresh progress" onClick={() => setRefresh(n => n + 1)}/></div>
     {error && <p role="alert" className="progress-error">{error}</p>}

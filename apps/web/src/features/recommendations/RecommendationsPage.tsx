@@ -35,8 +35,7 @@ export function RecommendationsPage({ api }: { api: PlanningClient }) {
   }, [api, refresh]);
   const result = useMemo(() => input ? recommend(input) : null, [input]);
   return <section className="planning-page" aria-label="Subject recommendations">
-    <header><p className="planning-eyebrow">Subject recommendations</p><h1>What should you take next semester?</h1>
-      <p className="planning-lead">Each combination you could take is tried against the rest of your degree. The one that keeps you on the fastest path comes first.</p></header>
+    <header><h1>What should you take next semester?</h1></header>
     {error && <div role="alert" className="planning-error"><p>{error}</p><button type="button" className="planning-button" onClick={() => setRefresh(n => n + 1)}>Try again</button></div>}
     {!input && !error && <p role="status">Working out your recommendations…</p>}
     {result && <>
