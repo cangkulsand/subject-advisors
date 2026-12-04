@@ -332,6 +332,7 @@
 .admin-reason-dialog { --dialog-pad: 24px; }
 .admin-reason-dialog::backdrop { background: rgb(26 26 26 / 50%); }
 .admin-reason-dialog form { display: grid; gap: 16px; }
+.admin-curriculum-dialog[open] { display: grid; gap: 16px; }
 .admin-reason-dialog h2 { margin: 0; }
 .admin-reason-dialog p { margin: 0; }
 .admin-dialog-text { font-size: var(--font-size-label); color: var(--color-body); overflow-wrap: anywhere; }
@@ -481,6 +482,7 @@
 .admin-shell .admin-curriculum-tabs [role="tab"] { border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; margin-bottom: -1px; padding: 9px 16px; color: var(--color-body); }
 .admin-shell .admin-curriculum-tabs [role="tab"][aria-selected="true"] { color: var(--color-brand); border-bottom-color: var(--color-brand); background: var(--color-surface-subtle); }
 .admin-curriculum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.admin-curriculum-grid > * { min-width: 0; }
 .admin-curriculum-picks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--admin-border); border-radius: 8px; max-height: 16rem; overflow-y: auto; }
 .admin-curriculum-picks li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border-bottom: 1px solid var(--color-surface-subtle); }
 .admin-curriculum-picks li:last-child { border-bottom: 0; }
@@ -489,6 +491,10 @@
 .admin-curriculum-picks button { flex-shrink: 0; }
 .admin-curriculum .admin-table-scroll td strong { font-size: var(--font-size-subject-name); font-weight: 600; }
 .admin-curriculum .admin-table-scroll td .admin-curriculum-actions { flex-wrap: nowrap; }
+.admin-curriculum-subject-highlight { background: var(--color-surface-subtle); box-shadow: inset 4px 0 var(--color-brand); }
+.admin-curriculum-subject-highlight:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.admin-subject-search, .admin-subject-search label { align-self: start; min-width: 0; width: 100%; max-width: 100%; }
+.admin-subject-search input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
 @media (max-width: 600px) {
   .admin-curriculum-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-shell .admin-curriculum-tabs [role="tab"] { padding: 9px 6px; font-size: var(--font-size-control); }

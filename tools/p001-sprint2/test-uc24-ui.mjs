@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { assertReadable } from '../ui/readability.mjs';
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)));
-const output = await build({ entryPoints: ['tools/auth/local/main.tsx'], bundle: true, write: false, outdir: '.wrangler/uc24-horizontal-review', jsx: 'automatic', loader: { '.png': 'dataurl' }, alias: { '@clerk/react': resolve('apps/web/src/features/auth/testing/clerk-mock.tsx') }, define: { 'process.env.NODE_ENV': '"development"', 'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': '"TEST_ONLY_PUBLIC_KEY"' } });
+const evidence = '.wrangler/uc24-maintenance';
+const output = await build({ entryPoints: ['tools/auth/local/main.tsx'], bundle: true, write: false, outdir: evidence, jsx: 'automatic', loader: { '.png': 'dataurl' }, alias: { '@clerk/react': resolve('apps/web/src/features/auth/testing/clerk-mock.tsx') }, define: { 'process.env.NODE_ENV': '"development"', 'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': '"TEST_ONLY_PUBLIC_KEY"' } });
 const script = output.outputFiles.find(file => file.path.endsWith('.js')).text;
 const css = output.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
 const server = createServer((req, res) => {
@@ -31,7 +32,7 @@ const baseLinks = Array.from({ length: 24 }, (_, i) => ({ id: 30 + i, from: 101 
 const requirements = [{ type: 'ELECTIVE', credits: null, subjects: 2 }, { type: 'INDUSTRIAL_TRAINING', credits: 92, subjects: null }];
 const snapshot = (links = baseLinks, extra = []) => ({ revision: rev, data: { curriculumId: 1, programme: 'DEMO NOT OFFICIAL — Fictional programme', version: 'DEMO', totalCredits: 12, subjects: [...subjects, ...extra], links, requirements } });
 const catalogue = { curricula: [{ curriculumId: 1, programme: 'DEMO NOT OFFICIAL — Fictional programme', version: 'DEMO' }, { curriculumId: 2, programme: 'DEMO NOT OFFICIAL — Fictional programme', version: 'OTHER' }], subjects: subjects.map(s => ({ subjectId: s.subjectId, code: s.code, name: s.name, credits: s.credits })).concat([{ subjectId: 8, code: 'DUP1', name: 'Fictional duplicate code', credits: 3 }]) };
-await mkdir('.wrangler/uc24-horizontal-review', { recursive: true });
+await mkdir(evidence, { recursive: true });
 let browser, passed = 0;
 async function mock(page, state = {}) {
   await page.route(/\/api\//, async route => {
@@ -47,10 +48,16 @@ async function mock(page, state = {}) {
       const body = route.request().postDataJSON(); (state.bodies ??= []).push(body);
       if (state.createError) return json(state.createError.status ?? 409, { error: { code: state.createError.code ?? 'CURRICULUM_CONFLICT', message: state.createError.message ?? 'The change conflicts with saved curriculum data.' } });
       for (const p of body.prerequisites ?? []) { const s = subjects.find(x => x.mappingId === p.mappingId); if (!s || s.code !== p.code) return json(400, { error: { code: 'INVALID_INPUT', message: 'Every prerequisite must be a subject in this curriculum.' } }); }
-      const added = { mappingId: 99, subjectId: 9, code: body.code, name: body.name, credits: body.credits, category: body.category, compulsory: body.compulsory, semesterTypes: body.semesterTypes };
+      const attached = catalogue.subjects.find(subject => subject.subjectId === body.existingSubjectId);
+      const added = { mappingId: 99, subjectId: attached?.subjectId ?? 9, code: attached?.code ?? body.code, name: attached?.name ?? body.name, credits: attached?.credits ?? body.credits, category: body.category, compulsory: body.compulsory, semesterTypes: body.semesterTypes };
       return json(201, { data: snapshot([...baseLinks, ...(body.prerequisites ?? []).map((p, i) => ({ id: 1000 + i, from: 99, required: p.mappingId, kind: 'MANDATORY' }))], [added]) });
     }
     const removeSubject = /^\/api\/p001-sprint2\/curricula\/1\/subjects\/(\d+)$/.exec(path);
+    if (removeSubject && method === 'PUT') {
+      const body = route.request().postDataJSON(); (state.bodies ??= []).push(body);
+      const changed = subjects.map(subject => subject.mappingId === Number(removeSubject[1]) ? { ...subject, code: body.code, name: body.name, credits: body.credits, category: body.category, compulsory: body.compulsory, semesterTypes: body.semesterTypes } : subject);
+      return json(200, { data: { ...snapshot(), data: { ...snapshot().data, subjects: changed } } });
+    }
     if (removeSubject && method === 'DELETE') {
       const body = route.request().postDataJSON(); (state.removals ??= []).push({ mappingId: Number(removeSubject[1]), ...body });
       if (state.inUse) return json(409, { error: { code: 'SUBJECT_IN_USE', message: "Picked by 6 students in 2026/2027 S1. It can't be removed yet.", details: { picks: 6, plans: 0 } } });
@@ -74,7 +81,7 @@ async function check(name, body, width = 1440) {
   const page = await browser.newPage({ viewport: { width, height: 960 } }); const errors = []; page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
   try { await body(page); await assertReadable(page, name); assert.deepEqual(errors, []); passed++; console.log('PASS ' + name); }
-  catch (error) { console.error(name, errors, await page.locator('body').innerText()); await page.screenshot({ path: '.wrangler/uc24-horizontal-review/failed-' + name.replace(/\W+/g, '_') + '.png' }); throw error; }
+  catch (error) { console.error(name, errors, await page.locator('body').innerText()); await page.screenshot({ path: evidence + '/failed-' + name.replace(/\W+/g, '_') + '.png' }); throw error; }
   finally { await page.close(); }
 }
 // S3-P004-041: every curriculum change asks for a reason in the review step.
@@ -105,6 +112,10 @@ const fillDraft = async (page, code = 'DEMO900') => {
   await page.getByLabel('Category', { exact: true }).selectOption('CORE');
   await page.getByRole('checkbox', { name: 'Normal (1 or 2)' }).check();
 };
+async function pickSubject(page, label, code) {
+  await page.getByLabel(label, { exact: true }).fill(code);
+  await page.getByRole('button', { name: 'Select ' + code, exact: true }).click();
+}
 try {
   browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   await check('UC24 integrated: code and name search, multi-select and removal, review and atomic save', async page => {
@@ -130,10 +141,14 @@ try {
     assert.ok(text.includes('Fictional new subject (DEMO900)')); assert.ok(text.includes('3 credits'));
     assert.ok(text.includes('Fictional Foundations (DEMO101)')); assert.ok(text.includes('Fictional Writing (DEMO103)'));
     await confirmSave(review);
-    await page.getByText(/Subject created and saved/).waitFor();
+    await page.getByText(/Subject DEMO900 created.*highlighted in the subject list/).waitFor();
     assert.equal(state.bodies.length, 1);
     assert.deepEqual(state.bodies[0].prerequisites, [{ mappingId: 11, code: 'DEMO101' }, { mappingId: 13, code: 'DEMO103' }]);
-    await page.screenshot({ path: '.wrangler/uc24-horizontal-review/uc24-created.png', fullPage: true });
+    assert.equal(await currentSection(page), 'subjects');
+    const highlighted = page.locator('tr.admin-curriculum-subject-highlight');
+    await highlighted.waitFor(); assert.equal(await highlighted.getAttribute('data-subject-mapping'), '99');
+    assert.equal(await highlighted.evaluate(element => document.activeElement === element), true);
+    await page.screenshot({ path: evidence + '/subjects-highlight-desktop.png', fullPage: true });
   });
   await check('UC24 horizontal workspace: four independent panes, horizontal tabs, dirty-switch guard, edit redirects', async page => {
     await mock(page); await open(page);
@@ -261,8 +276,8 @@ try {
     await page.getByRole('button', { name: 'Cancel', exact: true, visible: true }).click();
     // Add a mandatory relationship and stay on the manage pane after saving.
     await chooseSection(page, 'prerequisites');
-    await page.getByLabel('Subject', { exact: true }).selectOption('12');
-    await page.getByLabel('Requires', { exact: true }).selectOption('11');
+    await pickSubject(page, 'Subject', 'DEMO102');
+    await pickSubject(page, 'Requires', 'DEMO101');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const review = page.getByRole('dialog', { name: 'Save prerequisite' });
     await review.waitFor();
@@ -323,7 +338,7 @@ try {
     await review.waitFor();
     assert.ok((await review.innerText()).includes('No initial prerequisites'));
     await confirmSave(review);
-    await page.getByText(/Subject created and saved/).waitFor();
+    await page.getByText(/Subject DEMO901 created.*highlighted in the subject list/).waitFor();
     assert.deepEqual(state.bodies[0].prerequisites, []);
   });
   await check('UC24: unresolved search and cancel never write; stale failure preserves the draft', async page => {
@@ -419,7 +434,7 @@ try {
   await check('curriculum: the review step needs a reason, which is sent with the change (S3-P004-041)', async page => {
     const state = await mock(page); await page.goto(base + '/admin/curriculum?curriculum=1');
     await chooseSection(page, 'prerequisites');
-    await page.getByLabel('Subject', { exact: true }).selectOption('12'); await page.getByLabel('Requires', { exact: true }).selectOption('11');
+    await pickSubject(page, 'Subject', 'DEMO102'); await pickSubject(page, 'Requires', 'DEMO101');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const review = page.getByRole('dialog', { name: 'Save prerequisite' }); await review.waitFor();
     assert.equal(await review.getByRole('button', { name: /^(Save|Remove)$/ }).isDisabled(), true, 'no reason yet');
@@ -432,6 +447,22 @@ try {
     await page.getByRole('button', { name: 'Remove subject DEMO102', exact: true }).click();
     let review = page.getByRole('dialog', { name: 'Remove subject' }); await review.waitFor();
     await review.getByText(/Remove Fictional Analysis \(DEMO102\) from DEMO NOT OFFICIAL — Fictional programme · DEMO\./).waitFor();
+    // The reason box (plus its 3px focus outline and offset) must sit clear of the Back / Remove buttons.
+    const box = await review.getByLabel('Reason (recorded in the audit log)', { exact: true }).boundingBox();
+    const back = await review.getByRole('button', { name: 'Back', exact: true }).boundingBox();
+    assert.ok(box && back && box.y + box.height + 6 <= back.y, `reason box overlaps the dialog buttons (${box?.y + box?.height} vs ${back?.y})`);
+    await page.screenshot({ path: '.wrangler/uc24-maintenance/remove-subject-dialog-desktop.png' });
+    await review.getByText('No other subject in this curriculum depends on DEMO102.', { exact: true }).waitFor();
+    assert.equal(await review.getByRole('list', { name: 'Affected subjects' }).count(), 0);
+    await review.getByRole('button', { name: 'Back', exact: true }).click();
+    // A subject others depend on names each dependent and the link it loses.
+    await page.getByRole('button', { name: 'Remove subject DEMO200', exact: true }).click();
+    review = page.getByRole('dialog', { name: 'Remove subject' }); await review.waitFor();
+    await review.getByText('1 subject depends on DEMO200 and will lose that link:', { exact: true }).waitFor();
+    assert.deepEqual(await review.getByRole('list', { name: 'Affected subjects' }).getByRole('listitem').allInnerTexts(), ['Fictional elective 2 (DEMO201) will no longer have DEMO200 as a prerequisite.']);
+    await page.screenshot({ path: '.wrangler/uc24-maintenance/remove-subject-dependents-desktop.png' });
+    await review.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove subject DEMO102', exact: true }).click(); review = page.getByRole('dialog', { name: 'Remove subject' }); await review.waitFor();
     state.inUse = true; await confirmSave(review);
     await page.getByRole('alert').filter({ hasText: "Picked by 6 students in 2026/2027 S1. It can't be removed yet." }).waitFor();
     state.inUse = false;
@@ -461,10 +492,69 @@ try {
     await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
     await page.getByText('Showing 1 to 60 of 60 subjects', { exact: true }).waitFor(); assert.equal(await search.inputValue(), '');
   });
+  await check('UC24: catalogue search excludes mapped subjects, requires selection and surfaces duplicate conflict', async page => {
+    const state = await mock(page); await open(page, 'create');
+    const search = page.getByLabel('Existing catalogue subject (optional)', { exact: true });
+    await search.fill('DEMO101');
+    await page.getByText('DEMO101 is already in this curriculum. Edit it from the Subjects tab.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Select DEMO101' }).count(), 0);
+    await search.fill('DUP1');
+    await page.screenshot({ path: evidence + '/existing-subject-search-desktop.png' });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: 'Typed search text is never saved' }).waitFor();
+    await page.getByRole('button', { name: 'Select DUP1' }).click();
+    await page.getByRole('button', { name: 'Change', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Change', exact: true }).click();
+    await search.fill('DUP1'); await page.getByRole('button', { name: 'Select DUP1' }).click();
+    await page.getByLabel('Category', { exact: true }).selectOption('ELECTIVE');
+    await page.getByRole('checkbox', { name: 'Normal (1 or 2)' }).check();
+    state.createError = { status: 409, code: 'SUBJECT_ALREADY_IN_CURRICULUM', message: 'That subject is already in this curriculum. Edit it from the subject list.' };
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await confirmSave(page.getByRole('dialog', { name: 'Save subject' }));
+    await page.getByRole('alert').filter({ hasText: 'already in this curriculum' }).waitFor();
+  });
+  await check('UC24: prerequisite list filters and create/edit pickers persist both sides', async page => {
+    const state = await mock(page); await open(page, 'relationships');
+    const search = page.getByRole('searchbox', { name: 'Search prerequisite list', exact: true });
+    await search.fill('DEMO201');
+    assert.equal(await page.getByRole('region', { name: 'Prerequisites' }).locator('tbody tr').count(), 2);
+    await page.screenshot({ path: evidence + '/prerequisites-search-desktop.png' });
+    await search.fill('not-found'); await page.getByText('No prerequisites match the search.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click(); assert.equal(await search.inputValue(), '');
+    await chooseSection(page, 'prerequisites');
+    await pickSubject(page, 'Subject', 'DEMO102'); await pickSubject(page, 'Requires', 'DEMO101');
+    await page.screenshot({ path: evidence + '/add-prerequisite-desktop.png' });
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await confirmSave(page.getByRole('dialog', { name: 'Save prerequisite' }));
+    assert.deepEqual([state.depBodies.at(-1).from, state.depBodies.at(-1).required], [12, 11]);
+    await chooseSection(page, 'relationships'); await page.getByRole('button', { name: 'Edit relationship 30' }).click();
+    await page.getByRole('button', { name: 'Change', exact: true }).last().click(); await pickSubject(page, 'Requires', 'DEMO101');
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await confirmSave(page.getByRole('dialog', { name: 'Save prerequisite' }));
+    assert.deepEqual([state.depBodies.at(-1).from, state.depBodies.at(-1).required, state.depBodies.at(-1)._method], [101, 11, 'PUT']);
+  });
+  await check('UC24: unavailable total advice and hypothetical credit preview remain warning-only', async page => {
+    await mock(page); await page.goto(base + '/admin/curriculum'); await page.getByLabel('Curriculum', { exact: true }).selectOption('2');
+    const panel = page.getByRole('region', { name: 'Credit check' }); await panel.getByText('All subjects in this curriculum', { exact: true }).waitFor();
+    await panel.getByText(/Students cannot reach the total until subjects are added/).waitFor();
+    await page.getByRole('button', { name: 'Remove subject OTHER1' }).click();
+    await page.getByRole('dialog', { name: 'Remove subject' }).getByText(/Credit check after this change: Minimum to graduate 0 · Short by 12 credits.*Warning:/).waitFor();
+  });
+  await check('UC24 mobile evidence: highlighted saved row and searchable forms', async page => {
+    await mock(page); await open(page, 'create'); await fillDraft(page, 'MOBILE1');
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await confirmSave(page.getByRole('dialog', { name: 'Save subject' }));
+    await page.locator('tr.admin-curriculum-subject-highlight').waitFor();
+    await page.screenshot({ path: evidence + '/subjects-highlight-mobile-390.png', fullPage: true });
+    await chooseSection(page, 'create'); await page.getByLabel('Existing catalogue subject (optional)', { exact: true }).fill('DUP1');
+    await page.screenshot({ path: evidence + '/existing-subject-search-mobile-390.png', fullPage: true });
+    await chooseSection(page, 'relationships'); await page.getByRole('searchbox', { name: 'Search prerequisite list', exact: true }).fill('DEMO201');
+    await page.screenshot({ path: evidence + '/prerequisites-search-mobile-390.png', fullPage: true });
+    await chooseSection(page, 'prerequisites'); await page.getByLabel('Subject', { exact: true }).fill('DEMO102');
+    await page.screenshot({ path: evidence + '/add-prerequisite-mobile-390.png', fullPage: true });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }, 390);
   await check('UC24 workspace at 1024px with 200% zoom stays usable', async page => {
     await mock(page); await open(page, 'create');
     await page.evaluate(() => { document.body.style.zoom = '2'; });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), '200% zoom overflow');
+    assert.ok(await page.locator('.admin-curriculum').evaluate(element => element.scrollWidth <= element.clientWidth), '200% zoom curriculum overflow');
     // Viewport media still selects the tabs; they stack above the pane and stay usable.
     assert.equal(await page.getByRole('tablist', { name: 'Curriculum actions' }).isVisible(), true);
     for (const tab of await page.getByRole('tab').all()) assert.ok((await tab.boundingBox()).height >= 44, 'tab shorter than 44px at 200% zoom');

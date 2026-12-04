@@ -7,8 +7,8 @@ export interface CreditCheckSubject { code: string; credits: number; category: s
 export interface CreditCheckRequirement { type: string; credits: number | null; subjects: number | null }
 export interface CreditCheckGroup { type: string; label: string; extra: number; unmet: string | null }
 export interface CreditCheck {
-  total: number | null; compulsory: number; groups: CreditCheckGroup[]; minimum: number;
-  status: 'MATCHES' | 'SHORT' | 'OVER' | 'NOT_SET'; difference: number; summary: string;
+  total: number | null; compulsory: number; groups: CreditCheckGroup[]; minimum: number; available: number;
+  status: 'MATCHES' | 'SHORT' | 'OVER' | 'NOT_SET'; difference: number; summary: string; advice: string | null;
 }
 
 const key = (value: string) => value.trim().toUpperCase().replace(/[\s_]+/g, '_');
@@ -33,6 +33,7 @@ function cheapestExtra(optional: number[], count: number, credits: number, needC
 
 export function creditCheck(subjects: CreditCheckSubject[], requirements: CreditCheckRequirement[], totalCredits: number | null): CreditCheck {
   const compulsory = subjects.filter(s => s.compulsory).reduce((n, s) => n + s.credits, 0);
+  const available = subjects.reduce((n, s) => n + s.credits, 0);
   const groups = requirements.map((requirement): CreditCheckGroup => {
     const members = subjects.filter(s => key(s.category) === key(requirement.type));
     const name = members[0]?.category.trim() || requirement.type;
@@ -49,9 +50,16 @@ export function creditCheck(subjects: CreditCheckSubject[], requirements: Credit
     return { type: requirement.type, label, extra: members.filter(s => !s.compulsory).reduce((n, s) => n + s.credits, 0), unmet };
   });
   const minimum = compulsory + groups.reduce((n, g) => n + g.extra, 0);
-  if (totalCredits === null || totalCredits <= 0) return { total: null, compulsory, groups, minimum, status: 'NOT_SET', difference: 0, summary: 'Total credit requirement is not set.' };
+  if (totalCredits === null || totalCredits <= 0) return { total: null, compulsory, groups, minimum, available, status: 'NOT_SET', difference: 0, summary: 'Total credit requirement is not set.', advice: null };
   const difference = Math.abs(minimum - totalCredits);
   const status = minimum === totalCredits ? 'MATCHES' : minimum < totalCredits ? 'SHORT' : 'OVER';
   const summary = status === 'MATCHES' ? 'Matches' : `${status === 'SHORT' ? 'Short' : 'Over'} by ${plural(difference, 'credit', 'credits')}`;
-  return { total: totalCredits, compulsory, groups, minimum, status, difference, summary };
+  const advice = available < totalCredits
+    ? `All subjects in this curriculum add up to ${available} credits, below the required ${totalCredits}. Students cannot reach the total until subjects are added or the total is corrected.`
+    : groups.some(group => group.unmet)
+      ? 'Some requirement groups cannot be met with the current subjects.'
+      : status === 'SHORT'
+        ? `Students reach the total by taking ${plural(difference, 'more credit', 'more credits')} beyond the minimum.`
+        : null;
+  return { total: totalCredits, compulsory, groups, minimum, available, status, difference, summary, advice };
 }

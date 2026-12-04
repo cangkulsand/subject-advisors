@@ -1172,7 +1172,7 @@ else {
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       const review = page.getByRole('dialog', { name: 'Save subject' });
       await review.getByLabel('Reason (recorded in the audit log)', { exact: true }).fill('Department decision.');
-      await review.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('status').filter({ hasText: 'Curriculum change saved.' }).waitFor();
+      await review.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('status').filter({ hasText: 'Subject DEMO101 updated. It is highlighted in the subject list.' }).waitFor();
       await review.waitFor({ state: 'detached' });
       assert.deepEqual({ code: state.curriculumBodies.at(-1).code, category: state.curriculumBodies.at(-1).category, reason: state.curriculumBodies.at(-1).reason }, { code: 'DEMO101', category: 'ELECTIVE', reason: 'Department decision.' });
       await page.getByRole('tab', { name: 'Subjects', exact: true }).click();
