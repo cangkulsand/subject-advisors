@@ -148,3 +148,5 @@ marker .pathway-edge-completed { fill: var(--pathway-completed); stroke: none; }
 .student-dark .pathway-status-recommended { --status-color: #edb8c7; --status-bg: #3f252e; }
 .student-dark .pathway-status-remaining { --status-color: #e4d3d9; --status-bg: #2c2225; }
 .student-dark .pathway-status-unknown { --status-color: #bca2ac; --status-bg: #33282b; }
+.pathway-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.pathway-detail-code { color: var(--color-muted-text); font-size: var(--font-size-small); font-weight: 500; }

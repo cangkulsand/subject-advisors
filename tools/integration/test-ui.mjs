@@ -623,7 +623,7 @@ try{
   await page.getByRole('button',{name:'Dependencies',exact:true}).click();
   const deps=page.getByRole('region',{name:'Subject dependencies'});
   await deps.locator('.pathway-node').first().waitFor();
-  await deps.getByRole('button',{name:'View dependencies as a table',exact:true}).click();
+  await deps.getByRole('button',{name:'Table',exact:true}).click();
   await deps.getByRole('region',{name:'Subject dependencies'}).locator('tbody tr[data-subject="DEMA2013"]').getByText('DEMA1013',{exact:true}).waitFor();
   assert.equal(await deps.locator('.pathway-node.is-changed').count(),0);
   await page.getByRole('button',{name:'Semester plan',exact:true}).click();
