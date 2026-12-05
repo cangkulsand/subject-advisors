@@ -5,11 +5,12 @@ import { OfferingApiError } from './client';
 
 const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) =>
   <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
-const SparkIcon = ({ size = 18 }: { size?: number }) => <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><path d="m6.5 6.5 2 2M15.5 15.5l2 2M17.5 6.5l-2 2M8.5 15.5l-2 2"/></Svg>;
+/** Raised hand: "advise me" (hotfix 2026-12-05; replaces the AI sparkle). */
+const HandIcon = ({ size = 18 }: { size?: number }) => <svg data-icon="hand" aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>;
+const SpinIcon = ({ size = 16 }: { size?: number }) => <Svg size={size}><path d="M21 12a9 9 0 1 1-6.2-8.56"/></Svg>;
 const ChevronIcon = () => <Svg><path d="m6 9 6 6 6-6"/></Svg>;
 const RefreshIcon = () => <Svg size={16}><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></Svg>;
 const CheckIcon = () => <Svg size={14}><path d="m5 12 4.5 4.5L19 7"/></Svg>;
-const InfoIcon = () => <Svg size={16}><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></Svg>;
 const AboutIcon = () => <Svg size={18}><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></Svg>;
 
 /** How the rules pick the set, in plain words (S4-P004-018); mirrors recommend.ts and offerings-advice.ts. */
@@ -69,7 +70,6 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
   };
   const best = advice?.status === 'READY' ? advice.best : null;
   const bestIds = best?.subjects.map(s => String(s.curriculumSubjectId)) ?? [];
-  const offline = advice?.ai.status === 'UNAVAILABLE' && advice.ai.reason !== 'NOT_NEEDED';
   // Only the per-subject reasons are shown, so only they decide whether AI text is on screen (review).
   const aiUsed = advice?.ai.status === 'OK' && Object.values(advice.notes).some(note => note.ai);
   const warnings = new Map((advice?.warnings ?? []).map(warning => [warning.subjectCode, warning]));
@@ -85,16 +85,16 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
   const undo = () => { focusNext.current = 'use'; if (previous) onSelect(previous); setPrevious(null); };
   return <section className="offerings-card offerings-advice" aria-labelledby="offerings-advice-heading" aria-busy={loading}>
     <div className="offerings-advice-head">
-      <span className="offerings-advice-mark"><SparkIcon/></span>
-      <h2 id="offerings-advice-heading">AI advice</h2>
+      <span className="offerings-advice-mark"><HandIcon/></span>
+      <h2 id="offerings-advice-heading">System advice</h2>
       <button type="button" className="offerings-advice-info" aria-label="How the advice works" title="How the advice works" aria-expanded={howOpen}
         aria-controls="offerings-advice-how" onClick={() => setHowOpen(value => !value)}><AboutIcon/></button>
       {advice && !loading
         ? <button ref={runRef} type="button" className="offerings-advice-ghost offerings-advice-run offerings-advice-refresh" aria-label="Refresh advice" onClick={() => void run()}><RefreshIcon/><span>Refresh</span></button>
         : <button ref={runRef} type="button" className="offerings-primary offerings-advice-run" disabled={loading} onClick={() => void run()}>
-          <span className={loading ? 'offerings-advice-spin' : undefined}><SparkIcon size={16}/></span>{loading ? 'Thinking…' : 'Get advice'}</button>}
+          <span className={loading ? 'offerings-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Thinking…' : 'Advise me'}</button>}
       <button type="button" className="offerings-advice-ghost offerings-advice-toggle" aria-expanded={open} aria-controls="offerings-advice-body"
-        aria-label={open ? 'Hide AI advice' : 'Show AI advice'} title={open ? 'Hide AI advice' : 'Show AI advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
+        aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
     {/* Always in the page so aria-controls names a real element; hidden while closed (review). */}
     <section id="offerings-advice-how" className="offerings-advice-how" aria-label="How the advice works" hidden={!howOpen}>
@@ -106,7 +106,6 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}
       {loading && !advice && <div className="offerings-advice-layout" aria-hidden="true"><div className="offerings-advice-skeleton is-tile"/><div className="offerings-advice-skeleton-lines"><span className="offerings-advice-skeleton"/><span className="offerings-advice-skeleton"/><span className="offerings-advice-skeleton"/></div></div>}
       {advice && <div className="offerings-advice-result" role="status">
-        {offline && <p className="offerings-advice-offline"><InfoIcon/>AI is offline. Showing standard advice.</p>}
         {!best && <p className="offerings-advice-intro">{advice.summary}</p>}
         {best && <div className="offerings-advice-layout">
           <div className="offerings-advice-plan">

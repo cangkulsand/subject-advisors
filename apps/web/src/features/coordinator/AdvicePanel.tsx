@@ -8,7 +8,10 @@ const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) =>
 const CapIcon = () => <Svg><path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v5"/></Svg>;
 const ClassIcon = () => <Svg><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><path d="M16 5.5a3 3 0 0 1 0 5"/><path d="M18 14c2 .6 3 2.3 3 5"/></Svg>;
 const WaitIcon = () => <Svg><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></Svg>;
+/** Raised hand: "advise me" (hotfix 2026-12-05; replaces the AI sparkle). */
+const HandIcon = ({ size = 18 }: { size?: number }) => <svg data-icon="hand" aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>;
 const SparkIcon = ({ size = 18 }: { size?: number }) => <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><path d="m6.5 6.5 2 2M15.5 15.5l2 2M17.5 6.5l-2 2M8.5 15.5l-2 2"/></Svg>;
+const SpinIcon = ({ size = 16 }: { size?: number }) => <Svg size={size}><path d="M21 12a9 9 0 1 1-6.2-8.56"/></Svg>;
 const ChevronIcon = () => <Svg><path d="m6 9 6 6 6-6"/></Svg>;
 const AlertIcon = () => <Svg size={14}><path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></Svg>;
 
@@ -74,20 +77,18 @@ export function AdvicePanel({ client, scope, editable, onPick, decide }: { clien
     catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Try again.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
   };
-  const unavailable = advice && advice.ai.status === 'UNAVAILABLE' && advice.ai.reason !== 'NO_STUDENTS';
   return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading" aria-busy={loading}>
     <div className="coordinator-advice-head">
-      <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><SparkIcon/></span>AI advice</h2>
+      <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><HandIcon/></span>System advice</h2>
       <button type="button" className="admin-button coordinator-advice-run" disabled={loading || !editable} onClick={() => void run()}>
-        <span className={loading ? 'coordinator-advice-spin' : undefined}><SparkIcon size={16}/></span>{loading ? 'Getting advice…' : 'Get AI advice'}</button>
+        <span className={loading ? 'coordinator-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Getting advice…' : 'Advise me'}</button>
       <button type="button" className="coordinator-advice-toggle" aria-expanded={open} aria-controls="coordinator-advice-body"
-        aria-label={open ? 'Hide AI advice' : 'Show AI advice'} title={open ? 'Hide AI advice' : 'Show AI advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
+        aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
     <div id="coordinator-advice-body" className="coordinator-advice-body" data-open={open} inert={!open}><div className="coordinator-advice-inner">
     {error && <p className="admin-form-error" role="alert">{error}</p>}
     {loading && !advice && <div className="coordinator-advice-skeleton" aria-hidden="true"><span/><span/><span/></div>}
     {advice && <div className="coordinator-advice-result" role="status">
-      {unavailable && <p className="coordinator-warning">AI advice is unavailable right now; this is the rules-based advice.</p>}
       <p className="coordinator-advice-summary">{advice.summaryAi && <AiLabel/>}<span>{advice.summary}</span></p>
       <div className="coordinator-advice-lanes">{GROUPS.filter(({ group }) => advice.ranking.counts[group] > 0).map(({ group, title, hint, icon }) =>
         <div key={group} className={'coordinator-advice-lane is-' + group.toLowerCase().replace('_', '-')}>
