@@ -1,6 +1,6 @@
 # S4-P003-001 — Study Plan comprehension and what-if guidance
 
-- **Status:** READY_FOR_REVIEW
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-05.
 - **Date:** 2026-12-04
 - **Sprint:** Sprint 4
 - **Owner:** P003 / Harraz
@@ -73,7 +73,7 @@ Students could use the Study Plan board but could not readily understand its est
 
 ## 2. Implementation
 
-- **Status:** COMPLETE
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-05.
 - **Files actually changed:**
   - `apps/web/src/features/planning/plan-view.ts`
   - `apps/web/src/features/planning/plan-view.test.ts`
