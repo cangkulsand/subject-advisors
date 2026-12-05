@@ -1,12 +1,67 @@
-import type { GraduationPlan, PlannedSubject, PlanningInput, ScenarioChange, ScenarioChangeKind } from '../../../../../packages/shared/src/planning/contracts';
+import type { GraduationPlan, PlannedSubject, PlanningInput, ScenarioChange, ScenarioChangeKind, SemesterRef } from '../../../../../packages/shared/src/planning/contracts';
+import type { PlanAssessment } from '../../../../../packages/shared/src/planning/assessment';
 import { normaliseRequirementType as normalise } from '../../../../../packages/shared/src/planning/engine';
 import { cleanChanges } from '../../../../../packages/shared/src/planning/placement';
 import { fromSaved, type SavedScenario } from '../../../../../packages/shared/src/planning/saved';
-import { semesterIndex, semesterLabel } from '../../../../../packages/shared/src/planning/semesters';
+import { semesterIndex, semesterLabel, semesterTypeOf } from '../../../../../packages/shared/src/planning/semesters';
 
 export const CHANGE_LABEL: Record<ScenarioChangeKind, string> = {
-  POSTPONE: 'Postpone', FAIL: 'Fail', WITHDRAW: 'Withdraw', REPLACE: 'Replace with another elective', PLACE: 'Move to another semester',
+  POSTPONE: 'Postpone or withdraw', FAIL: 'Fail', WITHDRAW: 'Withdraw', REPLACE: 'Replace with another elective', PLACE: 'Move to another semester',
 };
+
+export function withLoads(input: PlanningInput, loads: Record<string, number>): PlanningInput {
+  if (Object.keys(loads).length === 0) return input;
+  return {
+    ...input,
+    limits: input.limits.map(limit => {
+      const key = `${limit.academicYear}-${limit.semesterNo}`;
+      return key in loads ? { ...limit, maxSubjects: Math.min(limit.maxSubjects, loads[key]!) } : limit;
+    }),
+  };
+}
+
+export function bumpLoad(input: PlanningInput, loads: Record<string, number>, key: string): Record<string, number> {
+  const current = loads[key];
+  const limit = input.limits.find(item => `${item.academicYear}-${item.semesterNo}` === key);
+  if (current === undefined || !limit || current >= limit.maxSubjects) return loads;
+  const next = { ...loads };
+  if (current + 1 === limit.maxSubjects) delete next[key];
+  else next[key] = current + 1;
+  return next;
+}
+
+export function planHeadline(plan: GraduationPlan, assessment: PlanAssessment): { finish: string; detail: string; tone: 'ok' | 'warn' | 'done' } {
+  if (plan.status === 'DONE') return { finish: 'Nothing left to plan', detail: 'All your remaining subjects are recorded.', tone: 'done' };
+  if (plan.status === 'INCOMPLETE') {
+    const n = plan.unplanned.length;
+    return { finish: "Can't finish yet", detail: `${n} subject${n === 1 ? '' : 's'} can't be placed. See the list below.`, tone: 'warn' };
+  }
+  if (!assessment.complete) return { finish: "Can't confirm yet", detail: `Your subjects fit by ${plan.completion!.label}, but some graduation requirements can't be checked yet.`, tone: 'warn' };
+  const k = plan.completion!.index;
+  return {
+    finish: plan.completion!.label,
+    detail: `${k} semester${k === 1 ? '' : 's'} from now · ${plan.remainingSubjects} subject${plan.remainingSubjects === 1 ? '' : 's'}, ${plan.remainingCredits} credits left`,
+    tone: 'ok',
+  };
+}
+
+export function shortSemester(ref: SemesterRef): string {
+  const year = ref.academicYear.replace(/^\d{2}(\d{2})\/\d{2}(\d{2})$/, '$1/$2');
+  return `${year} · ${semesterTypeOf(ref.semesterNo) === 'SHORT' ? 'Short' : `S${ref.semesterNo}`}`;
+}
+
+export function timelineOf(plan: GraduationPlan): { key: string; label: string; fullLabel: string; subjects: number; credits: number; short: boolean; finish: boolean }[] {
+  const semesters = plan.completion ? plan.semesters.slice(0, plan.completion.index) : plan.semesters;
+  return semesters.map(semester => ({
+    key: `${semester.academicYear}-${semester.semesterNo}`,
+    label: shortSemester(semester),
+    fullLabel: semester.label,
+    subjects: semester.subjects.length,
+    credits: semester.credits,
+    short: semesterTypeOf(semester.semesterNo) === 'SHORT',
+    finish: semester.index === plan.completion?.index,
+  }));
+}
 
 /** The note shown next to a subject in the plan. */
 export function subjectNote(subject: PlannedSubject): string | null {

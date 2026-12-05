@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { PlanningInput } from '../../../../../packages/shared/src/planning/contracts';
+import type { GraduationPlan, PlanningInput } from '../../../../../packages/shared/src/planning/contracts';
+import type { PlanAssessment } from '../../../../../packages/shared/src/planning/assessment';
 import { planBaseline, planScenario } from '../../../../../packages/shared/src/planning/engine';
-import { changeableSubjects, describeChange, differenceText, replacementOptions, restoreChanges, subjectNote } from './plan-view';
+import { bumpLoad, changeableSubjects, describeChange, differenceText, planHeadline, replacementOptions, restoreChanges, shortSemester, subjectNote, timelineOf, withLoads } from './plan-view';
 
 const input: PlanningInput = {
   programmeName: 'SE', curriculumVersion: '2024', totalCredits: 9, earnedCredits: 0, passed: [], approvedFirst: null,
@@ -31,6 +32,76 @@ describe('plan view helpers', () => {
     expect(describeChange({ kind: 'REPLACE', curriculumSubjectId: 2, replacementId: 3 }, input)).toBe('Replace E1 with E2');
     expect(describeChange({ kind: 'WITHDRAW', curriculumSubjectId: 1 }, input)).toBe('Withdraw from PT1');
     expect(describeChange({ kind: 'POSTPONE', curriculumSubjectId: 1 }, input)).toBe('Postpone PT1 one semester'); // names, not codes (S3-P004-047)
+  });
+});
+
+describe('semester subject limits', () => {
+  const calendar: PlanningInput = {
+    ...input,
+    start: { academicYear: '2026/2027', semesterNo: 1 },
+    limits: [
+      { semesterId: 1, academicYear: '2026/2027', semesterNo: 1, maxSubjects: 3, maxCredits: 10 },
+      { semesterId: 2, academicYear: '2026/2027', semesterNo: 2, maxSubjects: 3, maxCredits: 10 },
+      { semesterId: 3, academicYear: '2026/2027', semesterNo: 3, maxSubjects: 3, maxCredits: 6 },
+    ],
+  };
+  it('returns the same input without loads and caps only configured listed semesters', () => {
+    expect(withLoads(calendar, {})).toBe(calendar);
+    const adjusted = withLoads(calendar, { '2026/2027-1': 1, '2026/2027-2': 9, '2026/2027-3': 0, '2099/2100-1': 0 });
+    expect(adjusted).not.toBe(calendar);
+    expect(adjusted.limits.map(limit => limit.maxSubjects)).toEqual([1, 3, 0]);
+    expect(calendar.limits.map(limit => limit.maxSubjects)).toEqual([3, 3, 3]);
+  });
+  it('bumps a limited semester and removes the limit when it reaches the configured maximum', () => {
+    expect(bumpLoad(calendar, { '2026/2027-1': 0 }, '2026/2027-1')).toEqual({ '2026/2027-1': 1 });
+    expect(bumpLoad(calendar, { '2026/2027-1': 2 }, '2026/2027-1')).toEqual({});
+    const loads = { '2026/2027-1': 1 };
+    expect(bumpLoad(calendar, loads, '2026/2027-2')).toBe(loads);
+  });
+  it('pushes subjects later when the first semester is lightened or skipped', () => {
+    const limited = planScenario(withLoads(calendar, { '2026/2027-1': 1 }), []);
+    expect(limited.semesters[0]!.subjects).toHaveLength(1);
+    expect(limited.semesters[1]!.subjects).toHaveLength(1);
+    expect(limited.completion?.index).toBe(2);
+    const skipped = planScenario(withLoads(calendar, { '2026/2027-1': 0 }), []);
+    expect(skipped.semesters[0]!.subjects).toHaveLength(0);
+    expect(skipped.semesters[1]!.subjects).toHaveLength(2);
+    expect(skipped.completion?.index).toBe(2);
+  });
+});
+
+describe('plan overview helpers (S4-P003-001)', () => {
+  const complete = { complete: true, requirements: [], warnings: [] } satisfies PlanAssessment;
+  const incomplete = { ...complete, complete: false };
+  const planned: GraduationPlan = {
+    status: 'PLANNED', remainingSubjects: 3, remainingCredits: 9,
+    semesters: [
+      { academicYear: '2026/2027', semesterNo: 1, index: 1, semesterType: 'NORMAL', label: '2026/2027 – Semester 1', maxSubjects: 3, maxCredits: 10, subjects: [], credits: 0 },
+      { academicYear: '2026/2027', semesterNo: 2, index: 2, semesterType: 'NORMAL', label: '2026/2027 – Semester 2', maxSubjects: 3, maxCredits: 10, subjects: [], credits: 3 },
+      { academicYear: '2026/2027', semesterNo: 3, index: 3, semesterType: 'SHORT', label: '2026/2027 – Semester 3 (Short Semester)', maxSubjects: 3, maxCredits: 6, subjects: [], credits: 2 },
+      { academicYear: '2027/2028', semesterNo: 1, index: 4, semesterType: 'NORMAL', label: '2027/2028 – Semester 1', maxSubjects: 3, maxCredits: 10, subjects: [], credits: 0 },
+    ],
+    completion: { academicYear: '2026/2027', semesterNo: 3, index: 3, label: '2026/2027 – Semester 3 (Short Semester)' },
+    earliest: null, bottlenecks: [], unplanned: [], assumptions: [],
+  };
+  it('words all headline branches, including singular and plural unplanned subjects', () => {
+    expect(planHeadline({ ...planned, status: 'DONE' }, incomplete)).toEqual({ finish: 'Nothing left to plan', detail: 'All your remaining subjects are recorded.', tone: 'done' });
+    expect(planHeadline({ ...planned, status: 'INCOMPLETE', completion: null, unplanned: [{ curriculumSubjectId: 1, subjectCode: 'A', subjectName: 'A', reason: 'x' }] }, complete))
+      .toEqual({ finish: "Can't finish yet", detail: "1 subject can't be placed. See the list below.", tone: 'warn' });
+    expect(planHeadline({ ...planned, status: 'INCOMPLETE', completion: null, unplanned: [{ curriculumSubjectId: 1, subjectCode: 'A', subjectName: 'A', reason: 'x' }, { curriculumSubjectId: 2, subjectCode: 'B', subjectName: 'B', reason: 'x' }] }, complete).detail)
+      .toBe("2 subjects can't be placed. See the list below.");
+    expect(planHeadline(planned, incomplete)).toEqual({ finish: "Can't confirm yet", detail: "Your subjects fit by 2026/2027 – Semester 3 (Short Semester), but some graduation requirements can't be checked yet.", tone: 'warn' });
+    expect(planHeadline(planned, complete)).toEqual({ finish: '2026/2027 – Semester 3 (Short Semester)', detail: '3 semesters from now · 3 subjects, 9 credits left', tone: 'ok' });
+  });
+  it('shortens normal and short semester labels', () => {
+    expect([1, 2, 3].map(semesterNo => shortSemester({ academicYear: '2026/2027', semesterNo }))).toEqual(['26/27 · S1', '26/27 · S2', '26/27 · Short']);
+  });
+  it('cuts the timeline at completion and flags the finish semester', () => {
+    const timeline = timelineOf(planned);
+    expect(timeline.map(item => [item.label, item.finish])).toEqual([['26/27 · S1', false], ['26/27 · S2', false], ['26/27 · Short', true]]);
+  });
+  it('keeps every semester when completion is null', () => {
+    expect(timelineOf({ ...planned, status: 'INCOMPLETE', completion: null }).map(item => item.key)).toEqual(['2026/2027-1', '2026/2027-2', '2026/2027-3', '2027/2028-1']);
   });
 });
 

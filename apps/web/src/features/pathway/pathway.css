@@ -1,7 +1,7 @@
 /* UC17 interactive academic pathway. Uses the shared burgundy theme tokens. */
 .pathway-page { max-width: none; min-width: 0; }
 /* Link colours also reach the tree inside the Study Plan's Dependencies view (student batch 1). */
-.pathway-page, .planning-page { --pathway-link: #536e96; --pathway-completed: #2e7d32; --pathway-selection: var(--color-focus); }
+.pathway-page { --pathway-link: #536e96; --pathway-completed: #2e7d32; --pathway-selection: var(--color-focus); }
 .pathway-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .pathway-subtitle { margin: -4px 0 0; color: var(--color-muted-text); overflow-wrap: anywhere; }
 .pathway-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -139,7 +139,7 @@ marker .pathway-edge-completed { fill: var(--pathway-completed); stroke: none; }
 }
 
 /* Dark mode (student batch 1): dark status tints with light text. */
-.student-dark :is(.pathway-page, .planning-page) { --pathway-link: #8fa8cc; --pathway-completed: #7cc287; }
+.student-dark .pathway-page { --pathway-link: #8fa8cc; --pathway-completed: #7cc287; }
 .student-dark .pathway-status-completed { --status-color: #a6d0b1; --status-bg: #23352a; }
 .student-dark .pathway-status-exempted { --status-color: #9cc3dd; --status-bg: #1f2f3a; }
 .student-dark .pathway-status-in_progress { --status-color: #e5c285; --status-bg: #3b3021; }
