@@ -20,7 +20,7 @@ const groups: StaffNavigationGroup[] = [
   // One link per group: single-link groups render as plain menu links with no group heading.
   { label: 'Offering Forecast', links: [{ href: '/coordinator/forecasts', label: 'Offering Forecast', icon: 'forecast' }] },
   // S4-P004-015: who picked what for the target semester.
-  { label: 'Student Picks', links: [{ href: '/coordinator/student-picks', label: 'Student Picks', icon: 'picks' }] },
+  { label: 'Student Registrations', links: [{ href: '/coordinator/student-picks', label: 'Student Registrations', icon: 'picks' }] },
   { label: 'Offering History', links: [{ href: '/coordinator/history', label: 'Offering History', icon: 'history' }] },
   // S3-P004-041: subjects of the curricula in the coordinator's scope.
   { label: 'Curriculum & Subjects', links: [{ href: '/coordinator/curriculum', label: 'Curriculum & Subjects', icon: 'curriculum' }] },
@@ -29,7 +29,7 @@ const groups: StaffNavigationGroup[] = [
 const pages: Record<string, { title: string }> = {
   '/coordinator/imports': { title: 'Data Imports' },
   '/coordinator/forecasts': { title: 'Offering Forecast' },
-  '/coordinator/student-picks': { title: 'Student Picks' },
+  '/coordinator/student-picks': { title: 'Student Registrations' },
   '/coordinator/history': { title: 'Offering History' },
   '/coordinator/curriculum': { title: 'Curriculum & Subjects' },
 };

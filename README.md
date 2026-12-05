@@ -144,6 +144,7 @@ Subject names are English; see `db/reference-data/subject-english-names.csv`.
 | P004 (student) | **Subject requests back for students:** menu item and "Request a subject" link shown again; the coordinator side stays hidden | S4-P004-020 |
 | P004 (coordinator) | **Coordinator AI advice back:** the AI advice panel shows again on Offering Forecast | S4-P004-021 |
 | P004 (student, coordinator) | **"System advice" (hotfix):** the AI advice panels are renamed, use a raised-hand icon and an "Advise me" button, and no longer show an "AI offline" notice | S4-P004-022 |
+| P004 (coordinator) | **"Registered" wording (hotfix):** Student Picks becomes Student Registrations, and coordinators see Registered / Not registered / Registered by on that page, Offering Forecast and Offering History | S4-P004-023 |
 | P004 (M6) | Coordinator Offering History: `/coordinator/history` shows past semesters' Approved / Removed subjects and pick counts with "View students", within assigned scopes; read-only, frontend only | S3-P004-002 |
 | P004 (M6) | Coordinator menu: removed the planned Data Quality and Decision Audit pages; `/coordinator/data-quality` and `/coordinator/audit` now show "Page not found"; every Overview quick link opens a built page | S3-P004-003 |
 | Integration | Removed AI co-author trailers from `main` history (messages only; anyone with an older clone must reset `main` to `origin/main`) | S3-INT-001 |

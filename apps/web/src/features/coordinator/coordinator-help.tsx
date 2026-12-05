@@ -5,7 +5,7 @@ export const HELP = {
   notTakenYet: 'Students whose curriculum includes the subject and who have not passed it or been exempted.',
   eligible: 'Students who have not taken the subject and meet its prerequisites according to their records. This is the number you decide on; it is a forecast, not registration.',
   action: 'Approved subjects are offered to students. Pending and not offered subjects are hidden. Press the chosen button again to undo.',
-  picked: 'Students who picked this subject before selection closed. A pick is not a registration.',
+  picked: 'Students who registered this subject before selection closed.',
   counted: 'Students counted as eligible to take the subject.',
   nearGraduation: 'Counted students who can finish their programme within two semesters at the maximum credit load, so they are likely to register.',
   notCounted: 'Students who already passed the subject, have not met a prerequisite, whose curriculum does not offer it this semester, or whose records are incomplete (for example no academic history yet, or a prerequisite that cannot be proven).',

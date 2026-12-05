@@ -123,7 +123,7 @@ else {
       const sidebar = page.locator('.admin-sidebar');
       assert.equal(await sidebar.getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption above the menu');
       assert.equal(await sidebar.getByText('Forecast planning').count(), 0, 'no Forecast planning group heading');
-      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Offering Forecast', 'Student Picks', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
+      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Offering Forecast', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
       assert.equal(await page.getByText('Forecast data setup', { exact: true }).count(), 0, 'no repeated setup card title');
       // S4-P004-019: the role lives in the account button, as on the student bar.
       assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
@@ -668,12 +668,12 @@ else {
       // S4-P004-009 review: one tap no longer withdraws picks; a dialog asks first, and Keep sends nothing.
       await pickAction(page, 'SECJ1013', 'Removed');
       const confirm = page.getByRole('dialog', { name: 'Withdraw SECJ1013?' }); await confirm.waitFor();
-      await confirm.getByText('3 students picked it. They will see a note.').waitFor();
+      await confirm.getByText('3 students registered it. They will see a note.').waitFor();
       await confirm.getByRole('button', { name: 'Cancel' }).click(); await confirm.waitFor({ state: 'detached' });
       assert.equal(state.decisions.get(101).status, 'APPROVED', 'nothing sent on Cancel');
       await pickAction(page, 'SECJ1013', 'Removed');
       await confirm.getByRole('button', { name: 'Withdraw', exact: true }).click(); await confirm.waitFor({ state: 'detached' });
-      await page.getByText('SECJ1013 withdrawn. 3 students who picked it will see a note.').waitFor();
+      await page.getByText('SECJ1013 withdrawn. 3 students who registered it will see a note.').waitFor();
       assert.equal(await page.getByText('SECJ1013 removed.').count(), 0, 'one toast: the withdrawn one');
       assert.equal(state.picks.has(101), false, 'the picks were withdrawn on the server');
       assert.equal(state.decisions.get(101).status, 'REMOVED');
@@ -685,9 +685,9 @@ else {
       const state = await mock(page, { seed: 'decided', phase: 'open' }); state.picks.set(101, pickers.slice(0, 1));
       await page.goto(base + forecastUrl); await forecastReady(page);
       await pickAction(page, 'SECJ1013', 'Pending');
-      const confirm = page.getByRole('dialog', { name: 'Withdraw SECJ1013?' }); await confirm.getByText('1 student picked it. They will see a note.').waitFor();
+      const confirm = page.getByRole('dialog', { name: 'Withdraw SECJ1013?' }); await confirm.getByText('1 student registered it. They will see a note.').waitFor();
       await confirm.getByRole('button', { name: 'Withdraw', exact: true }).click();
-      await page.getByText('SECJ1013 withdrawn. 1 student who picked it will see a note.').waitFor();
+      await page.getByText('SECJ1013 withdrawn. 1 student who registered it will see a note.').waitFor();
     });
     const subjectRequests = () => new Map([
       [101, [
@@ -712,41 +712,41 @@ else {
       await page.goto(base + forecastUrl); await forecastReady(page);
       assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 0, 'no decision buttons');
       assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
-      await page.getByRole('columnheader', { name: /^Picked/ }).waitFor();
+      await page.getByRole('columnheader', { name: /^Registered/ }).waitFor();
       assert.equal((await page.locator('tr[data-subject="SECJ1013"] td').nth(3).innerText()).replace(/\s+/g, ' ').trim().startsWith('3'), true, 'approved subject shows its count');
       assert.equal(await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SCSJ1013"]').count(), 0, 'a pending subject is listed as Not offered');
       await page.screenshot({ path: shots + 'forecast-closed-picked-desktop.png' });
       const pickerRequests = () => state.requests.filter(item => /offering-decisions\/101\/pickers/.test(JSON.stringify(item))).length;
-      await page.getByRole('button', { name: 'View pickers for SECJ1013' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Picked · SECJ1013' }); await dialog.waitFor();
-      await dialog.getByRole('region', { name: 'Pickers table' }).waitFor();
+      await page.getByRole('button', { name: 'View registered students for SECJ1013' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Registered · SECJ1013' }); await dialog.waitFor();
+      await dialog.getByRole('region', { name: 'Registered students table' }).waitFor();
       const rows = dialog.locator('tbody tr');
       assert.equal(await rows.count(), 3);
       assert.match(await rows.nth(0).innerText(), /Aisyah binti Ahmad\s+A22EC0051/);
       assert.match(await rows.nth(1).innerText(), /Bakri bin Hassan\s+student052@graduate\.utm\.my/);
       assert.equal(await dialog.getByRole('columnheader').count(), 1, 'only the Student column');
-      await dialog.getByLabel('Search pickers').fill('chong'); assert.equal(await rows.count(), 1);
-      await dialog.getByLabel('Search pickers').fill('nobody'); await dialog.getByText('No students match this search.').waitFor();
+      await dialog.getByLabel('Search students').fill('chong'); assert.equal(await rows.count(), 1);
+      await dialog.getByLabel('Search students').fill('nobody'); await dialog.getByText('No students match this search.').waitFor();
       await dialog.locator('.tt-clear').click(); assert.equal(await rows.count(), 3);
       await page.screenshot({ path: shots + 'forecast-pickers-dialog-desktop.png' });
       assert.equal(pickerRequests(), 1);
       await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
-      await page.getByRole('button', { name: 'View pickers for SECJ1013' }).click();
-      await page.getByRole('dialog', { name: 'Picked · SECJ1013' }).getByRole('region', { name: 'Pickers table' }).waitFor();
+      await page.getByRole('button', { name: 'View registered students for SECJ1013' }).click();
+      await page.getByRole('dialog', { name: 'Registered · SECJ1013' }).getByRole('region', { name: 'Registered students table' }).waitFor();
       assert.equal(pickerRequests(), 1, 'reopening uses the page cache');
       await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'detached' });
       await page.getByRole('button', { name: 'Refresh' }).click(); await forecastReady(page);
-      await page.getByRole('button', { name: 'View pickers for SECJ1013' }).click();
-      await page.getByRole('dialog', { name: 'Picked · SECJ1013' }).getByRole('region', { name: 'Pickers table' }).waitFor();
+      await page.getByRole('button', { name: 'View registered students for SECJ1013' }).click();
+      await page.getByRole('dialog', { name: 'Registered · SECJ1013' }).getByRole('region', { name: 'Registered students table' }).waitFor();
       assert.equal(pickerRequests(), 2, 'Refresh drops the cache');
       assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('A22EC0051')), false, 'no personal data in browser storage');
     });
     await check('forecast: the pickers dialog says so when nobody picked the subject, and Escape closes it', async page => {
       await mock(page, { seed: 'decided', phase: 'closed' });
       await page.goto(base + forecastUrl); await forecastReady(page);
-      await page.getByRole('button', { name: 'View pickers for SECJ1013' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Picked · SECJ1013' });
-      await dialog.getByText('No student picked this subject.').waitFor();
+      await page.getByRole('button', { name: 'View registered students for SECJ1013' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Registered · SECJ1013' });
+      await dialog.getByText('No student registered this subject.').waitFor();
       await page.screenshot({ path: shots + 'forecast-pickers-empty-desktop.png' });
       await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
     });
@@ -1007,13 +1007,13 @@ else {
       await page.goto(base + forecastUrl); await forecastReady(page);
       assert.ok(await noOverflow(page), 'the Picked column does not overflow the page');
       if (width === 375) await page.screenshot({ path: shots + 'forecast-closed-picked-mobile.png', fullPage: true });
-      await page.getByRole('button', { name: 'View pickers for SECJ1013' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Picked · SECJ1013' }); await dialog.waitFor();
-      await dialog.getByRole('region', { name: 'Pickers table' }).waitFor();
+      await page.getByRole('button', { name: 'View registered students for SECJ1013' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Registered · SECJ1013' }); await dialog.waitFor();
+      await dialog.getByRole('region', { name: 'Registered students table' }).waitFor();
       assert.ok(await noOverflow(page), 'page does not overflow with the dialog open');
       const box = await dialog.boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 800, 'dialog inside the viewport');
-      const bar = dialog.getByRole('search', { name: 'Filter pickers' }); const barBox = await bar.boundingBox(); assert.ok(barBox.x >= 0 && barBox.x + barBox.width <= width);
-      await dialog.getByLabel('Search pickers').fill('A22'); assert.ok(await noOverflow(page));
+      const bar = dialog.getByRole('search', { name: 'Filter registered students' }); const barBox = await bar.boundingBox(); assert.ok(barBox.x >= 0 && barBox.x + barBox.width <= width);
+      await dialog.getByLabel('Search students').fill('A22'); assert.ok(await noOverflow(page));
       assert.ok(await dialog.getByRole('button', { name: 'Close' }).isVisible());
       if (width === 375) await page.screenshot({ path: shots + 'forecast-pickers-dialog-mobile.png' });
       await dialog.getByRole('button', { name: 'Close' }).focus(); await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
@@ -1337,7 +1337,7 @@ else {
       const state = await mock(page, { history: true }); await page.goto(base + '/coordinator');
       await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link', { name: 'Offering History', exact: true }).click();
       await page.getByRole('heading', { name: 'Offering History', exact: true }).first().waitFor();
-      await page.getByText('Past decisions and student picks.', { exact: true }).waitFor();
+      await page.getByText('Past decisions and registrations.', { exact: true }).waitFor();
       assert.ok(page.url().endsWith('/coordinator/history'));
       await historyReady(page);
       assert.deepEqual(await page.getByLabel('Semester', { exact: true }).locator('option').allInnerTexts(), ['2026/2027 · Semester 1', '2025/2026 · Semester 3']);
@@ -1410,23 +1410,23 @@ else {
       assert.ok(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no sideways scroll inside the table');
       const button = page.getByRole('button', { name: 'View students for SECJ1013' }), box = await button.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width);
-      if (width === 375) await page.locator('tr[data-subject="SECJ1013"]').getByText('Picked by', { exact: true }).waitFor();
+      if (width === 375) await page.locator('tr[data-subject="SECJ1013"]').getByText('Registered by', { exact: true }).waitFor();
       await page.screenshot({ path: shots + `history-${width}.png`, fullPage: true });
     }, width);
 
     // Student Picks (S4-P004-015): every student of the scope with their picks for the target semester; read-only.
     const picksUrl = '/coordinator/student-picks' + scoped;
-    const pickRows = page => page.getByRole('region', { name: 'Student picks table' }).locator('tbody tr[data-student]');
+    const pickRows = page => page.getByRole('region', { name: 'Student registrations table' }).locator('tbody tr[data-student]');
     const pickNames = page => pickRows(page).evaluateAll(rows => rows.map(row => row.querySelector('th strong').textContent));
     await check('student picks: lists every student with their picks, including students with none (S4-P004-015)', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + picksUrl);
-      await page.getByRole('heading', { name: 'Student Picks', level: 1 }).waitFor();
+      await page.getByRole('heading', { name: 'Student Registrations', level: 1 }).waitFor();
       await pickRows(page).first().waitFor();
       assert.equal(await pickRows(page).count(), 12);
       const alya = pickRows(page).filter({ hasText: 'DEMO Alya Rahim' });
       assert.deepEqual(await alya.locator('.coordinator-pick-chip').allInnerTexts(), ['SECJ1013', 'SECJ2203']);
       assert.match((await alya.innerText()).replace(/\s+/g, ' '), /DEMO0001.*2 \/ 5.*6 \/ 15/);
-      await pickRows(page).filter({ hasText: 'DEMO Ben Osei' }).getByText('Not picked', { exact: true }).waitFor();
+      await pickRows(page).filter({ hasText: 'DEMO Ben Osei' }).getByText('Not registered', { exact: true }).waitFor();
       const state2 = page.locator('.coordinator-forecast-state');
       assert.match((await state2.innerText()).replace(/\s+/g, ' '), /Open.*Max 5 subjects.*Max 15 credits/);
       // Over the (lowered) limits: red numbers that say so to screen readers.
@@ -1438,10 +1438,10 @@ else {
     });
     await check('student picks: tabs, search and sort use the shared toolbar (S4-P004-015)', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + picksUrl); await pickRows(page).first().waitFor();
-      const bar = page.getByRole('search', { name: 'Filter student picks' });
+      const bar = page.getByRole('search', { name: 'Filter student registrations' });
       const show = bar.getByRole('group', { name: 'Show' });
-      assert.deepEqual((await show.getByRole('button').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['All 12', 'Picked 9', 'Not picked 3']);
-      await show.getByRole('button', { name: /^Not picked/ }).click();
+      assert.deepEqual((await show.getByRole('button').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['All 12', 'Registered 9', 'Not registered 3']);
+      await show.getByRole('button', { name: /^Not registered/ }).click();
       assert.deepEqual(await pickNames(page), ['DEMO Ben Osei', 'DEMO Farah Idris', 'DEMO Kofi Mensah']);
       await show.getByRole('button', { name: /^All/ }).click();
       await bar.getByLabel('Search students').fill('SECD2523');
@@ -1483,8 +1483,8 @@ else {
       await page.getByText('30 students · Page 1 of 2', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Next page' }).click();
       assert.deepEqual(await pickNames(page), ['DEMO Student 26', 'DEMO Student 27', 'DEMO Student 28', 'DEMO Student 29', 'DEMO Student 30']);
-      const bar = page.getByRole('search', { name: 'Filter student picks' });
-      await bar.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Picked/ }).click();
+      const bar = page.getByRole('search', { name: 'Filter student registrations' });
+      await bar.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Registered/ }).click();
       assert.equal(await pickRows(page).count(), 20, 'back to page 1 with the 20 picked students');
       assert.equal(await page.getByText(/Page \d+ of/).count(), 0, 'one page');
     });
@@ -1495,7 +1495,7 @@ else {
     for (const width of [320, 375]) await check('student picks: phone cards without sideways scroll at ' + width + ' (S4-P004-015)', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + picksUrl); await pickRows(page).first().waitFor();
       assert.ok(await noOverflow(page));
-      const table = page.getByRole('region', { name: 'Student picks table' });
+      const table = page.getByRole('region', { name: 'Student registrations table' });
       assert.ok(await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'no sideways scroll inside the table');
       await page.getByRole('button', { name: 'Show subjects for DEMO Alya Rahim', exact: true }).click();
       assert.ok(await noOverflow(page));
@@ -1513,7 +1513,7 @@ else {
         await page.getByRole('heading', { name: 'Page not found' }).first().waitFor();
       }
       const links = await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link').allInnerTexts();
-      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Offering Forecast', 'Student Picks', 'Offering History', 'Curriculum & Subjects']);
+      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Offering Forecast', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
     });
 
     console.log('PASS ' + passed + ' coordinator browser checks');
