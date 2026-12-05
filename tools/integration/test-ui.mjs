@@ -273,7 +273,7 @@ try{
   await page.getByRole('heading',{name:'Plan with your changes',exact:true}).waitFor();
   await page.getByRole('button',{name:'Move DEML1112',exact:true}).click();
   const moveDialog=page.getByRole('dialog',{name:'Move Fictional DEML1112'});
-  assert.deepEqual((await moveDialog.getByRole('group',{name:'What if…'}).getByRole('button').allInnerTexts()).map(text=>text.split(/(?=Don’t|Don't|You take|You drop)/)[0].trim()),['Postpone','Fail','Withdraw']);
+  assert.deepEqual((await moveDialog.getByRole('group',{name:'What if…'}).getByRole('button').allInnerTexts()).map(text=>text.split(/(?=Don’t|Don't|You take|It leaves)/)[0].trim()),['Postpone or withdraw','Fail']);
   await moveDialog.getByRole('button',{name:'Close',exact:true}).click();await moveDialog.waitFor({state:'hidden'});
   await whatIfOption(page,'DEMB1013','Fail');
   await page.locator('.planning-semester').first().locator('.planning-failed[data-subject="DEMB1013"]').waitFor();
@@ -287,13 +287,13 @@ try{
   assert.equal(await changes.getByRole('listitem').count(),2); // the postpone is listed in the postpone area, not here
   await postponed.getByRole('button',{name:'Undo postpone: Fictional DEML1112',exact:true}).click();await postponed.waitFor({state:'detached'});assert.equal(await changes.getByRole('listitem').count(),2);
   await assertReadable(page,'plan what-if');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await changes.getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  const resetDialog=page.getByRole('dialog',{name:'Reset to your plan?'});await resetDialog.waitFor();
+  await changes.getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  const resetDialog=page.getByRole('dialog',{name:'Go back to the suggested plan?'});await resetDialog.waitFor();
   await resetDialog.getByRole('button',{name:'Cancel',exact:true}).click();await resetDialog.waitFor({state:'hidden'});
-  await page.waitForFunction(()=>document.activeElement?.textContent==='Reset to my plan',null,{timeout:3000});
+  await page.waitForFunction(()=>document.activeElement?.textContent==='Reset and optimise plan',null,{timeout:3000});
   assert.equal(await changes.getByRole('listitem').count(),2);assert.equal((state.scenarioWrites??[]).filter(w=>w.method==='DELETE').length,0);
-  await changes.getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await changes.getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
   await compare.waitFor({state:'detached'});assert.equal(await page.getByRole('region',{name:'Your changes',exact:true}).count(),0);
   await page.waitForFunction(()=>(document.activeElement?.getAttribute('aria-label')??document.activeElement?.textContent)==='Refresh plan',null,{timeout:3000});
   assert.ok(state.requests.every(r=>r.method==='GET'||r.path==='/api/planning/scenario'));
@@ -317,9 +317,9 @@ try{
   for(const label of ['Moved','Failed · retake',"Can't move",'Retake','Postponed','Elective · 2 of 4','Full','Short semester','Normal semester','Estimate'])await legend.getByText(label,{exact:true}).first().waitFor();
   await page.getByRole('button',{name:'Move DEME1013',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Move Fictional DEME1013'});
-  await dialog.getByText("Don't take it in 2026/2027 – Semester 2. It moves to a later semester.",{exact:true}).waitFor();
+  await dialog.getByText("Don't take it in 2026/2027 – Semester 2, or drop it partway. It leaves this semester and moves to a later one.",{exact:true}).waitFor();
   await dialog.getByText("You take it and fail. It still counts toward this semester's load, and a retake is added later.",{exact:true}).waitFor();
-  await dialog.getByText('You drop it. It leaves this semester and is taken again later.',{exact:true}).waitFor();
+  assert.equal(await dialog.getByRole('button',{name:/^Withdraw/}).count(),0);
   await dialog.getByText("Take this elective instead. It's from the same elective group.",{exact:true}).first().waitFor();
   await dialog.getByRole('button',{name:'Close',exact:true}).click();
   await shot(page,'plan-ux-baseline-desktop');await assertReadable(page,'Study Plan UX baseline');
@@ -342,8 +342,8 @@ try{
   await shot(page,'plan-ux-changes-desktop');
   await page.setViewportSize({width:1024,height:844});await assertFinishVisible();
   await page.setViewportSize({width:1440,height:844});
-  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
   assert.equal(await page.getByRole('list',{name:'With your changes timeline',exact:true}).count(),0);
   assert.equal(await page.locator('.planning-overview').getByText('3 semesters later',{exact:true}).count(),0);
  },1440);
@@ -383,9 +383,9 @@ try{
   await page.getByRole('region',{name:'Your changes'}).getByText('2026/2027 – Semester 2: up to 2 subjects',{exact:true}).waitFor();
   await shot(page,'limit-desktop-limited');
   await page.reload();await first.getByText('Limited',{exact:true}).waitFor();assert.equal(await slider.inputValue(),'2');
-  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  const reset=page.getByRole('dialog',{name:'Reset to your plan?'});await reset.getByText('Your changes and semester limits will be removed.',{exact:true}).waitFor();
-  await reset.getByRole('button',{name:'Reset to my plan',exact:true}).click();await page.locator('.planning-board').waitFor();
+  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  const reset=page.getByRole('dialog',{name:'Go back to the suggested plan?'});await reset.getByText("Your changes and semester limits will be removed, and the planner's suggested plan is shown again.",{exact:true}).waitFor();
+  await reset.getByRole('button',{name:'Reset and optimise plan',exact:true}).click();await page.locator('.planning-board').waitFor();
   await page.waitForFunction(()=>document.querySelector('input[aria-label="Subjects to take in 2026/2027 – Semester 2"]')?.value==='3');
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),PLAN_LOADS_KEY),null);
  },1440);
@@ -397,8 +397,8 @@ try{
   assert.equal(await first.locator('[data-subject]').count(),0);await page.locator('[data-subject="DEMA1013"]').getByText('Postponed',{exact:true}).waitFor();
   await page.getByRole('region',{name:'Your changes'}).getByText('2026/2027 – Semester 2: skipped',{exact:true}).waitFor();
   await shot(page,'limit-desktop-skipped');
-  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
  },1440);
  await check('Plan semester limit refuses lowering pinned load and raises itself for drag or Move',async page=>{
   await page.setViewportSize({width:1440,height:2400});
@@ -408,8 +408,8 @@ try{
   await page.getByRole('dialog',{name:'Move Fictional DEMB1013'}).getByRole('group',{name:'Move to'}).getByRole('button',{name:'2027/2028 – Semester 2',exact:true}).click();
   await slider.focus();await page.keyboard.press('Home');
   await page.getByLabel('Notifications').getByText(/DEMB1013|already full|no longer in your plan/).waitFor();assert.equal(await slider.inputValue(),'3');
-  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
 
   await slider.focus();await page.keyboard.press('Home');await target.getByText('Skipped',{exact:true}).waitFor();
   const grip=page.locator('[data-subject="DEMB1013"]:not(.planning-failed) .planning-subject-name').first(),g=await grip.boundingBox(),t=await target.locator('.planning-cards').boundingBox();
@@ -418,8 +418,8 @@ try{
   await target.locator('[data-subject="DEMB1013"]').waitFor();await page.waitForFunction(()=>document.querySelector('input[aria-label="Subjects to take in 2027/2028 – Semester 2"]')?.value==='1');
   await page.getByLabel('Notifications').getByText('2027/2028 – Semester 2 now takes up to 1 subject.',{exact:true}).last().waitFor();
   await page.getByRole('region',{name:'Your changes'}).getByText('2027/2028 – Semester 2: up to 1 subject',{exact:true}).waitFor();
-  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
 
   await slider.focus();await page.keyboard.press('Home');await target.getByText('Skipped',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Move DEMB1013',exact:true}).click();
@@ -443,16 +443,16 @@ try{
   const slider=page.locator('.planning-semester[data-semester="2026/2027-2"]').getByRole('slider');await slider.focus();await page.keyboard.press('ArrowLeft');
   assert.ok((await slider.boundingBox()).height>=44);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await shot(page,'limit-phone-390');
-  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
  },390);
  await check('Plan semester slider remains readable in dark mode',async page=>{
   await mock(page);await page.goto(base+'/student/profile');await page.getByRole('button',{name:'Switch to dark mode',exact:true}).click();
   await page.goto(base+'/student/plan');await page.locator('.planning-board').waitFor();await clearPlanLoads(page);
   const slider=page.locator('.planning-semester[data-semester="2026/2027-2"]').getByRole('slider');await slider.focus();await page.keyboard.press('ArrowLeft');
   await page.locator('.planning-limited').first().waitFor();await shot(page,'limit-dark');await assertReadable(page,'plan semester limit dark');
-  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await page.getByRole('region',{name:'Your changes'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
  },1440);
  const panel=(page,key)=>page.locator('.planning-semester[data-semester="'+key+'"]');
  async function dragCard(page,code,key){
@@ -546,11 +546,11 @@ try{
   await page.getByLabel('Notifications',{exact:true}).getByText('Change not saved.',{exact:true}).waitFor();
   state.scenarioFail=false;await save.getByRole('button',{name:'Try again',exact:true}).click();await save.getByText('Saved',{exact:true}).waitFor();
   assert.ok(state.scenario);
-  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  const resetDialog=page.getByRole('dialog',{name:'Reset to your plan?'});await resetDialog.waitFor();await page.keyboard.press('Escape');
+  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  const resetDialog=page.getByRole('dialog',{name:'Go back to the suggested plan?'});await resetDialog.waitFor();await page.keyboard.press('Escape');
   await resetDialog.waitFor({state:'hidden'});assert.equal((state.scenarioWrites??[]).filter(w=>w.method==='DELETE').length,0);
-  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  await page.getByRole('dialog',{name:'Reset to your plan?'}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
+  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  await page.getByRole('dialog',{name:'Go back to the suggested plan?'}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
   await page.locator('.planning-semester').first().locator('[data-subject="DEMB1013"]').waitFor();
   await save.getByText('Saved',{exact:true}).waitFor();assert.equal(state.scenarioWrites.at(-1).method,'DELETE');assert.equal(state.scenario,null);
  });
@@ -829,8 +829,8 @@ try{
   await mock(page);await page.goto(base+'/student/profile');await page.getByRole('button',{name:'Switch to dark mode',exact:true}).click();
   await page.goto(base+'/student/plan');await page.locator('.planning-board').waitFor();
   await whatIfOption(page,'DEML1112','Postpone');
-  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset to my plan',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Reset to your plan?'});await dialog.waitFor();
+  await page.getByRole('region',{name:'Your changes',exact:true}).getByRole('button',{name:'Reset and optimise plan',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Go back to the suggested plan?'});await dialog.waitFor();
   const dialogBg=await dialog.evaluate(el=>getComputedStyle(el).backgroundColor);
   assert.notEqual(dialogBg,'rgba(0, 0, 0, 0)');
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();

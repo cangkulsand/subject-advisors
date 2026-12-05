@@ -120,15 +120,15 @@ function PlanLegend() {
 }
 
 export interface OtherChange { key: string; label: string; description: string; change: ScenarioChange }
-/** The what-ifs besides moving: postpone, fail, withdraw and, for an elective, replace it with another option. */
+/** The what-ifs besides moving: postpone or withdraw, fail and, for an elective, replace it with another option. */
 function otherChanges(input: PlanningInput, baseline: GraduationPlan, subject: PlannedSubject, current: PlannedSemester | null): OtherChange[] {
   const id = subject.curriculumSubjectId;
-  const description: Record<'POSTPONE' | 'FAIL' | 'WITHDRAW', string> = {
-    POSTPONE: `${current ? `Don't take it in ${current.label}. ` : ''}It moves to a later semester.`,
+  // Postpone and withdraw have the same effect on the plan, so they are one choice; WITHDRAW stays readable for older saved plans.
+  const description: Record<'POSTPONE' | 'FAIL', string> = {
+    POSTPONE: `${current ? `Don't take it in ${current.label}, or drop it partway. ` : ''}It leaves this semester and moves to a later one.`,
     FAIL: "You take it and fail. It still counts toward this semester's load, and a retake is added later.",
-    WITHDRAW: 'You drop it. It leaves this semester and is taken again later.',
   };
-  const simple = (['POSTPONE', 'FAIL', 'WITHDRAW'] as const).map(kind => ({ key: kind, label: CHANGE_LABEL[kind], description: description[kind], change: { kind, curriculumSubjectId: id } }));
+  const simple = (['POSTPONE', 'FAIL'] as const).map(kind => ({ key: kind, label: CHANGE_LABEL[kind], description: description[kind], change: { kind, curriculumSubjectId: id } }));
   const replace = replacementOptions(input, baseline, subject).map(option => ({ key: 'REPLACE-' + option.curriculumSubjectId, label: `Replace with ${option.subjectName} (${option.subjectCode})`,
     description: "Take this elective instead. It's from the same elective group.",
     change: { kind: 'REPLACE' as const, curriculumSubjectId: id, replacementId: option.curriculumSubjectId } }));

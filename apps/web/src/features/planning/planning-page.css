@@ -261,7 +261,14 @@
 }
 
 .planning-guide { margin-top: 16px; border: 1px solid var(--pl-outline); border-radius: 10px; background: var(--pl-surface); padding: 0 16px; }
-.planning-guide summary, .planning-legend summary { min-height: var(--control-min-height, 44px); display: flex; align-items: center; cursor: pointer; color: var(--pl-heading); font-size: var(--font-size-body); font-weight: 650; }
+/* Disclosure toggles look like buttons: outlined, accent text, a chevron that turns when open, hover and focus states. */
+.planning-guide summary, .planning-legend summary { width: fit-content; min-height: var(--control-min-height, 44px); display: inline-flex; align-items: center; gap: 8px; margin: 8px 0; padding: 6px 14px 6px 10px; list-style: none; border: 1.5px solid var(--pl-accent); border-radius: 8px; background: transparent; cursor: pointer; color: var(--pl-accent); font-size: var(--font-size-control); font-weight: 650; }
+.planning-guide summary::-webkit-details-marker, .planning-legend summary::-webkit-details-marker { display: none; }
+.planning-guide summary::before, .planning-legend summary::before { content: ''; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease; }
+.planning-guide[open] > summary::before, .planning-legend[open] > summary::before { transform: rotate(45deg); }
+.planning-guide summary:hover, .planning-legend summary:hover { background: var(--pl-subtle); }
+.planning-guide summary:focus-visible, .planning-legend summary:focus-visible { outline: 3px solid var(--color-focus, var(--pl-accent)); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .planning-guide summary::before, .planning-legend summary::before { transition: none; } }
 .planning-guide ol { margin: 0 0 16px; padding-left: 28px; display: grid; gap: 10px; }
 .planning-guide li { padding-left: 4px; color: var(--pl-body); }
 .planning-guide li::marker { color: var(--pl-accent); font-weight: 700; }

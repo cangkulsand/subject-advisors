@@ -6,7 +6,7 @@ import { fromSaved, type SavedScenario } from '../../../../../packages/shared/sr
 import { semesterIndex, semesterLabel, semesterTypeOf } from '../../../../../packages/shared/src/planning/semesters';
 
 export const CHANGE_LABEL: Record<ScenarioChangeKind, string> = {
-  POSTPONE: 'Postpone', FAIL: 'Fail', WITHDRAW: 'Withdraw', REPLACE: 'Replace with another elective', PLACE: 'Move to another semester',
+  POSTPONE: 'Postpone or withdraw', FAIL: 'Fail', WITHDRAW: 'Withdraw', REPLACE: 'Replace with another elective', PLACE: 'Move to another semester',
 };
 
 export function withLoads(input: PlanningInput, loads: Record<string, number>): PlanningInput {

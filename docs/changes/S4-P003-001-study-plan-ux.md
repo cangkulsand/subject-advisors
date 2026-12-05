@@ -106,6 +106,14 @@ Limits are stored only in browser localStorage under the current `baselineVersio
 
 Scenario cards with no direct change are tagged **Postponed** when they appear later than in the baseline. This covers subjects displaced by a semester limit and knock-on dependants of other changes; explicit Postpone notes remain unchanged.
 
+### Wording and toggles (user request 2026-12-05)
+
+- "Reset to my plan" is now **Back to suggested plan** (the baseline is the planner's suggestion; "Optimise" was rejected because the action improves nothing). It still asks first: the dialog "Go back to the suggested plan?" says changes and semester limits will be removed.
+- "How this plan works" and "What the labels mean" are styled as outlined buttons with a turning chevron, hover and focus states, so they read as clickable (light and dark mode).
+- The user later renamed the button to **Reset and optimise plan**; the confirm dialog button and guide step follow that name. The dialog still asks first.
+- **Postpone and Withdraw combined (user decision 2026-12-05):** Move… now offers one "Postpone or withdraw" choice (saved as POSTPONE) plus Fail. Both took the subject out of its semester and planned it later, so the plan is unchanged; Fail stays separate because its failed attempt still uses that semester's slot and credits. The engine, API and saved-data format still accept WITHDRAW, so older saved plans keep loading and showing "Withdraw from …". UC15 lists postpone, fail and withdraw separately: this narrows the UI and needs team/SRS agreement.
+- Verified: full mocked browser harness 94/94 after the rename; Study Plan UX checks 6/6 and lint after the toggle styling.
+
 ## 3. Review
 
 - **Self-review checklist:** PASS — scope, plan-vs-diff, assessment honesty, existing interaction behavior, semantic colour-plus-text, keyboard/details semantics, typography, dark mode, 320/390 containment, and diff quality reviewed.

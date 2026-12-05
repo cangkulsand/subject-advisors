@@ -48,7 +48,7 @@ function ChangesBar({ input, changes, loads, apply, removeLoad, confirmReset, on
       <button type="button" className="planning-chip-remove" aria-label={'Remove: ' + describeChange(change, input)} onClick={() => { const refusal = apply(removeChange(changes, index)); if (refusal) onRefuse(refusal); }}>×</button></li>)}</ul>
     <ul className="planning-changes">{loadItems.map(item => <li key={item.key}><span>{item.text}</span>
       <button type="button" className="planning-chip-remove" aria-label={'Remove: ' + item.text} onClick={() => removeLoad(item.key)}>×</button></li>)}</ul>
-    <button type="button" className="planning-button" onClick={event => confirmReset(event.currentTarget)}>Reset to my plan</button>
+    <button type="button" className="planning-button" onClick={event => confirmReset(event.currentTarget)}>Reset and optimise plan</button>
   </section>;
 }
 
@@ -259,7 +259,7 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
         <ol>
           <li><strong>We placed your remaining subjects</strong><span>Each subject goes in the earliest semester where its prerequisites are done, it&apos;s offered, and there&apos;s room.</span></li>
           <li><strong>Try a what-if</strong><span>Drag a subject to another semester, press Move… for other what-ifs, or use Subjects to take to lighten or skip a semester. Your records don&apos;t change.</span></li>
-          <li><strong>See the effect</strong><span>The timeline shows when you&apos;d finish with your changes. Reset to my plan undoes them all.</span></li>
+          <li><strong>See the effect</strong><span>The timeline shows when you&apos;d finish with your changes. Reset and optimise plan undoes them all.</span></li>
         </ol>
       </details>}
       {!outdated && (changes.length > 0 || Object.keys(loads).length > 0) && <div className="planning-toolbar">
@@ -280,8 +280,8 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
       <div className="student-footnote planning-about"><p>Advice only. Not a registration.</p>
         <details><summary>About this plan</summary><ul>{(shown ?? baseline).assumptions.map(a => <li key={a}>{a}</li>)}</ul></details></div>
     </>}
-    {confirmReset && <ConfirmDialog title="Reset to your plan?" lead="Your changes and semester limits will be removed."
-      confirm="Reset to my plan" onCancel={() => { setConfirmReset(false); closeDialog('trigger'); }}
+    {confirmReset && <ConfirmDialog title="Go back to the suggested plan?" lead="Your changes and semester limits will be removed, and the planner's suggested plan is shown again."
+      confirm="Reset and optimise plan" onCancel={() => { setConfirmReset(false); closeDialog('trigger'); }}
       onConfirm={() => { setConfirmReset(false); apply(null); clearLoads(); closeDialog('refresh'); }}/>}
     {confirmRefresh && <ConfirmDialog title="Refresh the plan?" lead="Loads the latest plan and removes your changes and semester limits."
       confirm="Refresh plan" onCancel={() => { setConfirmRefresh(false); closeDialog('trigger'); }}
