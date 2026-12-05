@@ -1,6 +1,6 @@
 # S3-P003-003 — UC24 subject maintenance completion
 
-- **Status:** READY_FOR_REVIEW
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-05; human peer review pending.
 - **Date:** 2026-12-03
 - **Sprint:** Sprint 3
 - **Owner:** Harraz / P003
