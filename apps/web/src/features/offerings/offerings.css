@@ -315,6 +315,11 @@
   .offerings-advice-head { gap: 8px; }
   .offerings-advice .offerings-advice-credit { text-align: left; }
 }
+/* "System advice" is longer than "AI advice": on the narrowest cards a smaller title keeps the header on one row (hotfix). */
+@container (max-width: 300px) {
+  .offerings-advice .offerings-advice-head h2 { font-size: 16px; }
+  .offerings-advice-head { gap: 4px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .offerings-advice-spin, .offerings-advice-skeleton { animation: none; }
   .offerings-advice-body, .offerings-advice-toggle svg { transition: none; }

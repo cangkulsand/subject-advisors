@@ -549,11 +549,11 @@ else {
     await check('AI advice: groups in order, AI and rules notes, unavailable notice, pick fills the table search, locked state (S4-P004-001)', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open' }); state.delay = 400;
       await page.goto(base + forecastUrl); await forecastReady(page);
-      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
-      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).waitFor();
+      const panel = page.getByRole('region', { name: 'System advice', exact: true });
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).waitFor();
       assert.equal(await panel.getByText("Order this semester's subjects", { exact: false }).count(), 0, 'no intro line (S4-P004-011)');
       assert.equal(await page.getByText('AI advice only. You still decide each subject below.').count(), 0, 'the disclaimer line is gone');
-      const button = panel.getByRole('button', { name: 'Get AI advice', exact: true });
+      const button = panel.getByRole('button', { name: 'Advise me', exact: true });
       await button.click(); await panel.getByRole('button', { name: 'Getting advice…', exact: true }).click({ force: true, trial: false }).catch(() => {});
       await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
       assert.equal(state.adviceHits, 1, 'one request while loading');
@@ -580,8 +580,11 @@ else {
       await page.locator('tr[data-subject="SECD2523"]').waitFor();
       assert.equal(await page.locator('tr[data-subject="SECJ1013"]').count(), 0, 'the table shows the picked subject');
       state.advice = adviceOf(false); state.delay = 0;
-      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click();
-      await panel.getByText('AI advice is unavailable right now; this is the rules-based advice.', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).click();
+      await panel.locator('.coordinator-advice-ai').first().waitFor({ state: 'detached' });
+      await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
+      assert.equal(await panel.getByText(/AI advice is unavailable/).count(), 0, 'no unavailable notice: it is system advice (hotfix)');
+      assert.equal(await panel.locator('.coordinator-advice-mark svg[data-icon="hand"]').count(), 1, 'raised-hand mark (hotfix)');
       assert.equal(await panel.locator('.coordinator-advice-ai').count(), 0, 'no AI label on rules-based advice');
     });
     await check('AI advice: picking a Removed subject highlights it in Removed subjects (review)', async page => {
@@ -591,42 +594,42 @@ else {
       advice.ranking.counts.NEAR_GRADUATION = 2; advice.notes.SECJ1023 = { text: '4 near-graduation students need this subject; 18 eligible in total. It is currently Removed.', ai: false };
       state.advice = advice;
       await page.goto(base + forecastUrl); await forecastReady(page);
-      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
-      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click();
+      const panel = page.getByRole('region', { name: 'System advice', exact: true });
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).click();
       await panel.getByRole('button', { name: 'SECJ1023 Programming Technique II', exact: true }).click();
       await page.locator('.coordinator-removed tr[data-subject="SECJ1023"][aria-current="true"]').waitFor();
       assert.equal(await page.locator('.tt-search input').inputValue(), '', 'the main table search is left alone');
     });
     await check('AI advice: the panel collapses and expands, and the choice is remembered (S4-P004-001)', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
-      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click(); await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
-      const hide = panel.getByRole('button', { name: 'Hide AI advice', exact: true });
+      const panel = page.getByRole('region', { name: 'System advice', exact: true });
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).click(); await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
+      const hide = panel.getByRole('button', { name: 'Hide advice', exact: true });
       assert.equal(await hide.getAttribute('aria-expanded'), 'true');
       await hide.click();
-      const show = panel.getByRole('button', { name: 'Show AI advice', exact: true });
+      const show = panel.getByRole('button', { name: 'Show advice', exact: true });
       assert.equal(await show.getAttribute('aria-expanded'), 'false');
       await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'hidden' });
       await page.reload(); await forecastReady(page);
-      await panel.getByRole('button', { name: 'Show AI advice', exact: true }).waitFor();
-      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click();
+      await panel.getByRole('button', { name: 'Show advice', exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).click();
       await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'visible' });
-      assert.equal(await panel.getByRole('button', { name: 'Hide AI advice', exact: true }).getAttribute('aria-expanded'), 'true', 'getting advice opens the panel');
+      assert.equal(await panel.getByRole('button', { name: 'Hide advice', exact: true }).getAttribute('aria-expanded'), 'true', 'getting advice opens the panel');
     });
     await check('AI advice: shown in the product without the test switch (S4-P004-021)', async page => {
       await mock(page, { seed: 'decided', phase: 'open', aiAdvice: false }); await page.goto(base + forecastUrl); await forecastReady(page);
-      await page.getByRole('region', { name: 'AI advice', exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Get AI advice' }).waitFor();
+      await page.getByRole('region', { name: 'System advice', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Advise me' }).waitFor();
     });
     await check('AI advice: hidden once selection has closed (S4-P004-009)', async page => {
       await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.equal(await page.getByRole('region', { name: 'AI advice', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('region', { name: 'System advice', exact: true }).count(), 0);
       assert.equal(await page.getByText('Decisions are locked').count(), 0);
     });
     await check('AI advice fits at 375px (S4-P004-001)', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      const panel = page.getByRole('region', { name: 'AI advice', exact: true });
-      await panel.getByRole('button', { name: 'Get AI advice', exact: true }).click(); await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
+      const panel = page.getByRole('region', { name: 'System advice', exact: true });
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).click(); await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal scroll');
       // S4-P004-012: icons instead of text symbols, and a comfortable Why target.
       assert.equal(await page.getByRole('button', { name: 'Open navigation' }).locator('svg').count(), 1);
@@ -814,7 +817,7 @@ else {
     await check('forecast: a scope with no students says so and creates nothing', async page => {
       const state = await mock(page, { seed: 'empty', liveEmpty: true }); await page.goto(base + forecastUrl);
       await page.getByText('No students in this programme and learning centre yet.').waitFor();
-      assert.equal(await page.getByRole('region', { name: 'AI advice', exact: true }).count(), 0, 'no AI advice until the table has subjects (S4-P004-012)');
+      assert.equal(await page.getByRole('region', { name: 'System advice', exact: true }).count(), 0, 'no AI advice until the table has subjects (S4-P004-012)');
       assert.equal(await page.getByRole('link', { name: 'Go to Data Imports' }).count(), 0);
       assert.equal(state.bodies.length, 0, 'nothing is written');
     });
