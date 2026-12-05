@@ -6,7 +6,7 @@ import { closedSemesters, historyRows } from './offering-history';
 import { ClearFilters, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { SubjectPickersDialog, type PickerListCache } from './SubjectPickersDialog';
 
-const DESCRIPTION = 'Past decisions and student picks.';
+const DESCRIPTION = 'Past decisions and registrations.';
 const NO_CLOSED = 'No semester has closed subject selection yet.';
 const NO_DECISIONS = 'No offering decisions were recorded for this programme, learning centre and semester.';
 
@@ -30,7 +30,7 @@ function History({ client, scope }: { client: CoordinatorClient; scope: Forecast
   const all = historyRows(decisions.data), needle = query.trim().toLowerCase(), filtering = decision !== '' || needle !== '';
   const rows = all.filter(row => (!decision || row.decision === decision) && (!needle || row.code.toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle)));
   return <section className="admin-card" aria-labelledby="coordinator-history-heading">
-    <div className="admin-card-title"><div><h2 id="coordinator-history-heading">Decisions and picks</h2></div></div>
+    <div className="admin-card-title"><div><h2 id="coordinator-history-heading">Decisions and registrations</h2></div></div>
     {all.length > 0 && <TableToolbar label="Filter offering history">
       <SegmentedFilter label="Decision" value={decision} onChange={setDecision} options={[{ value: '', label: 'All' }, { value: 'Approved', label: 'Approved' }, { value: 'Removed', label: 'Not offered' }]}/>
       <SearchField label="Search subjects" value={query} placeholder="Search subject code or name" maxLength={100} onChange={setQuery}/>
@@ -39,12 +39,12 @@ function History({ client, scope }: { client: CoordinatorClient; scope: Forecast
     {all.length === 0 ? <p className="admin-empty" role="status">{NO_DECISIONS}</p>
       : rows.length === 0 ? <p className="admin-empty" role="status">No subjects match these filters.</p>
       : <div className="admin-table-scroll coordinator-table coordinator-cards" role="region" aria-label="Offering history table" tabIndex={0}>
-        <table><thead><tr><th scope="col">Subject</th><th scope="col">Credits</th><th scope="col">Decision</th><th scope="col">Picked by</th></tr></thead>
+        <table><thead><tr><th scope="col">Subject</th><th scope="col">Credits</th><th scope="col">Decision</th><th scope="col">Registered by</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.code}>
             <th scope="row"><strong>{row.name}</strong><span className="coordinator-subject-code">{row.code}</span></th>
             <td><CellLabel>Credits</CellLabel>{row.credits}</td>
             <td><CellLabel>Decision</CellLabel><span className={'admin-pill ' + (row.decision === 'Approved' ? 'coordinator-pill-success' : 'coordinator-pill-muted')}>{row.decision === 'Approved' ? 'Approved' : 'Not offered'}</span></td>
-            <td><CellLabel>Picked by</CellLabel>{row.picks
+            <td><CellLabel>Registered by</CellLabel>{row.picks
               ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View students for ${row.code}`} title="View students" onClick={() => setViewing({ subjectId: row.subjectId, code: row.code })}><span className="coordinator-number">{row.picks}</span>{studentsIcon}</button>
               : <strong className={'coordinator-number' + (row.picks === 0 ? ' coordinator-number-zero' : '')}>{row.picks ?? '—'}</strong>}</td>
           </tr>)}</tbody></table></div>}

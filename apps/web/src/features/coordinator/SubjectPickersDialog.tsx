@@ -21,16 +21,16 @@ function Pickers({ data }: { data: DecisionPickers }) {
   const matching = data.pickers.filter(picker => !term || [picker.studentName, picker.matricNo ?? '', picker.email ?? ''].some(value => value.toLowerCase().includes(term)));
   const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE)), page = Math.min(requested, pages);
   const clear = () => { setSearch(''); setPage(1); };
-  if (data.pickers.length === 0) return <div className="admin-empty" role="status"><p>No student picked this subject.</p></div>;
+  if (data.pickers.length === 0) return <div className="admin-empty" role="status"><p>No student registered this subject.</p></div>;
   return <>
     {!data.emailsAvailable && <p className="coordinator-warning" role="status">Sign-in emails could not be loaded, so students without a matric number show no contact detail.</p>}
-    <TableToolbar label="Filter pickers">
-      <SearchField label="Search pickers" value={search} placeholder="Search name, matric or email" onChange={value => { setSearch(value); setPage(1); }}/>
+    <TableToolbar label="Filter registered students">
+      <SearchField label="Search students" value={search} placeholder="Search name, matric or email" onChange={value => { setSearch(value); setPage(1); }}/>
       {filtering && <ClearFilters onClear={clear}/>}
     </TableToolbar>
     {matching.length === 0
       ? <div className="admin-empty" role="status"><p>No students match this search.</p><button type="button" onClick={clear}>Clear filters</button></div>
-      : <><div className="admin-table-scroll coordinator-table" role="region" aria-label="Pickers table" tabIndex={0}>
+      : <><div className="admin-table-scroll coordinator-table" role="region" aria-label="Registered students table" tabIndex={0}>
         <table><thead><tr><th scope="col">Student</th></tr></thead>
           <tbody>{matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(picker => <tr key={picker.studentId} data-student={picker.studentId}>
             <th scope="row"><strong>{picker.studentName}</strong>{(picker.matricNo ?? picker.email) && <span className="coordinator-subject-code">{picker.matricNo ?? picker.email}</span>}</th>
@@ -52,7 +52,7 @@ function LoadPickers({ client, scope, subjectId, cache }: { client: CoordinatorC
 /** Read-only list of the students who picked one approved subject, after selection closed. Reopening a subject uses the page's cache. */
 export function SubjectPickersDialog({ client, scope, subjectId, subjectCode, cache, onClose }: { client: CoordinatorClient; scope: ForecastScope; subjectId: number; subjectCode: string; cache: PickerListCache; onClose: () => void }) {
   const cached = cache.get(String(subjectId));
-  return <ReadOnlyDialog title={`Picked · ${subjectCode}`} onClose={onClose}>
+  return <ReadOnlyDialog title={`Registered · ${subjectCode}`} onClose={onClose}>
     {cached ? <Pickers data={cached}/> : <LoadPickers client={client} scope={scope} subjectId={subjectId} cache={cache}/>}
   </ReadOnlyDialog>;
 }

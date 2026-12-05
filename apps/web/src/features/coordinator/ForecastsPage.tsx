@@ -161,7 +161,7 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
   const studentsDialog = studentsFor && <SubjectStudentsDialog load={signal => client.getLiveSubjectStudents(scope, studentsFor.subjectId, signal)} cacheKey={String(studentsFor.subjectId)} subjectCode={studentsFor.subjectCode} expectedCounted={studentsFor.eligible ?? 0} cache={studentCache} onClose={() => setStudentsFor(null)}/>;
   if (matching.length === 0) return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}<div className="admin-empty" role="status"><p>{subjects.length === 0 ? 'Every subject is set to not offered.' : 'No subjects match these filters.'}</p>{filtering && <button type="button" onClick={clear}>Clear filters</button>}</div></div>{side}{studentsDialog}{pickersDialog}{requestsDialog}</div>;
   return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}{bulk}<div className="admin-table-scroll coordinator-table coordinator-subjects coordinator-decisions" role="region" aria-label="Subjects table" aria-busy={saving !== null} tabIndex={0}>
-    <table><thead><tr><th scope="col">Subject</th><th scope="col"><Help label="Not taken yet" text={HELP.notTakenYet}/></th><th scope="col"><Help label="Eligible to take" text={HELP.eligible}/></th><th scope="col"><Help label="Decision" text={HELP.action}/></th>{SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <th scope="col">Requests</th>}{closed && <th scope="col"><Help label="Picked" text={HELP.picked}/></th>}</tr></thead>
+    <table><thead><tr><th scope="col">Subject</th><th scope="col"><Help label="Not taken yet" text={HELP.notTakenYet}/></th><th scope="col"><Help label="Eligible to take" text={HELP.eligible}/></th><th scope="col"><Help label="Decision" text={HELP.action}/></th>{SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <th scope="col">Requests</th>}{closed && <th scope="col"><Help label="Registered" text={HELP.picked}/></th>}</tr></thead>
       <tbody>{matching.slice((page - 1) * SUBJECT_PAGE_SIZE, page * SUBJECT_PAGE_SIZE).map(row => <tr key={row.subjectId} data-subject={row.subjectCode} className={motionClass(motion, row)}>
         <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span><span className="admin-audit-id">{classTypeLabel(row.classType)} · {row.creditHours} credit hours</span>
           {!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}</th>
@@ -172,9 +172,9 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
           : <strong className="coordinator-number">{row.eligible ?? '—'}</strong>}</td>
         <td className="coordinator-decision-cell">{editable ? <DecisionToggle row={row} saving={saving !== null} onDecide={onDecide}/> : <StatusPill status={row.status} closed={closed}/>}</td>
         {SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <td className="coordinator-requests-cell">{requestCell(row)}</td>}
-        {closed && <td className="coordinator-picked-cell"><CellLabel>Picked</CellLabel>{row.status === 'APPROVED'
+        {closed && <td className="coordinator-picked-cell"><CellLabel>Registered</CellLabel>{row.status === 'APPROVED'
           ? <><strong className="coordinator-number">{pickCounts.get(row.subjectId) ?? 0}</strong>
-            <button type="button" className="coordinator-expander coordinator-students-button" aria-haspopup="dialog" aria-label={`View pickers for ${row.subjectCode}`} onClick={() => setPickersFor(row)}>View pickers</button></>
+            <button type="button" className="coordinator-expander coordinator-students-button" aria-haspopup="dialog" aria-label={`View registered students for ${row.subjectCode}`} onClick={() => setPickersFor(row)}>View students</button></>
           : <strong className="coordinator-number">—</strong>}</td>}
       </tr>)}</tbody></table>
   </div>
@@ -288,7 +288,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       const result = await client.decide({ scope, subjectId: row.subjectId, status, expectedStatus: row.status, importBatchId: null });
       // While selection is open, taking an approved subject away withdraws it from the students who picked it.
       if (quiet) return 'saved';
-      if (result.phase === 'OPEN' && result.beforeStatus === 'APPROVED' && result.afterStatus !== 'APPROVED') notify(result.affectedPicks > 0 ? `${row.subjectCode} withdrawn. ${plural(result.affectedPicks, 'student')} who picked it will see a note.` : `${row.subjectCode} withdrawn.`);
+      if (result.phase === 'OPEN' && result.beforeStatus === 'APPROVED' && result.afterStatus !== 'APPROVED') notify(result.affectedPicks > 0 ? `${row.subjectCode} withdrawn. ${plural(result.affectedPicks, 'student')} who registered it will see a note.` : `${row.subjectCode} withdrawn.`);
       else if (result.beforeStatus !== result.afterStatus) notify(result.afterStatus === 'APPROVED' ? `${row.subjectCode} approved.` : result.afterStatus === 'REMOVED' ? `${row.subjectCode} not offered.`
         : result.beforeStatus === 'REMOVED' ? `${row.subjectCode} added back.` : `${row.subjectCode} set back to pending.`);
     } catch (error) {
@@ -322,7 +322,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     </section>
     <AuditTable audit={audit}/>
     {confirming?.kind === 'withdraw' && <ActionDialog title={`Withdraw ${confirming.row.subjectCode}?`} confirmLabel="Withdraw" danger reasonLabel={null}
-      description={`${plural(confirming.picks, 'student')} picked it. They will see a note.`} onCancel={() => setConfirming(null)}
+      description={`${plural(confirming.picks, 'student')} registered it. They will see a note.`} onCancel={() => setConfirming(null)}
       onSubmit={async () => { const { row, status } = confirming; setConfirming(null); await decide(row, status); }}/>}
     {confirming?.kind === 'bulk' && <ActionDialog title={`Approve ${confirming.rows.length} subjects?`} confirmLabel="Approve" reasonLabel={null}
       description={decisions.data?.phase === 'OPEN' ? 'Students can pick them straight away.' : confirming.rows.map(row => row.subjectCode).join(', ')} onCancel={() => setConfirming(null)}

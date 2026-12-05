@@ -46,9 +46,9 @@ function StudentRow({ row, limits, open, onToggle }: { row: StudentPicksRow; lim
   return <Fragment>
     <tr data-student={row.studentId} className={over ? 'is-over' : undefined}>
       <th scope="row"><strong>{row.studentName}</strong>{row.matricNo && <span className="coordinator-subject-code">{row.matricNo}</span>}</th>
-      <td><CellLabel>Picked</CellLabel>{row.picks.length
-        ? <ul className="coordinator-pick-chips" aria-label={'Picked by ' + row.studentName}>{row.picks.map(pick => <li key={pick.subjectId} className="coordinator-pick-chip" title={pick.subjectName}>{pick.subjectCode}</li>)}</ul>
-        : <span className="admin-pill coordinator-pill-muted">Not picked</span>}</td>
+      <td><CellLabel>Registered</CellLabel>{row.picks.length
+        ? <ul className="coordinator-pick-chips" aria-label={'Registered by ' + row.studentName}>{row.picks.map(pick => <li key={pick.subjectId} className="coordinator-pick-chip" title={pick.subjectName}>{pick.subjectCode}</li>)}</ul>
+        : <span className="admin-pill coordinator-pill-muted">Not registered</span>}</td>
       <td><CellLabel>Subjects</CellLabel><Count value={totals.subjects} max={limits?.maxSubjects} unit="subjects"/></td>
       <td><CellLabel>Credits</CellLabel><Count value={totals.credits} max={limits?.maxCredits} unit="credits"/></td>
       <td className="coordinator-picks-toggle">{row.picks.length > 0 && <button type="button" className="coordinator-expand" aria-expanded={open} aria-controls={detailId}
@@ -82,18 +82,18 @@ function Picks({ client, scope, scopeFields }: { client: CoordinatorClient; scop
     {data && <div className="coordinator-forecast-state"><StateRow list={data}/></div>}
     <div className="admin-card-title"><div><h2 id="coordinator-picks-heading">Students</h2></div>
       <IconButton icon="refresh" label="Refresh" onClick={() => void list.reload()}/></div>
-    <Panel error={list.error} retry={list.retry} label="student picks">{data && <>
-      {students.length > 0 && <TableToolbar label="Filter student picks">
+    <Panel error={list.error} retry={list.retry} label="student registrations">{data && <>
+      {students.length > 0 && <TableToolbar label="Filter student registrations">
         <SegmentedFilter label="Show" value={show} onChange={value => change(() => setShow(value))}
-          options={[{ value: '', label: `All ${students.length}` }, { value: 'PICKED', label: `Picked ${picked}` }, { value: 'NOT_PICKED', label: `Not picked ${students.length - picked}` }]}/>
+          options={[{ value: '', label: `All ${students.length}` }, { value: 'PICKED', label: `Registered ${picked}` }, { value: 'NOT_PICKED', label: `Not registered ${students.length - picked}` }]}/>
         <FilterMenu label="Sort" icon="sort" showValue align="end" groups={[{ id: 'sort', heading: 'Sort by', noAll: true, value: sort, options: SORTS, onChange: value => change(() => setSort(value)) }]}/>
         <SearchField label="Search students" value={query} placeholder="Search name, matric or subject" maxLength={100} onChange={value => change(() => setQuery(value))}/>
         {filtering && <ClearFilters onClear={() => change(() => { setShow(''); setQuery(''); })}/>}
       </TableToolbar>}
       {students.length === 0 ? <p className="admin-empty" role="status">No students in this programme and learning centre yet.</p>
         : matching.length === 0 ? <p className="admin-empty" role="status">No students match these filters.</p>
-        : <div className="admin-table-scroll coordinator-table coordinator-cards coordinator-picks" role="region" aria-label="Student picks table" tabIndex={0}>
-          <table><thead><tr><th scope="col">Student</th><th scope="col">Picked</th><th scope="col">Subjects</th><th scope="col">Credits</th><th scope="col"><span className="admin-sr-only">Details</span></th></tr></thead>
+        : <div className="admin-table-scroll coordinator-table coordinator-cards coordinator-picks" role="region" aria-label="Student registrations table" tabIndex={0}>
+          <table><thead><tr><th scope="col">Student</th><th scope="col">Registered</th><th scope="col">Subjects</th><th scope="col">Credits</th><th scope="col"><span className="admin-sr-only">Details</span></th></tr></thead>
             <tbody>{shown.map(row => <StudentRow key={row.studentId} row={row} limits={data.limits} open={open === row.studentId} onToggle={() => setOpen(value => value === row.studentId ? null : row.studentId)}/>)}</tbody></table></div>}
       {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${students.length}` : matching.length} students · Page {current} of {pages}</span><PagerButtons page={current} pages={pages} onPage={setPage} noun="page"/></div>}
     </>}</Panel>
@@ -106,10 +106,10 @@ export function StudentPicksPage({ client, search }: { client: CoordinatorClient
   const scope = context.data ? chooseScope(context.data, programmeId, learningCentreId) : null;
   const fields = (data: ForecastContext) => <ScopeFields context={data} path="/coordinator/student-picks" programmeId={programmeId} learningCentreId={learningCentreId}/>;
   return <>
-    <PageHeading title="Student Picks" text="Who picked what for next semester."/>
-    <Panel error={context.error} retry={context.retry} label="student picks scope">{context.data && (scope
+    <PageHeading title="Student Registrations" text="Who registered what for next semester."/>
+    <Panel error={context.error} retry={context.retry} label="student registrations scope">{context.data && (scope
       ? <Picks key={`${scope.programmeId}-${scope.learningCentreId}`} client={client} scope={scope} scopeFields={fields(context.data)}/>
-      : <section className="admin-card coordinator-setup" aria-label="Student picks scope">
+      : <section className="admin-card coordinator-setup" aria-label="Student registrations scope">
         <div className="coordinator-setup-section">{fields(context.data)}</div>
       </section>)}
     </Panel>
