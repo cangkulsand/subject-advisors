@@ -1,6 +1,6 @@
 # S4-P004-022: "AI advice" renamed to "System advice" (hotfix)
 
-- **Status:** On branch `hotfix/system-advice`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-05.
 - **Owner request (2026-12-05):** "hotfix..ai advice..change to system advice..or advice me icon raise hand or something". Asked while the OpenRouter workspace budget was used up and students saw "AI is offline. Showing standard advice."
 
 ## What changed (student Semester offerings and coordinator Offering Forecast)
