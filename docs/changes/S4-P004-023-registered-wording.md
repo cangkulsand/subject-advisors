@@ -1,6 +1,6 @@
 # S4-P004-023: Coordinator wording "picked" becomes "registered" (hotfix)
 
-- **Status:** On branch `hotfix/student-picks-registered`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-05.
 - **Owner request (2026-12-05):** "student picks change wording registered", then "use registered dr adilah command it..its ok this is just a project for subject".
 
 ## What changed (coordinator side only; routes, API and data unchanged)
