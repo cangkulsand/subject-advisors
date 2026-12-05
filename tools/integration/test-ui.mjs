@@ -123,7 +123,7 @@ try{
  for(const path of ['/student/profile','/student/records','/student/progress','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('shared route and navigation '+path,async page=>{
   await mock(page);await page.goto(base+path);const nav=page.getByRole('navigation',{name:'Student navigation',includeHidden:true});await nav.waitFor({state:'attached'});
   // Student batch 1: short labels, ordered by task.
-  assert.deepEqual(await nav.getByRole('link',{includeHidden:true}).evaluateAll(links=>links.map(link=>[link.getAttribute('aria-label'),link.getAttribute('href')])),[['Records','/student/records'],['Offerings','/student/offerings'],['Plan','/student/plan'],['Pathway','/student/pathway'],['Graduation','/student/graduation'],['Profile','/student/profile']]);
+  assert.deepEqual(await nav.getByRole('link',{includeHidden:true}).evaluateAll(links=>links.map(link=>[link.getAttribute('aria-label'),link.getAttribute('href')])),[['Records','/student/records'],['Offerings','/student/offerings'],['Subject requests','/student/subject-requests'],['Plan','/student/plan'],['Pathway','/student/pathway'],['Graduation','/student/graduation'],['Profile','/student/profile']]);
   // One title per page: no breadcrumb, no eyebrow above the h1.
   await page.locator('main h1').first().waitFor();assert.equal(await page.locator('main h1').count(),1,'one h1');
   assert.equal(await page.getByRole('navigation',{name:'Breadcrumb'}).count(),0,'no breadcrumb');
@@ -136,6 +136,11 @@ try{
  async function progressPage(page,state){await mock(page,state);await page.goto(base+'/student/progress');await page.getByText('Credit completion: 33%',{exact:true}).waitFor();}
  async function shot(page,name){if(!shots)return;const {mkdirSync}=await import('node:fs');mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/'+name+'.png',fullPage:true});}
  async function shotTop(page,name){if(!shots)return;await page.evaluate(()=>window.scrollTo(0,0));const {mkdirSync}=await import('node:fs');mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/'+name+'.png',fullPage:false});}
+ for(const width of [1440,375])await check('Subject requests is in the student menu and opens its page at '+width+' (S4-P004-020)',async page=>{
+  await mock(page);await page.goto(base+'/student/offerings');
+  await clickStudentLink(page,'Subject requests');await page.waitForURL('**/student/subject-requests');
+  await page.getByRole('heading',{name:'Subject requests',level:1}).waitFor();
+ },width);
  for(const width of [1440,375])await check('Academic progress is hidden from the menu, details show prerequisites, unlocks and approval at '+width,async page=>{
   await progressPage(page,{});
   const nav=page.getByRole('navigation',{name:'Student navigation',includeHidden:true});await nav.waitFor({state:'attached'});assert.equal(await nav.getByRole('link',{name:'Academic progress',exact:true,includeHidden:true}).count(),0);assert.equal(await nav.getByRole('link',{name:'Recommendations',exact:true,includeHidden:true}).count(),0);

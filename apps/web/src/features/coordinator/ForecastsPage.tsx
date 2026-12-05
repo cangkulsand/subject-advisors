@@ -11,7 +11,7 @@ import {
 } from './coordinator-ui';
 import { SubjectPickersDialog, type PickerListCache } from './SubjectPickersDialog';
 import { SubjectRequestsDialog, type RequestListCache } from './SubjectRequestsDialog';
-import { SUBJECT_REQUESTS_VISIBLE } from '../subject-requests/visibility';
+import { SUBJECT_REQUESTS_COORDINATOR_VISIBLE } from '../subject-requests/visibility';
 import { SubjectStudentsDialog, type StudentListCache } from './SubjectStudentsDialog';
 import { HELP, Help } from './coordinator-help';
 import type { ClassType, ForecastContext, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
@@ -102,10 +102,10 @@ function RemovedSubjects({ rows, editable, onRestore, picked, requests, motion }
   return <aside className="coordinator-removed" aria-labelledby="coordinator-removed-heading">
     <h3 id="coordinator-removed-heading">Not offered <span className="admin-pill coordinator-pill-muted">{rows.length}</span></h3>
     {rows.length === 0 ? <p className="coordinator-removed-empty">No subjects</p> : <div className="admin-table-scroll coordinator-table" role="region" aria-label="Not offered table" tabIndex={0}>
-      <table><thead><tr><th scope="col">Subject</th>{SUBJECT_REQUESTS_VISIBLE && <th scope="col">Requests</th>}{editable && <th scope="col"><span className="admin-sr-only">Action</span></th>}</tr></thead>
+      <table><thead><tr><th scope="col">Subject</th>{SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <th scope="col">Requests</th>}{editable && <th scope="col"><span className="admin-sr-only">Action</span></th>}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.subjectCode} aria-current={row.subjectCode === picked ? 'true' : undefined} className={[row.subjectCode === picked ? 'coordinator-removed-picked' : '', motionClass(motion, row)].filter(Boolean).join(' ') || undefined}>
           <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span>{!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}</th>
-          {SUBJECT_REQUESTS_VISIBLE && <td className="coordinator-requests-cell">{requests(row)}</td>}
+          {SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <td className="coordinator-requests-cell">{requests(row)}</td>}
           {editable && <td><button type="button" className="coordinator-icon-button" aria-label={`Add back ${row.subjectCode}`} title="Add back" onClick={() => onRestore(row)}>{restoreIcon}</button></td>}
         </tr>)}</tbody></table></div>}
   </aside>;
@@ -161,7 +161,7 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
   const studentsDialog = studentsFor && <SubjectStudentsDialog load={signal => client.getLiveSubjectStudents(scope, studentsFor.subjectId, signal)} cacheKey={String(studentsFor.subjectId)} subjectCode={studentsFor.subjectCode} expectedCounted={studentsFor.eligible ?? 0} cache={studentCache} onClose={() => setStudentsFor(null)}/>;
   if (matching.length === 0) return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}<div className="admin-empty" role="status"><p>{subjects.length === 0 ? 'Every subject is set to not offered.' : 'No subjects match these filters.'}</p>{filtering && <button type="button" onClick={clear}>Clear filters</button>}</div></div>{side}{studentsDialog}{pickersDialog}{requestsDialog}</div>;
   return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}{bulk}<div className="admin-table-scroll coordinator-table coordinator-subjects coordinator-decisions" role="region" aria-label="Subjects table" aria-busy={saving !== null} tabIndex={0}>
-    <table><thead><tr><th scope="col">Subject</th><th scope="col"><Help label="Not taken yet" text={HELP.notTakenYet}/></th><th scope="col"><Help label="Eligible to take" text={HELP.eligible}/></th><th scope="col"><Help label="Decision" text={HELP.action}/></th>{SUBJECT_REQUESTS_VISIBLE && <th scope="col">Requests</th>}{closed && <th scope="col"><Help label="Picked" text={HELP.picked}/></th>}</tr></thead>
+    <table><thead><tr><th scope="col">Subject</th><th scope="col"><Help label="Not taken yet" text={HELP.notTakenYet}/></th><th scope="col"><Help label="Eligible to take" text={HELP.eligible}/></th><th scope="col"><Help label="Decision" text={HELP.action}/></th>{SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <th scope="col">Requests</th>}{closed && <th scope="col"><Help label="Picked" text={HELP.picked}/></th>}</tr></thead>
       <tbody>{matching.slice((page - 1) * SUBJECT_PAGE_SIZE, page * SUBJECT_PAGE_SIZE).map(row => <tr key={row.subjectId} data-subject={row.subjectCode} className={motionClass(motion, row)}>
         <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span><span className="admin-audit-id">{classTypeLabel(row.classType)} · {row.creditHours} credit hours</span>
           {!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}</th>
@@ -171,7 +171,7 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
             <span className="coordinator-number">{row.eligible ?? 0}</span>{studentsIcon}</button>
           : <strong className="coordinator-number">{row.eligible ?? '—'}</strong>}</td>
         <td className="coordinator-decision-cell">{editable ? <DecisionToggle row={row} saving={saving !== null} onDecide={onDecide}/> : <StatusPill status={row.status} closed={closed}/>}</td>
-        {SUBJECT_REQUESTS_VISIBLE && <td className="coordinator-requests-cell">{requestCell(row)}</td>}
+        {SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <td className="coordinator-requests-cell">{requestCell(row)}</td>}
         {closed && <td className="coordinator-picked-cell"><CellLabel>Picked</CellLabel>{row.status === 'APPROVED'
           ? <><strong className="coordinator-number">{pickCounts.get(row.subjectId) ?? 0}</strong>
             <button type="button" className="coordinator-expander coordinator-students-button" aria-haspopup="dialog" aria-label={`View pickers for ${row.subjectCode}`} onClick={() => setPickersFor(row)}>View pickers</button></>
@@ -303,7 +303,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
 
   // The server forecasts the next Normal semester at the time of the read; decisions use the semester the page opened with.
   const shifted = live !== undefined && live !== null && live.targetSemesterId !== scope.targetSemesterId;
-  const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_VISIBLE ? set.requestCounts : []) : null;
+  const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_COORDINATOR_VISIBLE ? set.requestCounts : []) : null;
   // S4-P004-012 (owner): AI advice sits above the one card (scope, state and subjects) and only once the table has subjects.
   return <>
     {coordinatorAdviceEnabled() && set?.editable && rows && rows.length > 0 && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}

@@ -13,7 +13,7 @@ import { OfferingsAdvicePanel } from './OfferingsAdvicePanel';
 import { ToastStack } from '../../components/feedback/ToastStack';
 import { useToastNotifications } from '../../components/feedback/useToastNotifications';
 import { registerUnsavedChanges } from '../../app/navigation';
-import { SUBJECT_REQUESTS_VISIBLE } from '../subject-requests/visibility';
+import { SUBJECT_REQUESTS_STUDENT_VISIBLE } from '../subject-requests/visibility';
 import '../../app/typography.css';
 import './offerings.css';
 
@@ -205,7 +205,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     </section>}
     {!loading && !loadError && data && !stateCard && <>
       {!semester ? <section className="offerings-card"><h2>No semesters configured</h2><p>Semester setup is needed first.</p></section> : <>
-        {SUBJECT_REQUESTS_VISIBLE && <div className="offerings-links"><p><a href="/student/subject-requests">Request a subject</a></p></div>}
+        {SUBJECT_REQUESTS_STUDENT_VISIBLE && <div className="offerings-links"><p><a href="/student/subject-requests">Request a subject</a></p></div>}
         {!closed && <ol className="offerings-steps" aria-label="Save offerings steps">
           {['Select subjects', 'Review & confirm', 'Saved'].map((label, index) => {
             const current = mode === 'select' ? 0 : mode === 'review' ? 1 : 2;
