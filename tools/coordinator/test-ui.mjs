@@ -697,7 +697,7 @@ else {
       [107, [{ requestId: 4, studentId: 61, studentName: 'Farah binti Omar', matricNo: 'A22EC0061', reason: 'TIMETABLE', notes: null, createdAt: '2026-10-02T01:00:00.000Z' }]],
     ]);
     // S4-P004-006: subject requests are hidden for now (owner, 2026-12-03). The API and data stay; the column, dialog and request-only rows do not show.
-    // The visible-feature checks live in git history (commit e27b414) for when SUBJECT_REQUESTS_VISIBLE is turned back on.
+    // The visible-feature checks live in git history (commit e27b414) for when SUBJECT_REQUESTS_COORDINATOR_VISIBLE is turned back on.
     await check('forecast: subject requests are hidden (S4-P004-006)', async page => {
       await mock(page, { subjectRequests: subjectRequests() });
       await page.goto(base + forecastUrl); await forecastReady(page);

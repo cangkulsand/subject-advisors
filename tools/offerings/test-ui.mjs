@@ -135,10 +135,10 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
     await page.screenshot({ path: resolve(artifacts, 'subject-requests-mobile.png'), fullPage: true });
   }, 390);
-  await check('offerings: the subject requests link is hidden for now (S4-P004-006)', async page => {
+  await check('offerings: students see the Request a subject link (S4-P004-020)', async page => {
     await open(page, '/test?scenario=open-dates');
     await subject(page).first().waitFor();
-    assert.equal(await page.getByRole('link', { name: 'Request a subject' }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Request a subject' }).getAttribute('href'), '/student/subject-requests');
   });
   async function review(page) {
     await page.getByRole('button', { name: 'Review offerings' }).click();
