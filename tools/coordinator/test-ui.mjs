@@ -42,7 +42,7 @@ else {
     const state = createState(options);
     // CSV import is hidden in the product for now (S3-P004-020); these tests keep covering it unless a test passes csvImport: false.
     if (options.csvImport !== false) await page.addInitScript(() => { window.__SA_COORDINATOR_CSV_IMPORT__ = true; });
-    // Coordinator AI advice is hidden in the product until Sprint 4 (owner 2026-12-04); these tests keep covering it unless a test passes aiAdvice: false.
+    // Coordinator AI advice is on in the product (S4-P004-021); aiAdvice: false only drops the test switch.
     if (options.aiAdvice !== false) await page.addInitScript(() => { window.__SA_COORDINATOR_AI_ADVICE__ = true; });
     await page.route(/\/api\//, async route => {
       const request = route.request(), url = new URL(request.url());
@@ -613,12 +613,10 @@ else {
       await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'visible' });
       assert.equal(await panel.getByRole('button', { name: 'Hide AI advice', exact: true }).getAttribute('aria-expanded'), 'true', 'getting advice opens the panel');
     });
-    await check('AI advice: hidden in the product for now; no advice call (owner 2026-12-04)', async page => {
-      const state = await mock(page, { seed: 'decided', phase: 'open', aiAdvice: false }); await page.goto(base + forecastUrl); await forecastReady(page);
-      await page.getByRole('region', { name: 'Subjects table', exact: true }).waitFor();
-      assert.equal(await page.getByRole('region', { name: 'AI advice', exact: true }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: 'Get AI advice' }).count(), 0);
-      assert.equal(state.requests.filter(request => request.path.includes('advice')).length, 0, 'no advice request');
+    await check('AI advice: shown in the product without the test switch (S4-P004-021)', async page => {
+      await mock(page, { seed: 'decided', phase: 'open', aiAdvice: false }); await page.goto(base + forecastUrl); await forecastReady(page);
+      await page.getByRole('region', { name: 'AI advice', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Get AI advice' }).waitFor();
     });
     await check('AI advice: hidden once selection has closed (S4-P004-009)', async page => {
       await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
