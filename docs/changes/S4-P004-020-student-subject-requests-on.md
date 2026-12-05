@@ -1,6 +1,6 @@
 # S4-P004-020: Students can request subjects again
 
-- **Status:** On branch `feat/student-requests-on`, not merged yet.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-05.
 - **Owner request (2026-12-05):** "enable student request subjct..but dont open the lectrer view".
 
 ## What changed
