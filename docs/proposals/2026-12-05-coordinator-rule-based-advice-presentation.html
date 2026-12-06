@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rule-based model for coordinator advice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --night-1: #0f1f3a;
+  --night-2: #1a3157;
+  --ink: #eef3fa;
+  --ink-soft: #b9c6dc;
+  --ink-faint: #8597b5;
+  --offer: #4fd1a5;
+  --exception: #f5b84b;
+  --check: #7cb8ff;
+  --stop: #f07a8a;
+  --glass: rgba(255, 255, 255, 0.075);
+  --glass-strong: rgba(255, 255, 255, 0.13);
+  --edge: rgba(255, 255, 255, 0.17);
+  --edge-strong: rgba(255, 255, 255, 0.32);
+  --display: "Sora", "Segoe UI", system-ui, sans-serif;
+  --body: "Manrope", "Segoe UI", system-ui, sans-serif;
+  --r-stage: 28px;
+  --r-panel: 18px;
+  --r-small: 10px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--body); color: var(--ink); font-size: 17px; line-height: 1.55;
+  background: radial-gradient(120% 90% at 10% 0%, var(--night-2), var(--night-1) 60%);
+  overflow: hidden;
+}
+/* The four decision colours, blurred, behind the glass. */
+.aura { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+.aura span { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .38; transition: transform 1.2s ease, opacity 1.2s ease; }
+.aura .a1 { width: 46vw; height: 46vw; background: var(--offer); left: -12vw; top: -14vw; }
+.aura .a2 { width: 34vw; height: 34vw; background: var(--exception); right: -8vw; top: 18vh; opacity: .26; }
+.aura .a3 { width: 40vw; height: 40vw; background: var(--check); left: 30vw; bottom: -22vw; opacity: .3; }
+.aura .a4 { width: 26vw; height: 26vw; background: var(--stop); right: 18vw; bottom: -6vw; opacity: .22; }
+body[data-mood="2"] .aura .a1 { transform: translate(8vw, 6vh); }
+body[data-mood="2"] .aura .a3 { transform: translate(-10vw, -8vh); }
+body[data-mood="3"] .aura .a2 { transform: translate(-14vw, 10vh); opacity: .34; }
+body[data-mood="3"] .aura .a4 { transform: translate(-20vw, -12vh); opacity: .3; }
+
+.deck { position: relative; z-index: 1; height: 100%; display: grid; grid-template-rows: 1fr auto; }
+.stage { position: relative; margin: 22px 22px 0; }
+.slide {
+  position: absolute; inset: 0; padding: clamp(24px, 4vw, 56px) clamp(24px, 5vw, 72px);
+  border-radius: var(--r-stage); background: var(--glass); border: 1px solid var(--edge);
+  backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 30px 80px -40px rgba(4, 10, 25, .8);
+  overflow-y: auto; opacity: 0; visibility: hidden; transform: scale(.985);
+  transition: opacity .45s ease, transform .45s ease, visibility 0s linear .45s;
+}
+.slide.is-active { opacity: 1; visibility: visible; transform: none; transition: opacity .45s ease, transform .45s ease; }
+
+h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(38px, 5.4vw, 74px); line-height: 1.04; font-weight: 700; max-width: 16ch; }
+h2 { font-size: clamp(28px, 3.2vw, 44px); line-height: 1.12; font-weight: 700; max-width: 26ch; }
+h3 { font-size: 19px; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+.lead { font-size: clamp(18px, 1.5vw, 21px); color: var(--ink-soft); margin-top: 14px; max-width: 60ch; }
+.muted { color: var(--ink-faint); }
+.small { font-size: 14.5px; }
+.stack > * + * { margin-top: 14px; }
+.head { margin-bottom: 26px; }
+
+.panel { background: var(--glass); border: 1px solid var(--edge); border-radius: var(--r-panel); padding: 20px 22px; }
+.panel.strong { background: var(--glass-strong); border-color: var(--edge-strong); }
+.grid { display: grid; gap: 16px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* Decision colour language */
+.d { --c: var(--ink-soft); }
+.d-offer { --c: var(--offer); } .d-exception { --c: var(--exception); } .d-check { --c: var(--check); } .d-stop { --c: var(--stop); }
+.decision-card { border-left: 4px solid var(--c); }
+.decision-card h3 { color: var(--c); }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 13px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); font-weight: 600; font-size: 14.5px; white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+
+/* Title slide */
+.title-slide { display: grid; align-content: center; gap: 28px; }
+.title-slide .meta { color: var(--ink-soft); display: grid; gap: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* Before / after */
+.vs { display: grid; grid-template-columns: 1fr 1.35fr; gap: 18px; align-items: stretch; }
+.vs ul { margin: 10px 0 0; padding-left: 20px; } .vs li { margin: 5px 0; }
+
+/* Data symbols */
+.sym { display: grid; grid-template-columns: 64px 1fr; gap: 4px 14px; align-items: baseline; }
+.sym b { font-family: var(--display); font-size: 24px; color: var(--ink); }
+.sym span { color: var(--ink-soft); font-size: 15px; }
+.sym strong { display: block; color: var(--ink); font-weight: 600; font-size: 16px; }
+
+/* Pipeline */
+.pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.stage-btn {
+  font: inherit; color: var(--ink); text-align: left; cursor: pointer; padding: 14px 16px; border-radius: var(--r-panel);
+  background: var(--glass); border: 1px solid var(--edge); transition: background .2s, border-color .2s;
+}
+.stage-btn small { display: block; color: var(--ink-faint); font-size: 13px; }
+.stage-btn strong { font-family: var(--display); font-weight: 600; font-size: 16px; }
+.stage-btn[aria-selected="true"] { background: var(--glass-strong); border-color: var(--edge-strong); box-shadow: inset 0 -3px 0 var(--check); }
+.rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rules li { display: grid; grid-template-columns: 52px 1fr auto; gap: 14px; align-items: center; padding: 11px 14px; border-radius: var(--r-small); background: rgba(255,255,255,.05); border: 1px solid transparent; transition: border-color .25s, background .25s; }
+.rules code { font-family: var(--display); font-weight: 600; color: var(--ink-soft); font-size: 15px; }
+.rules li.fired { background: color-mix(in srgb, var(--c, var(--check)) 14%, transparent); border-color: color-mix(in srgb, var(--c, var(--check)) 60%, transparent); }
+.rules li.fired code { color: var(--ink); }
+
+/* Simulator */
+.sim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; align-items: start; }
+.controls { display: grid; gap: 12px; }
+.ctl-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+.ctl label { display: flex; justify-content: space-between; font-size: 14.5px; color: var(--ink-soft); }
+.ctl output { font-family: var(--display); color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--check); height: 26px; }
+.toggles { display: flex; flex-wrap: wrap; gap: 8px; }
+.toggle { font: inherit; font-size: 14px; color: var(--ink-soft); cursor: pointer; padding: 7px 13px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--edge); }
+.toggle[aria-pressed="true"] { color: var(--ink); background: rgba(124,184,255,.2); border-color: var(--check); }
+.result { display: grid; gap: 14px; }
+.verdict { padding: 22px; border-radius: var(--r-panel); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 13%, rgba(255,255,255,.04)); transition: background .3s, border-color .3s; }
+.verdict .label { color: var(--ink-soft); font-size: 14px; }
+.verdict .value { font-family: var(--display); font-size: clamp(26px, 2.6vw, 36px); font-weight: 700; color: var(--c); line-height: 1.15; }
+.verdict .why { margin-top: 8px; color: var(--ink); }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fact { padding: 12px 14px; border-radius: var(--r-small); background: rgba(255,255,255,.06); }
+.fact small { display: block; color: var(--ink-faint); font-size: 13px; }
+.fact b { font-family: var(--display); font-size: 20px; }
+.classes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.classes span { padding: 3px 9px; border-radius: 7px; background: rgba(255,255,255,.1); font-size: 14px; font-variant-numeric: tabular-nums; }
+.warns { display: grid; gap: 6px; }
+.warn { padding: 9px 13px; border-radius: var(--r-small); background: rgba(245,184,75,.12); border: 1px solid rgba(245,184,75,.4); font-size: 14.5px; }
+.trace { display: flex; flex-wrap: wrap; gap: 6px; }
+.trace code { font-family: var(--display); font-size: 13.5px; padding: 3px 9px; border-radius: 7px; background: rgba(255,255,255,.1); }
+
+/* Tables */
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15.5px; }
+th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 10px 14px; border-bottom: 1px solid var(--edge-strong); }
+td { padding: 11px 14px; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: top; }
+tbody tr.clickable { cursor: pointer; transition: background .2s; }
+tbody tr.clickable:hover, tbody tr.clickable:focus-visible { background: rgba(255,255,255,.07); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Comparison flow */
+.flow { display: grid; grid-template-columns: 1fr auto 1.3fr auto 1fr; gap: 14px; align-items: center; }
+.flow .arrow { color: var(--ink-faint); font-size: 26px; }
+.contenders { display: grid; gap: 8px; }
+.contender { display: flex; justify-content: space-between; align-items: center; padding: 11px 15px; border-radius: var(--r-small); background: rgba(255,255,255,.07); border: 1px solid var(--edge); }
+.contender.optional { border-style: dashed; color: var(--ink-soft); }
+
+/* Conditions */
+.seg { display: inline-flex; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid var(--edge); margin-bottom: 18px; }
+.seg button { font: inherit; font-weight: 600; color: var(--ink-soft); cursor: pointer; padding: 9px 18px; border-radius: 999px; border: 0; background: none; }
+.seg button[aria-pressed="true"] { background: var(--glass-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge-strong); }
+.prompt { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 14px; line-height: 1.6; white-space: pre-wrap; padding: 18px 20px; border-radius: var(--r-panel); background: rgba(5, 12, 28, .45); border: 1px solid var(--edge); color: #dbe6f7; }
+.prompt .added { background: rgba(124,184,255,.18); border-radius: 4px; }
+.prompt .gone { opacity: .28; text-decoration: line-through; }
+
+/* Protocol steps (a real sequence) */
+.steps { counter-reset: step; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: start; }
+.steps li::before { content: counter(step); font-family: var(--display); font-weight: 700; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--glass-strong); border: 1px solid var(--edge-strong); font-size: 15px; }
+.calc-out { font-family: var(--display); font-size: clamp(34px, 3.6vw, 50px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* Expected matrix */
+.mark { display: inline-flex; align-items: center; gap: 8px; }
+.bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.1); overflow: hidden; width: 120px; }
+.bar i { display: block; height: 100%; border-radius: 99px; background: var(--c); }
+
+/* Questions */
+.questions { counter-reset: q; list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.questions li { counter-increment: q; padding: 16px 18px 16px 58px; position: relative; border-radius: var(--r-panel); background: var(--glass); border: 1px solid var(--edge); }
+.questions li::before { content: counter(q); position: absolute; left: 18px; top: 14px; font-family: var(--display); font-weight: 700; font-size: 22px; color: var(--check); }
+
+/* Navigation */
+.nav { display: flex; align-items: center; gap: 14px; margin: 14px 22px 18px; padding: 8px 10px; border-radius: 999px; background: var(--glass); border: 1px solid var(--edge); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.nav button.step { font: inherit; color: var(--ink); cursor: pointer; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--edge); background: rgba(255,255,255,.06); font-size: 18px; }
+.nav button.step:disabled { opacity: .35; cursor: default; }
+.dots { display: flex; gap: 6px; flex: 1; justify-content: center; flex-wrap: wrap; }
+.dots button { width: 10px; height: 10px; padding: 0; border-radius: 99px; border: 0; background: rgba(255,255,255,.25); cursor: pointer; transition: width .3s, background .3s; }
+.dots button[aria-current="true"] { width: 30px; background: var(--ink); }
+.nav .where { font-size: 14px; color: var(--ink-soft); min-width: 15ch; text-align: right; padding-right: 8px; }
+
+:focus-visible { outline: 3px solid var(--check); outline-offset: 2px; }
+@media (max-width: 980px) {
+  body { overflow: auto; }
+  .g3, .g4, .vs, .sim, .flow, .questions, .pipeline { grid-template-columns: minmax(0, 1fr); }
+  .g2 { grid-template-columns: minmax(0, 1fr); }
+  .flow .arrow { transform: rotate(90deg); justify-self: center; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav .where { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body data-mood="1">
+<div class="aura" aria-hidden="true"><span class="a1"></span><span class="a2"></span><span class="a3"></span><span class="a4"></span></div>
+
+<div class="deck">
+<main class="stage" id="stage" aria-live="polite">
+
+<!-- 1 -->
+<section class="slide title-slide" data-title="Title" aria-label="Title">
+  <h1>Can clear rules decide what to offer next semester?</h1>
+  <p class="lead">A rule-based model for coordinator advice in Subject Advisors, tested against ChatGPT and Gemini Pro on the same data.</p>
+  <div class="legend" aria-label="The four decisions">
+    <span class="pill d d-offer"><span class="dot"></span>Offer</span>
+    <span class="pill d d-exception"><span class="dot"></span>Offer as exception</span>
+    <span class="pill d d-check"><span class="dot"></span>Coordinator must check</span>
+    <span class="pill d d-stop"><span class="dot"></span>Do not offer</span>
+  </div>
+  <div class="meta"><span>Proposal for Dr Adilah</span><span>5 December 2026, draft 2</span></div>
+  <p class="small muted">Use the arrow keys or the buttons below to move between slides.</p>
+</section>
+
+<!-- 2 -->
+<section class="slide" data-title="The claim" aria-label="The claim">
+  <div class="head"><h2>The claim: well-designed rules are enough</h2>
+    <p class="lead">"Enough" means at least as accurate as an LLM, and more consistent, safer and easier to check.</p></div>
+  <div class="vs">
+    <div class="panel"><h3>Today</h3>
+      <p class="muted small" style="margin-top:6px">Rules decide, the LLM writes the sentences.</p>
+      <ul><li>3 groups: run first, fills a class, could wait</li><li>One condition per group</li><li>No class count, no reasons per rule</li><li>Uncertain students and bottlenecks ignored</li></ul></div>
+    <div class="panel strong"><h3>Proposed</h3>
+      <p class="muted small" style="margin-top:6px">A richer rule model makes the full decision.</p>
+      <ul><li>4 decisions per subject</li><li>16 rules in 5 stages, plus 4 warnings</li><li>Number of classes and priority</li><li>Every decision traced to the rules that fired</li><li>The coordinator still makes the final call</li></ul></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="slide" data-title="The data" aria-label="The data">
+  <div class="head"><h2>The data: already in the system</h2>
+    <p class="lead">No new data entry. The same numbers go to the rules and to the LLMs.</p></div>
+  <div class="grid g3">
+    <div class="panel sym"><b>E</b><span><strong>Eligible students</strong>Need the subject and passed its prerequisites</span></div>
+    <div class="panel sym"><b>U</b><span><strong>Uncertain students</strong>May need it; records incomplete</span></div>
+    <div class="panel sym"><b>N</b><span><strong>Near graduation</strong>About 2 semesters left</span></div>
+    <div class="panel sym"><b>B</b><span><strong>Blocked students</strong>Still waiting on a prerequisite</span></div>
+    <div class="panel sym"><b>MIN</b><span><strong>Class minimum</strong>From the class size rule</span></div>
+    <div class="panel sym"><b>BE</b><span><strong>Break-even</strong>Students needed to cover cost</span></div>
+    <div class="panel sym"><b>MAX</b><span><strong>Normal class size</strong>From the class size rule</span></div>
+    <div class="panel sym"><b>XMAX</b><span><strong>Exception size</strong>Largest class allowed</span></div>
+    <div class="panel sym"><b>L</b><span><strong>Subjects unlocked</strong>Later subjects that need it</span></div>
+  </div>
+  <p class="small muted" style="margin-top:14px">Also used: semester type (Normal or Short), compulsory or elective, and the coordinator's saved decision.</p>
+</section>
+
+<!-- 4 -->
+<section class="slide" data-title="The decision" aria-label="The decision">
+  <div class="head"><h2>For every subject, one of four decisions</h2>
+    <p class="lead">Plus the number of classes, a priority, and the rule IDs that explain it.</p></div>
+  <div class="grid g2">
+    <div class="panel decision-card d d-offer"><h3>Offer</h3><p class="small" style="margin-top:6px">Open it normally. Enough eligible students for a class.</p></div>
+    <div class="panel decision-card d d-exception"><h3>Offer as exception</h3><p class="small" style="margin-top:6px">Open one class below the minimum, for a stated reason: near-graduation students, a bottleneck subject, or a rare Short-semester chance.</p></div>
+    <div class="panel decision-card d d-check"><h3>Coordinator must check</h3><p class="small" style="margin-top:6px">The data is not enough: no class size rule, or uncertain students could change the answer.</p></div>
+    <div class="panel decision-card d d-stop"><h3>Do not offer</h3><p class="small" style="margin-top:6px">Not this semester. The reason says how many students short of the minimum.</p></div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="slide" data-title="The rules" aria-label="The rules">
+  <div class="head"><h2>16 rules in 5 stages</h2>
+    <p class="lead">In stages A and B the first matching rule decides. Stages C to E always run.</p></div>
+  <div class="pipeline" role="tablist" aria-label="Rule stages">
+    <button class="stage-btn" role="tab" data-stage="A" aria-selected="true"><small>Stage A</small><strong>Gate</strong></button>
+    <button class="stage-btn" role="tab" data-stage="B" aria-selected="false"><small>Stage B</small><strong>Decision</strong></button>
+    <button class="stage-btn" role="tab" data-stage="C" aria-selected="false"><small>Stage C</small><strong>Classes</strong></button>
+    <button class="stage-btn" role="tab" data-stage="D" aria-selected="false"><small>Stage D</small><strong>Priority</strong></button>
+    <button class="stage-btn" role="tab" data-stage="E" aria-selected="false"><small>Stage E</small><strong>Warnings</strong></button>
+  </div>
+  <ul class="rules" id="stage-rules" role="tabpanel"></ul>
+</section>
+
+<!-- 6 -->
+<section class="slide" data-title="Try the rules" aria-label="Try the rules">
+  <div class="head"><h2>Try the rules</h2>
+    <p class="lead">Change the numbers. The decision, classes and fired rules update at once.</p></div>
+  <div class="sim">
+    <div class="controls panel">
+      <div class="ctl-group" id="sliders"></div>
+      <div class="toggles" id="toggles" aria-label="Subject facts"></div>
+    </div>
+    <div class="result">
+      <div class="verdict d" id="verdict"><div class="label">Decision</div><div class="value" id="v-decision"></div><p class="why" id="v-why"></p></div>
+      <div class="facts">
+        <div class="fact"><small>Classes</small><b id="v-classes"></b><div class="classes" id="v-sizes"></div></div>
+        <div class="fact"><small>Priority level</small><b id="v-priority"></b></div>
+        <div class="fact"><small>Rules fired</small><div class="trace" id="v-trace"></div></div>
+      </div>
+      <div class="warns" id="v-warns"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="slide" data-title="Worked example" aria-label="Worked example">
+  <div class="head"><h2>Worked example</h2>
+    <p class="lead">MIN 10, break-even 15, MAX 40, exception size 45, Normal semester. Select a row to load it into the simulator.</p></div>
+  <div class="panel" style="padding:8px 10px">
+  <table>
+    <thead><tr><th>Subject</th><th>Data</th><th>Rules fired</th><th>Classes</th><th>Decision</th></tr></thead>
+    <tbody id="examples"></tbody>
+  </table></div>
+</section>
+
+<!-- 8 -->
+<section class="slide" data-title="Settings" aria-label="Settings">
+  <div class="head"><h2>Four settings to approve</h2>
+    <p class="lead">They tune the rules without changing them. Moving a setting here also changes the simulator.</p></div>
+  <div class="grid g2" id="settings"></div>
+</section>
+
+<!-- 9 -->
+<section class="slide" data-title="The comparison" aria-label="The comparison">
+  <div class="head"><h2>Same data, four answers, one gold standard</h2>
+    <p class="lead">Every approach is scored against a coordinator's answers, given before seeing the rules.</p></div>
+  <div class="flow">
+    <div class="panel stack"><h3>Test data</h3><p class="small"><b>Set 1:</b> real forecasts, counts only, no names.</p><p class="small"><b>Set 2:</b> made-up edge cases for every rule.</p><p class="small muted">About 20 scenarios, 10 to 15 subjects each.</p></div>
+    <div class="arrow" aria-hidden="true">⟶</div>
+    <div class="contenders">
+      <div class="contender"><span>Rule model</span><span class="pill d d-offer">system</span></div>
+      <div class="contender"><span>ChatGPT</span><span class="pill d d-check">web</span></div>
+      <div class="contender"><span>Gemini Pro</span><span class="pill d d-check">web</span></div>
+      <div class="contender optional"><span>Claude</span><span class="small">optional</span></div>
+    </div>
+    <div class="arrow" aria-hidden="true">⟶</div>
+    <div class="panel stack strong"><h3>Gold standard</h3><p class="small">An experienced coordinator decides the scenarios first, without the rules.</p><p class="small muted">Past coordinator decisions can be a second check.</p></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section class="slide" data-title="Two conditions" aria-label="Two conditions">
+  <div class="head"><h2>Two ways to ask the LLM</h2>
+    <p class="lead" id="cond-lead"></p></div>
+  <div class="seg" role="group" aria-label="Condition">
+    <button type="button" data-cond="1" aria-pressed="true">Condition 1: own judgement</button>
+    <button type="button" data-cond="2" aria-pressed="false">Condition 2: rules given</button>
+  </div>
+  <div class="prompt" id="prompt"></div>
+</section>
+
+<!-- 11 -->
+<section class="slide" data-title="Running on the web" aria-label="Running on the web">
+  <div class="head"><h2>Running it on ChatGPT and Gemini web</h2>
+    <p class="lead">As a real user would. No API, so every run follows the same steps.</p></div>
+  <div class="grid g2">
+    <div class="panel"><ol class="steps">
+      <li><span>Open a <b>new chat with memory off</b>: ChatGPT Temporary Chat, Gemini with Apps Activity off.</span></li>
+      <li><span>Paste the scenario text exported by the system.</span></li>
+      <li><span>Copy the JSON answer into the scoring tool.</span></li>
+      <li><span>Record the model name shown and the date.</span></li>
+      <li><span>Repeat in a new chat. Three runs show how stable the answers are.</span></li>
+    </ol></div>
+    <div class="panel stack strong">
+      <h3>Workload</h3>
+      <div class="ctl"><label for="w-scen">Scenarios <output id="o-scen"></output></label><input type="range" id="w-scen" min="10" max="30" value="20"></div>
+      <div class="ctl"><label for="w-runs">Runs per scenario <output id="o-runs"></output></label><input type="range" id="w-runs" min="1" max="5" value="3"></div>
+      <div class="toggles"><button class="toggle" type="button" id="w-claude" aria-pressed="false">Include Claude</button></div>
+      <div class="facts" style="grid-template-columns:1fr 1fr">
+        <div class="fact"><small>Chats in total</small><div class="calc-out" id="o-chats"></div></div>
+        <div class="fact"><small>Manual hours, about</small><div class="calc-out" id="o-hours"></div></div>
+      </div>
+      <p class="small muted" id="o-note"></p>
+    </div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section class="slide" data-title="What we measure" aria-label="What we measure">
+  <div class="head"><h2>Eight measures</h2></div>
+  <div class="panel" style="padding:8px 10px"><table>
+    <thead><tr><th>Measure</th><th>How</th></tr></thead>
+    <tbody>
+      <tr><td>M1 Decision accuracy</td><td>% same decision as the gold standard, and Cohen's kappa</td></tr>
+      <tr><td>M2 Class count accuracy</td><td>% same number of classes as the gold standard</td></tr>
+      <tr><td>M3 Hard-rule violations</td><td>Offers with no students or wrong semester type, classes over the size limit, numbers not in the data</td></tr>
+      <tr><td>M4 Reason quality</td><td>% of reasons that match the facts of the case</td></tr>
+      <tr><td>M5 Consistency</td><td>% of subjects with the same answer in every repeat run</td></tr>
+      <tr><td>M6 Border cases</td><td>Accuracy on E = MIN − 1, MIN and MIN + 1 cases</td></tr>
+      <tr><td>M7 Time and effort</td><td>Time per scenario and manual steps</td></tr>
+      <tr><td>M8 Traceability</td><td>Can each decision be traced to a written rule?</td></tr>
+    </tbody></table></div>
+</section>
+
+<!-- 13 -->
+<section class="slide" data-title="Expected result" aria-label="Expected result">
+  <div class="head"><h2>Expected result</h2>
+    <p class="lead">What we expect to find. These are predictions to test, not measured results.</p></div>
+  <div class="panel" style="padding:8px 10px"><table>
+    <thead><tr><th>Measure</th><th>Rule model</th><th>ChatGPT and Gemini (web)</th></tr></thead>
+    <tbody id="expected"></tbody>
+  </table></div>
+  <p class="small" style="margin-top:14px">A tie on accuracy still supports the claim. If an LLM beats the rules on some cases, those cases show a missing rule, which we add and test again.</p>
+</section>
+
+<!-- 14 -->
+<section class="slide" data-title="Questions" aria-label="Questions for Dr Adilah">
+  <div class="head"><h2>Questions for Dr Adilah</h2></div>
+  <ol class="questions">
+    <li>Are the four decisions right?</li>
+    <li>Are rules R1 to R16 and warnings W1 to W4 correct? Is any rule missing?</li>
+    <li>Are the settings T1 to T4 acceptable?</li>
+    <li>Who gives the gold-standard answers?</li>
+    <li>May we use real data with names removed, or only made-up data?</li>
+    <li>Are both conditions the right comparison?</li>
+    <li>Are ChatGPT and Gemini Pro enough, or should Claude be included?</li>
+  </ol>
+</section>
+
+</main>
+
+<nav class="nav" aria-label="Slides">
+  <button class="step" type="button" id="prev" aria-label="Previous slide">‹</button>
+  <div class="dots" id="dots"></div>
+  <span class="where" id="where"></span>
+  <button class="step" type="button" id="next" aria-label="Next slide">›</button>
+</nav>
+</div>
+
+<script>
+(() => {
+  const DECISIONS = {
+    OFFER: { label: 'Offer', cls: 'd-offer' },
+    EXCEPTION: { label: 'Offer as exception', cls: 'd-exception' },
+    CHECK: { label: 'Coordinator must check', cls: 'd-check' },
+    STOP: { label: 'Do not offer', cls: 'd-stop' },
+  };
+  const settings = { T1: 2, T2: 50, T3: 2, T4: 30 };
+
+  const RULES = {
+    A: [
+      ['R1', 'Excluded by the admin', 'STOP'],
+      ['R2', 'Does not run in this semester type', 'STOP'],
+      ['R3', 'No eligible and no uncertain students (E = 0, U = 0)', 'STOP'],
+      ['R4', 'No usable class size rule', 'CHECK'],
+      ['R5', 'Only uncertain students (E = 0, U > 0)', 'CHECK'],
+    ],
+    B: [
+      ['R6', 'E ≥ MIN', 'OFFER'],
+      ['R7', 'Near-graduation students and E < MIN', 'EXCEPTION'],
+      ['R8', 'E < MIN, but E + U ≥ MIN', 'CHECK'],
+      ['R9', 'Compulsory, unlocks ≥ T3 subjects, E ≥ T2 of MIN', 'EXCEPTION'],
+      ['R10', 'Short-semester-only subject in a Short semester, E ≥ T2 of MIN', 'EXCEPTION'],
+      ['R11', 'Otherwise', 'STOP'],
+    ],
+    C: [
+      ['R12', 'Offer: classes = ceiling(E ÷ MAX), split evenly', null],
+      ['R13', 'Offer: one class fewer if it fits within the exception size', null],
+      ['R14', 'Offer as exception: 1 class', null],
+      ['R15', 'Do not offer or must check: 0 classes', null],
+    ],
+    D: [
+      ['R16', 'Order: graduation exceptions, offers with near-graduation students, compulsory offers, elective offers, other exceptions, checks, do not offer', null],
+    ],
+    E: [
+      ['W1', 'A class is below break-even', null],
+      ['W2', 'Uncertain students ≥ T4 of all possible students', null],
+      ['W3', 'Blocked students ≥ MIN: demand will rise later', null],
+      ['W4', 'The saved decision differs from the model', null],
+    ],
+  };
+  const ruleText = id => Object.values(RULES).flat().find(r => r[0] === id)[1];
+
+  // ---- The rule engine (mirrors section 3.3 of the proposal) ----
+  function evaluate(s) {
+    const fired = [], warnings = [];
+    const E = s.E, U = s.U, N = Math.min(s.N, s.E), MIN = s.MIN;
+    const half = Math.ceil((settings.T2 / 100) * MIN);
+    let decision, why, rule;
+    const gate = () => {
+      if (s.excluded) return ['R1', 'STOP', 'The admin excluded this subject.'];
+      if (s.wrongType) return ['R2', 'STOP', 'It does not run in this semester type.'];
+      if (E === 0 && U === 0) return ['R3', 'STOP', 'No student needs it.'];
+      if (s.noRule) return ['R4', 'CHECK', 'No class size rule is set, so the class cannot be sized.'];
+      if (E === 0 && U > 0) return ['R5', 'CHECK', `Only ${U} uncertain student${U === 1 ? '' : 's'}. Check their records.`];
+      return null;
+    };
+    const decide = () => {
+      if (E >= MIN) return ['R6', 'OFFER', `${E} eligible students reach the minimum of ${MIN}.`];
+      if (N >= 1) return ['R7', 'EXCEPTION', `${N} near-graduation student${N === 1 ? '' : 's'} would be delayed.`];
+      if (E + U >= MIN) return ['R8', 'CHECK', `${E} eligible plus ${U} uncertain could reach ${MIN}. Confirm the uncertain students.`];
+      if (s.compulsory && s.L >= settings.T3 && E >= half) return ['R9', 'EXCEPTION', `A compulsory subject that unlocks ${s.L} later subjects.`];
+      if (s.shortOnly && E >= half) return ['R10', 'EXCEPTION', 'Runs only in Short semesters; the next chance is about a year away.'];
+      return ['R11', 'STOP', `${MIN - E} student${MIN - E === 1 ? '' : 's'} short of the minimum of ${MIN}.`];
+    };
+    [rule, decision, why] = gate() ?? decide();
+    fired.push(rule);
+
+    let sizes = [];
+    if (decision === 'OFFER') {
+      let k = Math.ceil(E / s.MAX); fired.push('R12');
+      if (k > 1 && s.XMAX && E <= (k - 1) * s.XMAX) { k -= 1; fired.push('R13'); }
+      const base = Math.floor(E / k), extra = E - base * k;
+      sizes = Array.from({ length: k }, (_, i) => base + (i < extra ? 1 : 0));
+    } else if (decision === 'EXCEPTION') { sizes = [E]; fired.push('R14'); }
+    else fired.push('R15');
+
+    let level;
+    if (decision === 'EXCEPTION' && rule === 'R7') level = 1;
+    else if (decision === 'OFFER') level = N >= 1 ? 2 : s.compulsory ? 3 : 4;
+    else if (decision === 'EXCEPTION') level = 5;
+    else level = decision === 'CHECK' ? 6 : 7;
+    fired.push('R16');
+
+    if (!s.noRule && sizes.length && Math.min(...sizes) < s.BE) { fired.push('W1'); warnings.push(`W1: a class of ${Math.min(...sizes)} is below break-even (${s.BE}).`); }
+    if (U > 0 && U / (E + U) >= settings.T4 / 100) { fired.push('W2'); warnings.push(`W2: ${Math.round(100 * U / (E + U))}% of possible students are uncertain.`); }
+    if (s.B >= MIN) { fired.push('W3'); warnings.push(`W3: ${s.B} students wait on a prerequisite. Demand will rise later.`); }
+    return { decision, why, sizes, level, fired, warnings };
+  }
+
+  // ---- Simulator state and controls ----
+  const state = { E: 6, U: 0, N: 2, B: 0, MIN: 10, BE: 15, MAX: 40, XMAX: 45, L: 0, compulsory: false, shortOnly: false, noRule: false, wrongType: false, excluded: false };
+  const SLIDERS = [['E', 'Eligible (E)', 0, 120], ['U', 'Uncertain (U)', 0, 40], ['N', 'Near graduation (N)', 0, 40], ['B', 'Blocked (B)', 0, 40], ['MIN', 'Class minimum', 1, 30], ['BE', 'Break-even', 1, 40], ['MAX', 'Normal class size', 10, 60], ['XMAX', 'Exception size', 10, 70], ['L', 'Subjects unlocked (L)', 0, 6]];
+  const TOGGLES = [['compulsory', 'Compulsory'], ['shortOnly', 'Short-only, Short semester'], ['noRule', 'No class size rule'], ['wrongType', 'Wrong semester type'], ['excluded', 'Excluded by admin']];
+  const sliderBox = document.getElementById('sliders'), toggleBox = document.getElementById('toggles');
+  for (const [key, label, min, max] of SLIDERS) {
+    const id = 's-' + key;
+    sliderBox.insertAdjacentHTML('beforeend', `<div class="ctl"><label for="${id}">${label} <output id="o-${key}"></output></label><input type="range" id="${id}" min="${min}" max="${max}" step="1"></div>`);
+    document.getElementById(id).addEventListener('input', e => { state[key] = Number(e.target.value); render(); });
+  }
+  for (const [key, label] of TOGGLES) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'toggle'; b.dataset.key = key; b.textContent = label;
+    b.addEventListener('click', () => { state[key] = !state[key]; render(); }); toggleBox.appendChild(b);
+  }
+  const LEVELS = ['', 'Graduation exception', 'Offer, near graduation', 'Offer, compulsory', 'Offer, elective', 'Other exception', 'Check', 'Do not offer'];
+  function render() {
+    if (state.XMAX < state.MAX) state.XMAX = state.MAX;
+    for (const [key] of SLIDERS) { document.getElementById('s-' + key).value = state[key]; document.getElementById('o-' + key).textContent = state[key]; }
+    for (const b of toggleBox.children) b.setAttribute('aria-pressed', String(state[b.dataset.key]));
+    const r = evaluate(state), d = DECISIONS[r.decision];
+    const v = document.getElementById('verdict'); v.className = 'verdict d ' + d.cls;
+    document.getElementById('v-decision').textContent = d.label;
+    document.getElementById('v-why').textContent = r.why;
+    document.getElementById('v-classes').textContent = r.sizes.length;
+    document.getElementById('v-sizes').innerHTML = r.sizes.map(n => `<span>${n} students</span>`).join('');
+    document.getElementById('v-priority').textContent = `${r.level}: ${LEVELS[r.level]}`;
+    document.getElementById('v-trace').innerHTML = r.fired.map(id => `<code title="${ruleText(id)}">${id}</code>`).join('');
+    document.getElementById('v-warns').innerHTML = r.warnings.map(w => `<div class="warn">${w}</div>`).join('');
+    lastFired = new Set(r.fired); paintStage();
+  }
+
+  // ---- Rules slide ----
+  let currentStage = 'A', lastFired = new Set();
+  const stageList = document.getElementById('stage-rules');
+  function paintStage() {
+    stageList.innerHTML = RULES[currentStage].map(([id, text, result]) => {
+      const d = result ? DECISIONS[result] : null;
+      return `<li class="d ${d ? d.cls : ''} ${lastFired.has(id) ? 'fired' : ''}"><code>${id}</code><span>${text}</span>${d ? `<span class="pill d ${d.cls}"><span class="dot"></span>${d.label}</span>` : '<span></span>'}</li>`;
+    }).join('');
+  }
+  document.querySelectorAll('.stage-btn').forEach(btn => btn.addEventListener('click', () => {
+    currentStage = btn.dataset.stage;
+    document.querySelectorAll('.stage-btn').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+    paintStage();
+  }));
+
+  // ---- Worked example ----
+  const base = { U: 0, N: 0, B: 0, MIN: 10, BE: 15, MAX: 40, XMAX: 45, L: 0, compulsory: false, shortOnly: false, noRule: false, wrongType: false, excluded: false };
+  const EXAMPLES = [
+    ['SUB A', 'E 52, N 3', { E: 52, N: 3 }],
+    ['SUB B', 'E 6, N 2', { E: 6, N: 2 }],
+    ['SUB C', 'E 7, U 5', { E: 7, U: 5 }],
+    ['SUB D', 'E 6, compulsory, unlocks 3', { E: 6, compulsory: true, L: 3 }],
+    ['SUB E', 'E 43, elective', { E: 43 }],
+    ['SUB F', 'E 3', { E: 3 }],
+  ];
+  const tbody = document.getElementById('examples');
+  function paintExamples() {
+    tbody.innerHTML = '';
+    EXAMPLES.forEach(([name, data, values]) => {
+      const r = evaluate({ ...base, ...values }), d = DECISIONS[r.decision];
+      const tr = document.createElement('tr'); tr.className = 'clickable'; tr.tabIndex = 0;
+      tr.setAttribute('aria-label', `Load ${name} into the simulator`);
+      tr.innerHTML = `<td><b>${name}</b></td><td>${data}</td><td>${r.fired.filter(f => f !== 'R16' && f !== 'R15').join(', ') || r.fired[0]}</td><td class="num">${r.sizes.length}${r.sizes.length ? ` (${r.sizes.join(' + ')})` : ''}</td><td><span class="pill d ${d.cls}"><span class="dot"></span>${d.label}</span></td>`;
+      const load = () => { Object.assign(state, base, values); render(); go(slides.findIndex(s => s.dataset.title === 'Try the rules')); };
+      tr.addEventListener('click', load); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); load(); } });
+      tbody.appendChild(tr);
+    });
+  }
+
+  // ---- Settings ----
+  const SETTINGS = [
+    ['T1', 'Near graduation', 'Remaining credits at most this many semesters of max credits', 1, 4, 1, v => `${v} semesters`],
+    ['T2', 'Smallest exception class', 'Share of the class minimum needed for R9 and R10', 20, 100, 5, v => `${v}% of MIN`],
+    ['T3', 'Bottleneck subject', 'Later subjects it must unlock for R9', 1, 5, 1, v => `${v} subjects`],
+    ['T4', 'Uncertainty warning', 'Share of uncertain students that triggers W2', 10, 60, 5, v => `${v}%`],
+  ];
+  const settingsBox = document.getElementById('settings');
+  for (const [key, title, hint, min, max, step, fmt] of SETTINGS) {
+    settingsBox.insertAdjacentHTML('beforeend', `<div class="panel stack"><h3>${key}: ${title}</h3><p class="small muted">${hint}</p><div class="ctl"><label for="t-${key}">Value <output id="ot-${key}"></output></label><input type="range" id="t-${key}" min="${min}" max="${max}" step="${step}" value="${settings[key]}"></div><p class="small muted">Proposed: ${fmt(settings[key])}</p></div>`);
+    const input = document.getElementById('t-' + key), out = document.getElementById('ot-' + key);
+    out.textContent = fmt(settings[key]);
+    input.addEventListener('input', () => { settings[key] = Number(input.value); out.textContent = fmt(settings[key]); render(); paintExamples(); });
+  }
+
+  // ---- Conditions ----
+  const PROMPT = cond => [
+    'You advise a university coordinator choosing which subjects to offer next semester.',
+    'For each subject below, give a decision: OFFER, OFFER_AS_EXCEPTION, DO_NOT_OFFER or COORDINATOR_MUST_CHECK,',
+    'the number of classes, and a one-line reason.',
+    '',
+    cond === 2 ? '<span class="added">Follow these rules exactly:\nR1 Excluded by admin → DO_NOT_OFFER\nR2 Wrong semester type → DO_NOT_OFFER\n…\nR16 Priority order …</span>' : '<span class="gone">(No rules are given. The LLM uses its own judgement.)</span>',
+    '',
+    'Class size rule: MIN 10, break-even 15, normal max 40, exception max 45. Target: Normal semester.',
+    'Subjects (JSON):',
+    '[{"code":"SUB A","eligible":52,"uncertain":0,"nearGraduation":3,"blocked":0,"compulsory":true,"unlocks":1}, …]',
+    '',
+    'Answer only in this JSON format:',
+    '[{"code":"…","decision":"…","classes":0,"reason":"…"}]',
+  ].join('\n');
+  const LEADS = {
+    1: 'Condition 1 gives the goal, the data and the four decisions, but not our rules. Can an LLM decide well on its own?',
+    2: 'Condition 2 adds the full rule list. Can an LLM follow the rules exactly, every time?',
+  };
+  function showCond(c) {
+    document.querySelectorAll('[data-cond]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.cond) === c)));
+    document.getElementById('prompt').innerHTML = PROMPT(c);
+    document.getElementById('cond-lead').textContent = LEADS[c];
+  }
+  document.querySelectorAll('[data-cond]').forEach(b => b.addEventListener('click', () => showCond(Number(b.dataset.cond))));
+
+  // ---- Workload ----
+  const wScen = document.getElementById('w-scen'), wRuns = document.getElementById('w-runs'), wClaude = document.getElementById('w-claude');
+  function workload() {
+    const models = wClaude.getAttribute('aria-pressed') === 'true' ? 3 : 2;
+    const chats = Number(wScen.value) * 2 * Number(wRuns.value) * models;
+    document.getElementById('o-scen').textContent = wScen.value;
+    document.getElementById('o-runs').textContent = wRuns.value;
+    document.getElementById('o-chats').textContent = chats;
+    document.getElementById('o-hours').textContent = `${Math.round(chats * 3 / 60)}–${Math.round(chats * 5 / 60)}`;
+    document.getElementById('o-note').textContent = `${wScen.value} scenarios × 2 conditions × ${wRuns.value} runs × ${models} models, at 3 to 5 minutes per chat.`;
+  }
+  wScen.addEventListener('input', workload); wRuns.addEventListener('input', workload);
+  wClaude.addEventListener('click', () => { wClaude.setAttribute('aria-pressed', String(wClaude.getAttribute('aria-pressed') !== 'true')); workload(); });
+
+  // ---- Expected result ----
+  const EXPECTED = [
+    ['M5 Consistency', 100, 'Same answer every run, by design', 'offer', 60, 'Answers change between web chats', 'exception'],
+    ['M8 Traceability', 100, 'Every decision names its rules', 'offer', 35, 'Reasons given, but not tied to fixed rules', 'exception'],
+    ['M3 Hard-rule violations', 100, 'None, by design', 'offer', 55, 'Some wrong class counts or invented numbers', 'stop'],
+    ['M6 Border cases', 100, 'Exact at MIN − 1, MIN, MIN + 1', 'offer', 50, 'Most errors expected here', 'stop'],
+    ['M1, M2 Accuracy', 80, 'Open question', 'check', 75, 'Close to the rules when the rules are given', 'check'],
+  ];
+  document.getElementById('expected').innerHTML = EXPECTED.map(([m, , at, ac, , bt, bc]) =>
+    `<tr><td>${m}</td><td><span class="mark d d-${ac}"><span class="dot"></span>${at}</span></td><td><span class="mark d d-${bc}"><span class="dot"></span>${bt}</span></td></tr>`).join('');
+
+  // ---- Navigation ----
+  const slides = [...document.querySelectorAll('.slide')];
+  const dots = document.getElementById('dots');
+  slides.forEach((s, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', `Slide ${i + 1}: ${s.dataset.title}`);
+    b.addEventListener('click', () => go(i)); dots.appendChild(b);
+  });
+  let index = 0;
+  function go(i) {
+    index = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, n) => { s.classList.toggle('is-active', n === index); s.inert = n !== index; });
+    [...dots.children].forEach((d, n) => d.setAttribute('aria-current', String(n === index)));
+    document.getElementById('where').textContent = `${index + 1} of ${slides.length}: ${slides[index].dataset.title}`;
+    document.getElementById('prev').disabled = index === 0;
+    document.getElementById('next').disabled = index === slides.length - 1;
+    document.body.dataset.mood = index < 4 ? '1' : index < 8 ? '2' : '3';
+    try { history.replaceState(null, '', '#' + (index + 1)); } catch { /* the hash is a convenience only */ }
+  }
+  let touchX = null;
+  document.getElementById('stage').addEventListener('touchstart', e => { touchX = e.target.closest('input') ? null : e.touches[0].clientX; }, { passive: true });
+  document.getElementById('stage').addEventListener('touchend', e => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX; touchX = null;
+    if (Math.abs(dx) > 60) go(index + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+  document.getElementById('prev').addEventListener('click', () => go(index - 1));
+  document.getElementById('next').addEventListener('click', () => go(index + 1));
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea')) return;
+    if (['ArrowRight', 'PageDown'].includes(e.key)) { e.preventDefault(); go(index + 1); }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(index - 1); }
+    else if (e.key === 'Home') go(0); else if (e.key === 'End') go(slides.length - 1);
+  });
+
+  render(); paintExamples(); showCond(1); workload();
+  go((parseInt(location.hash.slice(1), 10) || 1) - 1);
+})();
+</script>
+</body>
+</html>
