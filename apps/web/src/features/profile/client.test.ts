@@ -22,3 +22,14 @@ it.each([
   vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status, headers: { 'Content-Type': 'application/json' } })));
   await expect(createAcademicClient(async () => 'test')('/api/academic-records')).rejects.toMatchObject({ status, code });
 });
+
+it('sends a PDF FormData body with Clerk auth and lets fetch supply the multipart boundary', async () => {
+  const fetch = vi.fn(async () => Response.json({ data: { rows: [] } }));
+  vi.stubGlobal('fetch', fetch);
+  const form = new FormData();
+  form.set('file', new File(['%PDF-'], 'result.pdf', { type: 'application/pdf' }));
+  await createAcademicClient(async () => 'test-token')('/api/academic-records/import/preview', { method: 'POST', body: form });
+  expect(fetch).toHaveBeenCalledWith('/api/academic-records/import/preview', expect.objectContaining({
+    method: 'POST', headers: { Authorization: 'Bearer test-token' }, body: form,
+  }));
+});

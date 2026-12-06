@@ -98,7 +98,7 @@ describe.skipIf(!databaseUrl)('academic repository on disposable PostgreSQL', ()
     const data = await seed();
     const created = await repository.createCurriculum({ programmeId: data.programmeId, curriculumVersion: '2080', totalCreditRequired: 120, effectiveYear: 2080, reason }, actor);
     expect(created).toMatchObject({ programmeId: data.programmeId, curriculumVersion: '2080', isActive: true, subjectCount: 0 });
-    await expect(repository.createCurriculum({ programmeId: data.programmeId, curriculumVersion: '2080', totalCreditRequired: 90, effectiveYear: null, reason }, actor)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(repository.createCurriculum({ programmeId: data.programmeId, curriculumVersion: '2080', totalCreditRequired: 90, effectiveYear: null, reason }, actor)).rejects.toMatchObject({ code: 'CURRICULUM_VERSION_TAKEN' });
     expect(await repository.updateCurriculum(created.curriculumId, { totalCreditRequired: 0, isActive: false, reason }, actor)).toEqual({ ...created, totalCreditRequired: 0, isActive: false });
     expect(await repository.listCurricula()).toContainEqual(expect.objectContaining({ curriculumId: created.curriculumId, isActive: false }));
     const raw = await client.query("INSERT INTO public.curriculum(programme_id,curriculum_version,total_credit_required) VALUES ($1,'RAW',10) RETURNING curriculum_id", [data.programmeId]);
@@ -119,7 +119,7 @@ describe.skipIf(!databaseUrl)('academic repository on disposable PostgreSQL', ()
     const renamed = await repository.updateDepartment(data.department.departmentId, { departmentName: 'Renamed', reason }, actor);
     expect(renamed).toEqual({ ...data.department, departmentName: 'Renamed' });
     await expect(repository.updateDepartment(data.department.departmentId, { facultyId: other.facultyId, reason }, actor)).rejects.toMatchObject({ code: 'DEPARTMENT_HAS_PROGRAMMES' });
-    await expect(repository.createDepartment({ departmentCode: 'TEST_D', departmentName: 'Duplicate', facultyId: data.faculty.facultyId, reason }, actor)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(repository.createDepartment({ departmentCode: 'TEST_D', departmentName: 'Duplicate', facultyId: data.faculty.facultyId, reason }, actor)).rejects.toMatchObject({ code: 'DEPARTMENT_CODE_TAKEN' });
     const empty = await repository.createDepartment({ departmentCode: 'EMPTY_D', departmentName: 'Empty', facultyId: data.faculty.facultyId, reason }, actor);
     expect(await repository.updateDepartment(empty.departmentId, { facultyId: other.facultyId, isActive: false, reason }, actor)).toEqual({ ...empty, facultyId: other.facultyId, isActive: false });
     expect(await repository.listDepartments(false)).not.toContainEqual(expect.objectContaining({ departmentId: empty.departmentId }));
@@ -205,7 +205,9 @@ describe.skipIf(!databaseUrl)('academic repository on disposable PostgreSQL', ()
     // Corrupt legacy fixture only: prove scope reads fail closed even if stored references disagree.
     await client.query('ALTER TABLE public.programme DISABLE TRIGGER academic_programme_context');
     await client.query('ALTER TABLE public.programme DISABLE TRIGGER academic_programme_audit');
+    await client.query('ALTER TABLE public.programme DISABLE TRIGGER academic_programme_department_guard');
     await client.query('UPDATE public.programme SET faculty_id=NULL WHERE programme_id=$1', [data.programmeId]);
+    await client.query('ALTER TABLE public.programme ENABLE TRIGGER academic_programme_department_guard');
     await client.query('ALTER TABLE public.programme ENABLE TRIGGER academic_programme_context');
     await client.query('ALTER TABLE public.programme ENABLE TRIGGER academic_programme_audit');
     expect(await repository.listScopes(data.account.clerkUserId)).toEqual([]);

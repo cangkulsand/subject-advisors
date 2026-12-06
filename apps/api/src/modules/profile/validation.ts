@@ -35,7 +35,7 @@ export function fields(value: unknown, allowed: string[]): Record<string, unknow
   if (Object.keys(result).some(key => !allowed.includes(key))) invalid('The request contains unsupported fields.');
   return result;
 }
-export async function jsonBody(request: Request): Promise<unknown> {
+export async function jsonBody(request: Request, maxBytes = 16384): Promise<unknown> {
   if (request.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') invalid('Send an application/json body.');
   if (!request.body) invalid('A request body is required.');
   const reader = request.body.getReader(); let size = 0; const chunks: Uint8Array[] = [];
@@ -43,7 +43,7 @@ export async function jsonBody(request: Request): Promise<unknown> {
     for (;;) {
       const part = await reader.read(); if (part.done) break;
       size += part.value.byteLength;
-      if (size > 16384) { await reader.cancel(); throw new P001Error(413, 'BODY_TOO_LARGE', 'The request body is too large.'); }
+      if (size > maxBytes) { await reader.cancel(); throw new P001Error(413, 'BODY_TOO_LARGE', 'The request body is too large.'); }
       chunks.push(part.value);
     }
   } finally { reader.releaseLock(); }

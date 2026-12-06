@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { Pool, type PoolClient } from '@neondatabase/serverless';
+import { Pool } from '@neondatabase/serverless';
+import { isDisposableLocalPostgres, openLocalPostgres, type LocalPostgresClient } from '../../test-support/local-postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOfferingRepository, type OfferingDatabase } from './repository';
 import { createOfferingContextReader } from './context';
@@ -18,15 +19,23 @@ const ids = {
 };
 
 describe.skipIf(!databaseUrl)('P002 real PostgreSQL acceptance (temporary fixtures, explicit test URL)', () => {
-  let pool: Pool;
-  let client: PoolClient;
+  let client: Pick<LocalPostgresClient, 'query'>;
+  let close: (() => Promise<void>) | undefined;
   let db: OfferingDatabase;
   const scope: OfferingScope = { clerkUserId: 'fixture_student_a', studentId: ids.studentA, curriculumId: ids.curriculum, programmeId: ids.programme, learningCentreId: ids.centre };
   beforeAll(async () => {
     if (new URL(databaseUrl!).hostname.includes('-pooler.')) throw new Error('Use an unpooled test endpoint for session-local temporary tables.');
-    pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10_000 });
-    try { client = await pool.connect(); }
-    catch { throw new Error('Acceptance database is unreachable. Check the explicit test URL and network access.'); }
+    if (isDisposableLocalPostgres(databaseUrl!)) {
+      const local = await openLocalPostgres(databaseUrl!);
+      client = local;
+      close = () => local.end();
+    } else {
+      const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10_000 });
+      close = () => pool.end();
+      const connection = await pool.connect();
+      client = connection;
+      close = async () => { connection.release(); await pool.end(); };
+    }
     // Every prerequisite is a clearly fictional TEMP fixture, not another owner's implementation.
     await client.query(`
       CREATE TEMP TABLE programme (programme_id integer PRIMARY KEY, programme_name text NOT NULL);
@@ -66,7 +75,7 @@ describe.skipIf(!databaseUrl)('P002 real PostgreSQL acceptance (temporary fixtur
       },
     };
   }, 30_000);
-  afterAll(async () => { client?.release(); if (pool) await pool.end(); });
+  afterAll(async () => { await close?.(); });
   async function resetWindowAndDecisions() {
     await client.query('DELETE FROM pg_temp.semester_offering');
     await client.query('DELETE FROM pg_temp.offering_decision');
@@ -81,8 +90,8 @@ describe.skipIf(!databaseUrl)('P002 real PostgreSQL acceptance (temporary fixtur
     const repository = createOfferingRepository(db);
     await repository.replace(scope, { semesterId: ids.semester, curriculumSubjectIds: [ids.subjectA] });
     const rows = await client.query('SELECT offering_id, created_at FROM pg_temp.semester_offering');
-    expect(Number.isInteger(rows.rows[0].offering_id)).toBe(true);
-    expect(rows.rows[0].created_at).toBeTruthy();
+    expect(Number.isInteger(rows.rows[0]?.offering_id)).toBe(true);
+    expect(rows.rows[0]?.created_at).toBeTruthy();
     await expect(client.query('INSERT INTO pg_temp.semester_offering (student_id,semester_id,curriculum_subject_id) VALUES ($1,$2,$3)', [ids.studentA, ids.semester, ids.subjectA])).rejects.toMatchObject({ code: '23505' });
     await expect(client.query('INSERT INTO pg_temp.semester_offering (student_id,semester_id,curriculum_subject_id) VALUES ($1,$2,$3)', ['399', ids.semester, ids.subjectA])).rejects.toMatchObject({ code: '23503' });
   });
@@ -161,12 +170,12 @@ describe.skipIf(!databaseUrl)('P002 real PostgreSQL acceptance (temporary fixtur
     expect(context?.semesters.map(item => item.semesterNo)).toEqual([1, 2, 3]);
     expect(context?.currentSemesterId).toBe(ids.semester);
     expect(context?.window).toMatchObject({ status: 'OPEN', targetSemesterId: ids.semester, learningCentreName: 'Kuala Lumpur' });
+    await client.query("UPDATE pg_temp.offering_decision SET status='REMOVED' WHERE subject_id='601'");
     await client.query("INSERT INTO pg_temp.offering_pick_withdrawal (student_id, semester_id, subject_id) VALUES ($1, $2, '601')", [ids.studentA, ids.semester]);
     expect((await contextFor(scope.clerkUserId))?.withdrawnSubjects.map(item => item.code)).toEqual(['FIX101']);
-    // Approved again (the fixture approves 601 for the scope): the note disappears.
-    await client.query("INSERT INTO pg_temp.offering_decision (programme_id, learning_centre_id, semester_id, subject_id, status) VALUES ($1, $2, $3, '601', 'APPROVED') ON CONFLICT DO NOTHING", [ids.programme, ids.centre, ids.semester]);
+    // Once approved again, the withdrawal note disappears.
+    await client.query("UPDATE pg_temp.offering_decision SET status='APPROVED' WHERE subject_id='601'");
     expect((await contextFor(scope.clerkUserId))?.withdrawnSubjects).toEqual([]);
-    await client.query("DELETE FROM pg_temp.offering_decision WHERE subject_id = '601'");
     await client.query('UPDATE pg_temp.student_profile SET learning_centre_id = NULL WHERE student_id = $1', [ids.studentA]);
     try { expect(await contextFor(scope.clerkUserId)).toMatchObject({ subjects: [], window: { status: 'NO_LEARNING_CENTRE' } }); }
     finally { await client.query('UPDATE pg_temp.student_profile SET learning_centre_id = $2 WHERE student_id = $1', [ids.studentA, ids.centre]); }

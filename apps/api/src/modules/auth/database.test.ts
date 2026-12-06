@@ -1,15 +1,28 @@
 import { readFile } from 'node:fs/promises';
 import { neon } from '@neondatabase/serverless';
 import { describe, it, expect } from 'vitest';
+import { isDisposableLocalPostgres, openLocalPostgres } from '../../test-support/local-postgres';
 
-// Opt-in, real Neon test. Temporary table shadows the app table only inside each
-// transaction and drops at commit. Use a dedicated development/test database.
+// Opt-in PostgreSQL or Neon. The temporary table lasts only for the test transaction.
 const url = process.env.AUTH_TEST_DATABASE_URL;
-describe.skipIf(!url)('P004 migration on Neon (explicit test credentials required)', () => {
+describe.skipIf(!url)('P004 migration on a dedicated test database', () => {
   async function transaction(statements: { text: string; params?: string[] }[]) {
-    const sql = neon(url!);
     const migration = (await readFile('db/migrations/20261024_p004_user_access_assignment.sql', 'utf8'))
       .replace('CREATE TABLE', 'CREATE TEMP TABLE').replace(/\);\s*$/, ') ON COMMIT DROP;');
+    if (isDisposableLocalPostgres(url!)) {
+      const client = await openLocalPostgres(url!);
+      try {
+        await client.query('BEGIN');
+        const results = [(await client.query(migration)).rows];
+        for (const statement of statements) results.push((await client.query(statement.text, statement.params)).rows);
+        await client.query('COMMIT');
+        return results;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally { await client.end(); }
+    }
+    const sql = neon(url!);
     return sql.transaction([sql.query(migration), ...statements.map(s => sql.query(s.text, s.params ?? []))]);
   }
   const insert = "INSERT INTO user_access_assignment (clerk_user_id, app_role, access_status) VALUES ($1, $2, $3)";

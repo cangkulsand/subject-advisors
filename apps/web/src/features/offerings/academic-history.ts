@@ -1,5 +1,6 @@
 import type { OfferingAcademicHistory, OfferingAcademicRecord, OfferingAcademicRecordStatus, OfferingSubject } from '../../../../../packages/shared/src/offerings/offerings';
 import { offeringId } from '../../../../../packages/shared/src/offerings/identifiers';
+import { academicOutcome, hasAmbiguousAttempts } from '../../../../../packages/shared/src/profile/record-attempts';
 
 const statuses = new Set<OfferingAcademicRecordStatus>(['COMPLETED', 'EXEMPTED', 'FAILED', 'WITHDRAWN']);
 function object(value: unknown): Record<string, unknown> {
@@ -23,6 +24,7 @@ export function readOfferingAcademicHistory(value: unknown): OfferingAcademicHis
     if (typeof record.status !== 'string' || !statuses.has(record.status as OfferingAcademicRecordStatus)) throw new Error('Invalid academic history response');
     return {
       subjectId: offeringId(record.subjectId),
+      ...(record.semesterId == null ? {} : { semesterId: offeringId(record.semesterId) }),
       code: text(record.subjectCode),
       name: text(record.subjectName),
       status: record.status as OfferingAcademicRecordStatus,
@@ -37,10 +39,10 @@ export type OfferingHistoryState = 'taken' | 'exempted' | 'remaining' | 'ambiguo
 export function offeringHistoryState(subject: OfferingSubject, history: OfferingAcademicHistory | undefined): OfferingHistoryState {
   if (!history || history.status !== 'available' || !subject.subjectId) return 'unknown';
   const matches = history.records.filter(record => record.subjectId === subject.subjectId);
-  if (matches.length > 1) return 'ambiguous';
-  if (!matches.length) return 'remaining';
-  if (matches[0]!.status === 'COMPLETED') return 'taken';
-  if (matches[0]!.status === 'EXEMPTED') return 'exempted';
+  if (hasAmbiguousAttempts(matches)) return 'ambiguous';
+  const outcome = academicOutcome(matches);
+  if (outcome?.status === 'COMPLETED') return 'taken';
+  if (outcome?.status === 'EXEMPTED') return 'exempted';
   return 'remaining';
 }
 
@@ -53,7 +55,7 @@ export interface OfferingHistorySummary {
   complete: boolean;
   unresolvedCount: number;
 }
-/** Counts only unique, current-curriculum records; duplicate legacy rows contribute nothing. */
+/** Counts one outcome per current-curriculum subject. Ambiguous histories contribute nothing. */
 export function summarizeOfferingHistory(subjects: readonly OfferingSubject[], history: OfferingAcademicHistory | undefined): OfferingHistorySummary | null {
   if (!history || history.status !== 'available') return null;
   const subjectIds = new Set(subjects.flatMap(subject => subject.subjectId ? [subject.subjectId] : []));
@@ -68,8 +70,9 @@ export function summarizeOfferingHistory(subjects: readonly OfferingSubject[], h
   }
   let takenCount = 0, exemptedCount = 0, earnedCredits = 0, exemptedCredits = 0;
   for (const matches of records.values()) {
-    if (matches.length !== 1) { unresolvedCount++; continue; }
-    const record = matches[0]!;
+    if (hasAmbiguousAttempts(matches)) { unresolvedCount++; continue; }
+    const record = academicOutcome(matches);
+    if (!record) continue;
     if (record.status === 'COMPLETED') { takenCount++; earnedCredits += record.recognizedCredits; }
     if (record.status === 'EXEMPTED') { exemptedCount++; exemptedCredits += record.recognizedCredits; }
   }

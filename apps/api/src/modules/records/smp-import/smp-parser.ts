@@ -1,0 +1,194 @@
+export type PreviewErrorCode =
+  | 'INVALID_UPLOAD' | 'UPLOAD_TOO_LARGE' | 'CONVERTER_UNAVAILABLE' | 'CONVERSION_FAILED'
+  | 'UNSUPPORTED_LAYOUT' | 'NO_RESULT_ROWS' | 'IDENTITY_UNVERIFIED' | 'STUDENT_MISMATCH';
+
+export class PreviewError extends Error {
+  readonly code: PreviewErrorCode;
+  readonly status: number;
+
+  constructor(code: PreviewErrorCode, status: number, message: string) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+interface SourceLocation {
+  page: number | null;
+  line: number;
+}
+
+export interface ResultCandidate {
+  subjectCode: string;
+  academicYear: string;
+  semesterNo: number;
+  creditsOnPdf: number;
+  gradeOnPdf: string;
+  source: SourceLocation;
+}
+
+export interface ReviewIssue {
+  code: 'UNRECOGNIZED_ROW' | 'MISSING_SEMESTER' | 'DUPLICATE_ROW' | 'CONFLICTING_ATTEMPT';
+  source: SourceLocation;
+  related?: SourceLocation;
+}
+
+export interface SmpPreview {
+  requiresReview: true;
+  rows: ResultCandidate[];
+  issues: ReviewIssue[];
+}
+
+const titlePattern = /^keputusan keseluruhan(?: peperiksaan)?$/i;
+const matricLabel = /^(?:no\.?\s*matrik|nombor matrik|matric(?:ulation)?\s*(?:no|number))\b\.?/i;
+const subjectCodePattern = /^(?=[A-Z0-9]*\d)[A-Z][A-Z0-9]{2,14}$/;
+const compactHeader = /^(?:kod (?:kursus|subjek) (?:nama (?:kursus|subjek) )?(?:jam )?kredit gred|subject code (?:subject name )?credits grade)$/i;
+const compactRow = /^([A-Z][A-Z0-9]{2,14})\s+(?:.*?\s+)?(\d{1,3})\s+([A-Z][A-Z0-9+-]{0,4})$/i;
+
+interface Term {
+  academicYear: string;
+  semesterNo: number;
+}
+
+interface TableColumns {
+  width: number;
+  subjectCode: number;
+  credits: number;
+  grade: number;
+}
+
+function normalizeMatric(value: string): string {
+  return value.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+function readTerm(line: string): Term | null {
+  const session = /\b(?:sesi|session|academic year)\s*[:\-]?\s*(\d{4})\s*\/\s*(\d{4})\b/i.exec(line);
+  const semester = /\bsemester\s*[:\-]?\s*([1-3])\b/i.exec(line);
+  if (!session || !semester || Number(session[2]) !== Number(session[1]) + 1) return null;
+  return { academicYear: session[1] + '/' + session[2], semesterNo: Number(semester[1]) };
+}
+
+function tableCells(line: string): string[] | null {
+  if (!line.includes('|')) return null;
+  return line.replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+}
+
+function readHeader(cells: string[]): TableColumns | null {
+  const labels = cells.map(cell => cell.toLowerCase().replace(/\s+/g, ' '));
+  const subjectCode = labels.findIndex(label => /^(?:kod (?:kursus|subjek)|subject code)$/.test(label));
+  const credits = labels.findIndex(label => /^(?:kredit|jam kredit|credits|credit hours)$/.test(label));
+  const grade = labels.findIndex(label => /^(?:gred|grade)$/.test(label));
+  if ([subjectCode, credits, grade].includes(-1)) return null;
+  return { width: labels.length, subjectCode, credits, grade };
+}
+
+function readRow(line: string, columns: TableColumns | 'compact'): [string, string, string] | null {
+  if (columns === 'compact') {
+    const match = compactRow.exec(line);
+    return match ? [match[1]!, match[2]!, match[3]!] : null;
+  }
+  const cells = tableCells(line);
+  if (!cells || cells.length !== columns.width) return null;
+  return [cells[columns.subjectCode]!, cells[columns.credits]!, cells[columns.grade]!];
+}
+
+export function parseSmpPreview(markdown: string, expectedMatricNo: string): SmpPreview {
+  const expected = normalizeMatric(expectedMatricNo);
+  if (!/^[A-Z0-9]{4,30}$/.test(expected)) {
+    throw new PreviewError('IDENTITY_UNVERIFIED', 422, 'A verified matric number is required for this student.');
+  }
+
+  const rows: ResultCandidate[] = [];
+  const issues: ReviewIssue[] = [];
+  const matricValues = new Set<string>();
+  const firstAttempts = new Map<string, ResultCandidate>();
+  let page: number | null = null;
+  let term: Term | null = null;
+  let columns: TableColumns | 'compact' | null = null;
+  let foundTitle = false;
+  let foundHeader = false;
+  let invalidMatricLabel = false;
+
+  for (const [index, original] of markdown.split(/\r?\n/).entries()) {
+    const line = original.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*|__/g, '').trim();
+    if (!line || /^[-:\s|]+$/.test(line)) continue;
+    const pageHeading = /^page\s+(\d+)$/i.exec(line);
+    if (pageHeading) {
+      page = Number(pageHeading[1]);
+      continue;
+    }
+    const source = { page, line: index + 1 };
+    if (titlePattern.test(line)) {
+      foundTitle = true;
+      continue;
+    }
+    if (matricLabel.test(line)) {
+      const value = normalizeMatric(line.replace(matricLabel, '').replace(/^\s*[:\-]?\s*/, ''));
+      if (/^[A-Z0-9]{4,30}$/.test(value)) matricValues.add(value);
+      else invalidMatricLabel = true;
+      continue;
+    }
+    if (/^(?:sesi|session|academic year|semester)\b/i.test(line)) {
+      term = readTerm(line);
+      columns = null;
+      continue;
+    }
+    const cells = tableCells(line);
+    const header = cells && readHeader(cells);
+    if (header || compactHeader.test(line.replace(/\s+/g, ' '))) {
+      columns = header || 'compact';
+      foundHeader = true;
+      continue;
+    }
+    if (!columns) {
+      const leadingCode = (cells?.[0] ?? line.split(/s+/, 1)[0] ?? '').toUpperCase();
+      if (foundTitle && subjectCodePattern.test(leadingCode)) {
+        issues.push({ code: 'UNRECOGNIZED_ROW', source });
+      }
+      continue;
+    }
+    if (/^\|?\s*(?:jumlah|total)\b/i.test(line)) {
+      columns = null;
+      continue;
+    }
+
+    const values = readRow(line, columns);
+    const [code = '', credits = '', grade = ''] = values || [];
+    const subjectCode = code.toUpperCase();
+    const gradeOnPdf = grade.toUpperCase();
+    if (!subjectCodePattern.test(subjectCode) || !/^\d{1,3}$/.test(credits) || !/^[A-Z][A-Z0-9+-]{0,4}$/.test(gradeOnPdf)) {
+      issues.push({ code: 'UNRECOGNIZED_ROW', source });
+      continue;
+    }
+    if (!term) {
+      issues.push({ code: 'MISSING_SEMESTER', source });
+      continue;
+    }
+
+    const row = { subjectCode, ...term, creditsOnPdf: Number(credits), gradeOnPdf, source };
+    const attemptKey = [row.subjectCode, row.academicYear, row.semesterNo].join(':');
+    const first = firstAttempts.get(attemptKey);
+    if (first) {
+      const same = first.creditsOnPdf === row.creditsOnPdf && first.gradeOnPdf === row.gradeOnPdf;
+      issues.push({ code: same ? 'DUPLICATE_ROW' : 'CONFLICTING_ATTEMPT', source, related: first.source });
+      if (same) continue;
+    } else {
+      firstAttempts.set(attemptKey, row);
+    }
+    rows.push(row);
+  }
+
+  if (!foundTitle || !foundHeader) {
+    throw new PreviewError('UNSUPPORTED_LAYOUT', 422, 'The file does not match the supported SMP result layout.');
+  }
+  if (invalidMatricLabel || matricValues.size !== 1) {
+    throw new PreviewError('IDENTITY_UNVERIFIED', 422, 'The PDF must contain one unambiguous matric number.');
+  }
+  if (!matricValues.has(expected)) {
+    throw new PreviewError('STUDENT_MISMATCH', 403, 'The PDF matric number does not match the student profile.');
+  }
+  if (!rows.length) {
+    throw new PreviewError('NO_RESULT_ROWS', 422, 'No result rows with a clear semester could be read.');
+  }
+  return { requiresReview: true, rows, issues };
+}

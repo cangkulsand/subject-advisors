@@ -13,6 +13,8 @@ export function createAcademicClient(getToken: () => Promise<string | null>, bas
   return <T>(path: string, options: RequestOptions = {}): Promise<T> => {
     const sessionStamp = accountSessionStamp();
     const method = options.method ?? 'GET';
+    const { body } = options;
+    const multipart = body instanceof FormData;
     const cacheable = Boolean(sessionStamp) && method === 'GET' && cachedPaths.has(path);
     async function request(): Promise<T> {
       const token = await getToken();
@@ -23,8 +25,8 @@ export function createAcademicClient(getToken: () => Promise<string | null>, bas
       if (!token) { clearAccountCache(); throw new AcademicApiError(401, 'SESSION_REQUIRED', 'Your session has ended. Please sign in again.'); }
       const response = await fetch(base + path, {
         method, signal: cacheable ? undefined : options.signal,
-        headers: { Authorization: 'Bearer ' + token, ...viewAsHeaders(), ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-        body: options.body === undefined ? undefined : JSON.stringify(options.body), credentials: 'omit', cache: 'no-store',
+        headers: { Authorization: 'Bearer ' + token, ...viewAsHeaders(), ...(body === undefined || multipart ? {} : { 'Content-Type': 'application/json' }) },
+        body: body === undefined || multipart ? body : JSON.stringify(body), credentials: 'omit', cache: 'no-store',
       });
       assertSession();
       // Invalidate even if the saved response cannot be decoded: the server may have committed it.
