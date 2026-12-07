@@ -9,7 +9,7 @@ describe('AI advice model credit (S4-P004-017)', () => {
   });
   it('credits Cloudflare Workers AI models by a readable name', () => {
     expect(modelCredit('@cf/zai-org/glm-4.7-flash')).toBe('Powered by GLM 4.7 Flash via Cloudflare AI');
-    expect(modelCredit('@cf/openai/gpt-oss-120b')).toBe('Powered by GPT OSS 120b via Cloudflare AI');
+    expect(modelCredit('@cf/openai/gpt-oss-120b')).toBe('Powered by gpt-oss-120b via Cloudflare AI');
     expect(modelCredit('anthropic/claude-haiku-5.5')).toBe('Powered by Claude Haiku 5.5 via OpenRouter');
   });
 });

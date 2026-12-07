@@ -10,11 +10,18 @@ describe('Workers AI JSON call', () => {
   it('sends the default model, both messages and the JSON schema, and reads a string response', async () => {
     const ai = binding(async () => ({ response: JSON.stringify(good) }));
     expect(await callWorkersAiJson({ ai }, request)).toEqual({ ok: true, model: DEFAULT_STUDENT_AI_MODEL, value: good });
-    expect(DEFAULT_STUDENT_AI_MODEL).toBe('@cf/zai-org/glm-4.7-flash');
+    expect(DEFAULT_STUDENT_AI_MODEL).toBe('@cf/openai/gpt-oss-120b');
     expect(ai.run).toHaveBeenCalledWith(DEFAULT_STUDENT_AI_MODEL, expect.objectContaining({
       messages: [{ role: 'system', content: 'S' }, { role: 'user', content: '{"a":1}' }],
       response_format: { type: 'json_schema', json_schema: SUMMARY_NOTES_SCHEMA },
+      reasoning_effort: 'low',
     }));
+  });
+
+  it('asks only gpt-oss models for low reasoning effort', async () => {
+    const ai = binding(async () => ({ response: good }));
+    await callWorkersAiJson({ ai, model: '@cf/zai-org/glm-4.7-flash' }, request);
+    expect((ai.run as ReturnType<typeof vi.fn>).mock.calls[0]![1]).not.toHaveProperty('reasoning_effort');
   });
 
   it('accepts an already-parsed object, an OpenAI-style choices reply and JSON wrapped in extra text', async () => {
@@ -27,7 +34,7 @@ describe('Workers AI JSON call', () => {
 
   it('uses a configured model', async () => {
     const ai = binding(async () => ({ response: good }));
-    expect(await callWorkersAiJson({ ai, model: ' @cf/openai/gpt-oss-120b ' }, request)).toMatchObject({ ok: true, model: '@cf/openai/gpt-oss-120b' });
+    expect(await callWorkersAiJson({ ai, model: ' @cf/google/gemma-4-26b-a4b-it ' }, request)).toMatchObject({ ok: true, model: '@cf/google/gemma-4-26b-a4b-it' });
   });
 
   it('maps every failure to a reason so the caller falls back to the rules advice', async () => {

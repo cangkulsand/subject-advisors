@@ -15,7 +15,7 @@ export interface AuthBindings {
   /** Coordinator AI advice (S4-P004-001), optional: OpenRouter key and comma-separated model list. */
   OPENROUTER_API_KEY?: string;
   AI_ADVICE_MODELS?: string;
-  /** Student System advice (S4-P004-024): the Workers AI binding and an optional model ID (default glm-4.7-flash). */
+  /** Student System advice (S4-P004-024): the Workers AI binding and an optional model ID (default gpt-oss-120b). */
   AI?: import('../ai/workers-ai').WorkersAiBinding & import('../records/smp-import/preview').MarkdownBinding;
   STUDENT_AI_MODEL?: string;
 }

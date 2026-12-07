@@ -34,7 +34,7 @@ describe('student offerings AI advice writer (S4-P004-002)', () => {
   });
   it('the Cloudflare writer sends the same prompt and facts to Workers AI and names its model', async () => {
     const run = vi.fn(async () => ({ response: { summary: 'S', notes: [] } }));
-    expect(await createWorkersAiOfferingsWriter({ ai: { run } })(input)).toEqual({ ok: true, model: '@cf/zai-org/glm-4.7-flash', summary: 'S', notes: [] });
+    expect(await createWorkersAiOfferingsWriter({ ai: { run } })(input)).toEqual({ ok: true, model: '@cf/openai/gpt-oss-120b', summary: 'S', notes: [] });
     const [, body] = run.mock.calls[0] as unknown as [string, { messages: Array<{ content: string }> }];
     expect(body.messages[0]!.content).toBe(OFFERINGS_ADVICE_SYSTEM_PROMPT);
     expect(body.messages[1]!.content).not.toMatch(/matric|email|clerk|studentId|curriculumSubjectId/i);
