@@ -3,6 +3,7 @@ import {
   SMP_IMPORT_ROOT, type ImportPreview, type ImportResult, type ImportRowState, type ImportSelection,
 } from '../../../../../packages/shared/src/profile/smp-import';
 import { errorMessage, type AcademicClient } from '../profile/client';
+import { DialogHead } from '../../components/dialog/DialogHead';
 
 const MAX_PDF_BYTES = 2 * 1024 * 1024;
 
@@ -137,11 +138,10 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
       onClose={() => { reset(); opener.current?.focus(); }}>
       <form className="p001-records-dialog__content"
         onSubmit={event => { void (preview ? confirm(event) : readPdf(event)); }} aria-busy={busy}>
-        <div className="p001-records-dialog__header">
+        <DialogHead onClose={() => dialog.current?.close()} disabled={busy}>
           <h2 id="uc26-heading" ref={heading} tabIndex={-1}>{preview ? 'Check your results' : 'Import results'}</h2>
-          <button className="p001-action p001-records-dialog__close" type="button" disabled={busy} aria-label="Close" title="Close"
-            onClick={() => dialog.current?.close()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-        </div>
+          <p className="uc26-ai"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>Powered by Cloudflare AI</p>
+        </DialogHead>
         {error && <p className="p001-alert" role="alert" tabIndex={-1} ref={alert}>{error}</p>}
         <fieldset disabled={busy || disabled}>
           <legend className="p001-sr-only">{preview ? 'Results found in your PDF' : 'Choose your PDF'}</legend>

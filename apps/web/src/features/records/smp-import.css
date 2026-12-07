@@ -1,7 +1,18 @@
 /* UC26 Import results dialog. The review table reuses the subject records table wrapper and styles. */
 .uc26-open { margin: 0 0 16px; }
 
-.uc26-dialog { max-width: 48rem; width: min(48rem, calc(100vw - 32px)); }
+.uc26-dialog { --dialog-pad: 24px; max-width: 48rem; width: min(48rem, calc(100vw - 32px)); }
+
+/* Small note under the title: the PDF is read by Cloudflare Workers AI. */
+.uc26-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted-text, #64748b);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+.uc26-ai svg { width: 14px; height: 14px; fill: var(--color-brand, #6b1d2f); flex: 0 0 auto; }
 
 .uc26-review-table th[scope='row'] { min-width: 12rem; }
 .uc26-review-table select { width: auto; min-width: 5.5rem; }
@@ -33,6 +44,7 @@
 }
 
 @media (max-width: 640px) {
+  .uc26-dialog { --dialog-pad: 16px; }
   .uc26-actions {
     bottom: -16px;
     margin: 16px -16px -16px;

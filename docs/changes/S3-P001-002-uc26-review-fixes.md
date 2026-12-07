@@ -34,3 +34,7 @@ Neon dev data fix (2026-12-07, owner request): 29 `academic_record` rows with gr
 ## Secret names (2026-12-07)
 
 The Worker secrets were renamed from `UC26_PREVIEW_SIGNING_KEY` / `UC26_GRADE_RULES` to `SMP_IMPORT_KEY` / `SMP_GRADE_RULES`, and the rules file to `config/smp-grade-rules.json`. The old secrets are deleted from the prod Worker.
+
+## Dialog header (2026-12-07)
+
+The import dialog now uses the shared `DialogHead` (themeguide 5.3): the close X lines up with the title and the title row stays at the top while the dialog scrolls. A small "Powered by Cloudflare AI" note sits under the title.

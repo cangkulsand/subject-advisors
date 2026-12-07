@@ -110,6 +110,7 @@ try{
   await mock(page, { smpImport: true });
   await page.goto(base + '/student/records');
   await page.getByRole('button', { name: 'Import results' }).click();
+  if (process.env.SMP_SHOT) await page.screenshot({ path: process.env.SMP_SHOT.replace('.png', '-upload.png') });
   await page.getByLabel('PDF file').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
   await page.getByRole('button', { name: 'Upload' }).click();
   await page.getByRole('table', { name: 'Results found in your PDF' }).waitFor();
