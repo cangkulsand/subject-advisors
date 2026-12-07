@@ -14,8 +14,8 @@ const text = [
   'DEMO1013 Example subject 3 B+',
 ].join('\n');
 const config = {
-  UC26_PREVIEW_SIGNING_KEY: 'synthetic-only-key-for-test-beyond-32-bytes',
-  UC26_GRADE_RULES: JSON.stringify({ DEMO: { E: 'FAILED', 'B+': 'COMPLETED' } }),
+  SMP_IMPORT_KEY: 'synthetic-only-key-for-test-beyond-32-bytes',
+  SMP_GRADE_RULES: JSON.stringify({ DEMO: { E: 'FAILED', 'B+': 'COMPLETED' } }),
 };
 const pdf = () => new File(['%PDF-1.4 synthetic'], 'academic-results.pdf', { type: 'application/pdf' });
 

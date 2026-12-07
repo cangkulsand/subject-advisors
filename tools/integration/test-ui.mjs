@@ -118,7 +118,7 @@ try{
   assert.ok(((await grade.boundingBox())?.width ?? 0) >= 60, 'grade select shows its value');
   const submit = page.getByRole('button', { name: /^Import \d+ results?$/ });
   assert.ok(await submit.isVisible());
-  if (process.env.UC26_SHOT) await page.screenshot({ path: process.env.UC26_SHOT, fullPage: false });
+  if (process.env.SMP_SHOT) await page.screenshot({ path: process.env.SMP_SHOT, fullPage: false });
  }, 375);
  await check('a student-only account has no staff view selector',async page=>{
   await mock(page);await page.goto(base+'/student/profile');await page.getByLabel('Student name',{exact:true}).waitFor();

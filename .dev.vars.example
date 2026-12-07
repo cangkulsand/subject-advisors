@@ -16,9 +16,9 @@ UPSTASH_REDIS_REST_TOKEN=
 
 # UC26 SMP result PDF import (S3-P001-001); optional. The Import button stays hidden until both are set.
 # Signing key: any random value of 32+ characters, e.g. node -e "console.log(crypto.randomBytes(32).toString('hex'))"
-UC26_PREVIEW_SIGNING_KEY=
-# Grade rules per programme code, as one line of JSON: copy config/uc26-grade-rules.json (minified).
-UC26_GRADE_RULES=
+SMP_IMPORT_KEY=
+# Grade rules per programme code, as one line of JSON: copy config/smp-grade-rules.json (minified).
+SMP_GRADE_RULES=
 
 # Coordinator AI advice (S4-P004-001); optional. Without it the page shows rules-based advice.
 OPENROUTER_API_KEY=

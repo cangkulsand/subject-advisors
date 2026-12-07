@@ -24,8 +24,8 @@ In the Worker settings, add these runtime secrets using the existing development
 - `CLERK_PUBLISHABLE_KEY`
 - `CLERK_SECRET_KEY`
 - `DATABASE_URL`
-- `UC26_PREVIEW_SIGNING_KEY`: SMP result PDF import (UC26); a random value of 32 or more characters
-- `UC26_GRADE_RULES`: SMP import grade rules, one line of JSON copied from `config/uc26-grade-rules.json` (A+ to D+ pass; D, D-, E, F fail; TD, W withdrawn). Add a programme code there before its students can import.
+- `SMP_IMPORT_KEY`: SMP result PDF import (UC26); a random value of 32 or more characters
+- `SMP_GRADE_RULES`: SMP import grade rules, one line of JSON copied from `config/smp-grade-rules.json` (A+ to D+ pass; D, D-, E, F fail; TD, W withdrawn). Add a programme code there before its students can import.
 
 The SMP import reads PDFs with the Workers AI `toMarkdown` converter through the `AI` binding in `wrangler.jsonc`. The import stays hidden until both UC26 values are set. Scanned (image-only) PDFs have no text to read; students use manual entry for those.
 

@@ -11,8 +11,8 @@ type GradeRules = Map<string, ImportableStatus>;
 
 export interface SmpImportBindings {
   AI?: MarkdownBinding;
-  UC26_PREVIEW_SIGNING_KEY?: string;
-  UC26_GRADE_RULES?: string;
+  SMP_IMPORT_KEY?: string;
+  SMP_GRADE_RULES?: string;
 }
 
 export interface SmpImportService {
@@ -119,9 +119,9 @@ function assess(row: ResultCandidate, grade: string, context: ImportContext, rul
 }
 
 export function createSmpImportService(env: SmpImportBindings, query: Query, transaction: StudentRecordTransaction): SmpImportService | undefined {
-  const secret = env.UC26_PREVIEW_SIGNING_KEY;
+  const secret = env.SMP_IMPORT_KEY;
   const ai = env.AI;
-  const policies = configuredRules(env.UC26_GRADE_RULES);
+  const policies = configuredRules(env.SMP_GRADE_RULES);
   if (!secret || new TextEncoder().encode(secret).length < 32 || !ai || !policies.size) return undefined;
   function rulesFor(context: ImportContext): GradeRules {
     const rules = policies.get(context.programmeCode);

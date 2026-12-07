@@ -1,6 +1,6 @@
 # S3-P001-002: UC26 SMP import review fixes (retakes, grade rules, UI/UX)
 
-- **Status:** MERGED to `main` (2026-12-07) together with [S3-P001-001](S3-P001-001-uc26-smp-import.md); deployed to prod on 2026-12-07 (Worker version 5f90fc76, `env.AI` bound); human peer review pending. The Import button stays hidden until the `UC26_PREVIEW_SIGNING_KEY` and `UC26_GRADE_RULES` Worker secrets are set.
+- **Status:** MERGED to `main` (2026-12-07) together with [S3-P001-001](S3-P001-001-uc26-smp-import.md); deployed to prod on 2026-12-07 (Worker version 5f90fc76, `env.AI` bound); human peer review pending. The Import button stays hidden until the `SMP_IMPORT_KEY` and `SMP_GRADE_RULES` Worker secrets are set.
 - **Owner request (2026-12-07):** review Aisar's UC26 branch and make it ready; it should use the Cloudflare AI PDF reader; grades A+ to D+ pass, below fail; UI/UX review by Fable.
 
 ## Review findings
@@ -14,8 +14,8 @@
 
 - **Retakes count once (P003 pathway):** the UC17 graph, UC13 graduation check and UC14 scheduler read `semester_id` and use the shared `academicOutcome` / `hasAmbiguousAttempts` helpers. A failed-then-passed subject is Completed, unlocks dependants and counts its credits once. Undated or same-semester duplicates stay unresolved, as before.
 - **Retakes count once (P002 offerings):** the offerings history reads `semester_id`; `shownAsTakenOrExempted`, the category summary and the eligibility completed-credits total use the same helpers, so a retaken subject is shown as taken, is not offered for requests or advice again, and its credits count once.
-- **Grade rules:** `config/uc26-grade-rules.json` for ECJH, SECRH and Mec3: A+ to D+ COMPLETED; D, D-, E, F FAILED; TD, W WITHDRAWN. Set it (minified) as `UC26_GRADE_RULES`.
-- **Activation config:** `.dev.vars.example` and `docs/cloudflare-deployment.md` list `UC26_PREVIEW_SIGNING_KEY` and `UC26_GRADE_RULES`; `wrangler.auth.jsonc` gets the `AI` binding for local dev.
+- **Grade rules:** `config/smp-grade-rules.json` for ECJH, SECRH and Mec3: A+ to D+ COMPLETED; D, D-, E, F FAILED; TD, W WITHDRAWN. Set it (minified) as `SMP_GRADE_RULES`.
+- **Activation config:** `.dev.vars.example` and `docs/cloudflare-deployment.md` list `SMP_IMPORT_KEY` and `SMP_GRADE_RULES`; `wrangler.auth.jsonc` gets the `AI` binding for local dev.
 - **UI/UX (Fable review):** the review table reuses the records table wrapper, checkbox and status pills; close (×) button, sticky actions with the primary first on phones, focus kept inside the dialog after each step, selected count, empty and busy states, "Choose another file", subject names next to codes, client-side 2 MB check. Copy is short and plain ("Import results", "Check your results", "Import 2 results", "Not in your programme"); API error messages reworded the same way. Records page: "Retakes" section (sorted by semester) and toast "2 results imported".
 
 ## Tests
@@ -28,5 +28,9 @@
 Neon dev data fix (2026-12-07, owner request): 29 `academic_record` rows with grade D or D- saved as COMPLETED were set to FAILED with 0 credits, matching the grade rules (26 mock students, 3 dev test accounts); the old values were backed up before the change.
 
 
-1. Set `UC26_PREVIEW_SIGNING_KEY` (32+ random characters) and `UC26_GRADE_RULES` as Worker secrets. The Import button stays hidden until both are set.
+1. Set `SMP_IMPORT_KEY` (32+ random characters) and `SMP_GRADE_RULES` as Worker secrets. The Import button stays hidden until both are set.
 2. Try a real (anonymised) SMP PDF on the preview Worker.
+
+## Secret names (2026-12-07)
+
+The Worker secrets were renamed from `UC26_PREVIEW_SIGNING_KEY` / `UC26_GRADE_RULES` to `SMP_IMPORT_KEY` / `SMP_GRADE_RULES`, and the rules file to `config/smp-grade-rules.json`. The old secrets are deleted from the prod Worker.
