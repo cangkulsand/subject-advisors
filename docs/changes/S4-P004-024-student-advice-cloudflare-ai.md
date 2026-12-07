@@ -8,7 +8,7 @@
 - **Student System advice (Semester offerings)** now calls Cloudflare Workers AI through the Worker's `AI` binding, model `@cf/openai/gpt-oss-120b` with `reasoning_effort: 'low'`. That model is not on Cloudflare's paid-only list, so it runs on the daily free allowance (10,000 neurons; about 25-35 neurons a call, so roughly 300 advice calls a day). OpenRouter is no longer used for students.
 - **Fallback:** any failure (no binding, free allowance used up, timeout after 30 s, unreadable reply) shows the existing rules advice, as before.
 - **Optional `STUDENT_AI_MODEL`** Worker variable picks another Workers AI model (for example `@cf/zai-org/glm-4.7-flash`); without it the default is gpt-oss-120b. Low reasoning is sent only to gpt-oss models.
-- **Prompt:** one added sentence asks for exactly one note per advised subject, keyed by the exact subject code. Without it GLM (first tried) put the subject name in `subjectCode`, so its notes were dropped.
+- **Prompt rewritten for gpt-oss:** an `# Instructions` heading with six numbered rules and an `# Output` section, following OpenAI's harmony guide, sent as the system message. The rules stop the slips seen in testing: a warning applies only to the subject it names; no claims about credits or semesters left; "don't postpone" only for a subject with a warning; exact subject codes in the notes (GLM, tried first, used names).
 - **Credit line:** "Powered by gpt-oss-120b via Cloudflare AI" (other Workers AI models get a readable name, e.g. "GLM 4.7 Flash") (OpenRouter models still read "… via OpenRouter").
 - **Unchanged:** coordinator AI advice stays on OpenRouter.
 
@@ -24,6 +24,18 @@ Same prompt and schema, two fictional inputs (Normal semester with 3 subjects an
 | `@cf/google/gemma-4-26b-a4b-it` | 38-80 s | 1 of 4 (ran out of tokens) | 106-113 |
 
 All of them sometimes worded a fact loosely (for example a wrong reason attached to a subject). The number check only catches invented numbers, so the rules advice and the subject list stay the source of truth.
+
+## Prompt test (gpt-oss-120b, low reasoning, 2026-12-07)
+
+Three fictional inputs (the two above plus a Normal semester with an elective and a warning on the last subject), three runs each:
+
+| Prompt | Exact codes in order | Factual slips | Time | Neurons per call |
+|---|---|---|---|---|
+| Old (one paragraph) | 7 of 9 (one wrong code, one wrong order) | 5: "skipping any of them pushes graduation back", "do not postpone either" with no warning, invented extras | 2.8-5.1 s | 24-32 |
+| Harmony layout (`Reasoning: low` system + `developer` rules) | 5 of 9 | Ignored the rules: markdown, chat replies, one run hit 4,000 tokens | 1.9-32 s | 20-283 |
+| **New (shipped)** | **9 of 9** | **0** | **2.2-4.6 s** | **32-45 (about 250 calls a day)** |
+
+An earlier draft of the new prompt was also 9 of 9 but repeated credit hours and said "the warning applies to…"; the shipped wording fixed that. Workers AI documents neither the `developer` role nor `reasoning_effort` for gpt-oss, but `reasoning_effort: 'low'` measurably cut time and tokens, so it stays.
 
 ## Tests
 

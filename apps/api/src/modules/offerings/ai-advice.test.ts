@@ -42,7 +42,11 @@ describe('student offerings AI advice writer (S4-P004-002)', () => {
   });
   it('the prompt forbids changing subjects or numbers', () => {
     expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toContain('Never add, drop or swap a subject');
-    expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toContain('never write a number that is not in the input');
+    expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toContain('Never write a number or date that is not in the input');
+    // Slips seen in the model test (S4-P004-024): a warning moved to another subject, and invented "credits left" claims.
+    expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toContain('A warning belongs only to the subject it names');
+    expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toContain('Never say how many credits, subjects or semesters are left');
+    expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toMatch(/^# Instructions/);
     expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toContain('part-time university student');
   });
   it('merge falls back on invented numbers and unknown codes', () => {
