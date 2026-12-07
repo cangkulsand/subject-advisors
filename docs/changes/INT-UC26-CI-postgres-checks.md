@@ -1,5 +1,7 @@
 # INT-UC26-CI — Run the existing database suites on GitHub
 
+- **Status:** MERGED to `main` (2026-12-07) with S3-P001-001. The runner `tools/integration/test-postgres-ci.mjs` and the test-harness fixes arrived; the GitHub Actions workflow file described below was not in the upload, so no CI job runs yet.
+
 ## 1. Plan
 
 Add a GitHub Actions check for main and its pull requests. Run the full Vitest suite against disposable PostgreSQL 17 and require each of the six previously opt-in database suites to execute. Reuse the canonical migrations and preserve the existing opt-in Neon path for test environments.
