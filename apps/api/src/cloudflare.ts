@@ -4,7 +4,7 @@ import { createIntegratedServices } from '../../../.generated-integration/api';
 
 import type { SmpImportBindings } from './modules/records/smp-import/service';
 
-interface CloudflareEnv extends AuthBindings, SmpImportBindings { ASSETS: { fetch(request: Request): Promise<Response> } }
+interface CloudflareEnv extends AuthBindings, Omit<SmpImportBindings, 'AI'> { ASSETS: { fetch(request: Request): Promise<Response> } }
 
 /** Deployment adapter for the integrated application; local-only diagnostics stay in local/api.ts. */
 export default {

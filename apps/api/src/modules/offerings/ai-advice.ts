@@ -4,6 +4,7 @@
  * the input does not contain, falls back to the engine's own words.
  */
 import { callOpenRouterJson, numbersIn, onlyAllowed, parseSummaryNotes, SUMMARY_NOTES_SCHEMA, type AiUnavailableReason, type OpenRouterOptions, type SummaryNotes } from '../ai/openrouter';
+import { callWorkersAiJson, type WorkersAiOptions } from '../ai/workers-ai';
 import type { RecommendationOption, Recommendations } from '../../../../../packages/shared/src/recommendations/recommend';
 import { fallbackSubjectNote, rulesSummary } from '../../../../../packages/shared/src/recommendations/offerings-advice';
 
@@ -26,6 +27,7 @@ export const OFFERINGS_ADVICE_SYSTEM_PROMPT = [
   'Give one plain sentence per advised subject, plus a summary of two or three sentences addressed to the student ("you").',
   'Never write internal codes such as READY or NORMAL; say Normal or Short semester.',
   'Write in English.',
+  'In notes, give exactly one note for each advised subject, and set subjectCode to that subject\'s exact code from the input, for example SECJ1023, never its name.',
 ].join(' ');
 
 /** READY recommendations only (best is set). */
@@ -47,6 +49,14 @@ export function offeringsAdviceAiInput(recommendations: Recommendations): Offeri
 export function createOpenRouterOfferingsWriter(options: OpenRouterOptions): OfferingsAdviceWriter {
   return async (input) => {
     const result = await callOpenRouterJson(options, { system: OFFERINGS_ADVICE_SYSTEM_PROMPT, user: input, schemaName: 'offerings_advice', schema: SUMMARY_NOTES_SCHEMA, parse: parseSummaryNotes });
+    return result.ok ? { ok: true, model: result.model, ...result.value } : result;
+  };
+}
+
+/** Student advice runs on Cloudflare Workers AI only; any failure falls back to the rules advice (S4-P004-024). */
+export function createWorkersAiOfferingsWriter(options: WorkersAiOptions): OfferingsAdviceWriter {
+  return async (input) => {
+    const result = await callWorkersAiJson(options, { system: OFFERINGS_ADVICE_SYSTEM_PROMPT, user: input, schemaName: 'offerings_advice', schema: SUMMARY_NOTES_SCHEMA, parse: parseSummaryNotes });
     return result.ok ? { ok: true, model: result.model, ...result.value } : result;
   };
 }

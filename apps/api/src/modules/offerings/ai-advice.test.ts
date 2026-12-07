@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RecommendationOption, Recommendations } from '../../../../../packages/shared/src/recommendations/recommend';
-import { createOpenRouterOfferingsWriter, mergeOfferingsAdvice, offeringsAdviceAiInput, OFFERINGS_ADVICE_SYSTEM_PROMPT } from './ai-advice';
+import { createOpenRouterOfferingsWriter, createWorkersAiOfferingsWriter, mergeOfferingsAdvice, offeringsAdviceAiInput, OFFERINGS_ADVICE_SYSTEM_PROMPT } from './ai-advice';
 
 const best: RecommendationOption = {
   subjects: [
@@ -31,6 +31,14 @@ describe('student offerings AI advice writer (S4-P004-002)', () => {
     expect(sent.alternatives).toEqual([{ subjectCodes: ['SECR1013'], credits: 3, differenceFromBest: 1 }]);
     expect(sent.best.completion).toBe('2028/2029 – Semester 2');
     expect(sent.warnings).toEqual([{ subjectCode: 'SECJ1023', message: 'If you do not take SECJ1023 ...' }]);
+  });
+  it('the Cloudflare writer sends the same prompt and facts to Workers AI and names its model', async () => {
+    const run = vi.fn(async () => ({ response: { summary: 'S', notes: [] } }));
+    expect(await createWorkersAiOfferingsWriter({ ai: { run } })(input)).toEqual({ ok: true, model: '@cf/zai-org/glm-4.7-flash', summary: 'S', notes: [] });
+    const [, body] = run.mock.calls[0] as unknown as [string, { messages: Array<{ content: string }> }];
+    expect(body.messages[0]!.content).toBe(OFFERINGS_ADVICE_SYSTEM_PROMPT);
+    expect(body.messages[1]!.content).not.toMatch(/matric|email|clerk|studentId|curriculumSubjectId/i);
+    expect(await createWorkersAiOfferingsWriter({})(input)).toEqual({ ok: false, reason: 'NO_KEY' });
   });
   it('the prompt forbids changing subjects or numbers', () => {
     expect(OFFERINGS_ADVICE_SYSTEM_PROMPT).toContain('Never add, drop or swap a subject');

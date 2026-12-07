@@ -7,7 +7,7 @@ import { createNeonOfferingRepository } from './neon';
 import { handleOfferingRequest, OFFERINGS_ADVICE_PATH } from './routes';
 import { isSubjectRequestsPath } from './subject-requests-routes';
 import { createSubjectRequestsRepository } from './subject-requests-repository';
-import { createOpenRouterOfferingsWriter } from './ai-advice';
+import { createWorkersAiOfferingsWriter } from './ai-advice';
 import { createPlanningRepository } from '../planning/repository';
 import { neonDatabase } from '../p001-sprint2/repository';
 
@@ -33,7 +33,7 @@ export function createOfferingHandler(env: AuthBindings, services: OfferingServi
           await sql.query(text, parameters) as Record<string, unknown>[]),
         repository: createNeonOfferingRepository(env.DATABASE_URL),
         planning: createPlanningRepository(neonDatabase(env.DATABASE_URL)),
-        adviceWriter: createOpenRouterOfferingsWriter({ apiKey: env.OPENROUTER_API_KEY, models: env.AI_ADVICE_MODELS }),
+        adviceWriter: createWorkersAiOfferingsWriter({ ai: env.AI, model: env.STUDENT_AI_MODEL }),
         requests: createSubjectRequestsRepository(query),
       });
     } catch (error) { return authErrorResponse(error); }

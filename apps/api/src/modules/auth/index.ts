@@ -15,6 +15,9 @@ export interface AuthBindings {
   /** Coordinator AI advice (S4-P004-001), optional: OpenRouter key and comma-separated model list. */
   OPENROUTER_API_KEY?: string;
   AI_ADVICE_MODELS?: string;
+  /** Student System advice (S4-P004-024): the Workers AI binding and an optional model ID (default glm-4.7-flash). */
+  AI?: import('../ai/workers-ai').WorkersAiBinding & import('../records/smp-import/preview').MarkdownBinding;
+  STUDENT_AI_MODEL?: string;
 }
 /** Construct per request; no global user state or cross-request auth cache. */
 export function createAuthDependencies(env: AuthBindings, profiles?: ProfileReader): AuthDependencies {

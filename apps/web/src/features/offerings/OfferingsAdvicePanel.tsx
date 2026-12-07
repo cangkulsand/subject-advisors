@@ -34,6 +34,15 @@ export function modelName(model: string): string {
   const [vendor, name = vendor] = model.includes('/') ? model.split('/', 2) as [string, string] : ['', model];
   return vendor === 'anthropic' || name.startsWith('claude-') ? name.split('-').map(title).join(' ') : name;
 }
+/** "@cf/zai-org/glm-4.7-flash" → "GLM 4.7 Flash": short letter-only parts are acronyms, the rest title case. */
+function workersAiName(model: string): string {
+  const name = model.split('/').pop() ?? model;
+  return name.split('-').map(part => /^[a-z]{2,3}$/.test(part) ? part.toUpperCase() : /^[a-z]/.test(part) ? title(part) : part).join(' ');
+}
+/** Credit line under the advice: Cloudflare Workers AI models start with "@cf/"; the rest come through OpenRouter. */
+export function modelCredit(model: string): string {
+  return model.startsWith('@cf/') ? `Powered by ${workersAiName(model)} via Cloudflare AI` : `Powered by ${modelName(model)} via OpenRouter`;
+}
 /** The finish semester itself: a semester count would include Short semesters and overstate a one-year slip (review). */
 function delayText(laterFinish: string | null): string {
   return laterFinish ? `Skip it and you finish ${laterFinish}.` : "Skip it and your finish can't be planned yet.";
@@ -132,7 +141,7 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
         </div>}
         {!best && advice.alsoPossible.length > 0 && <div className="offerings-advice-also"><h3>Check with your coordinator</h3>
           <ul>{advice.alsoPossible.map(s => <li key={s.curriculumSubjectId} className="offerings-advice-chip">{s.subjectName} <small>{s.subjectCode}</small></li>)}</ul></div>}
-        {aiUsed && advice.ai.status === 'OK' && <p className="offerings-advice-credit">Powered by {modelName(advice.ai.model)} via OpenRouter</p>}
+        {aiUsed && advice.ai.status === 'OK' && <p className="offerings-advice-credit">{modelCredit(advice.ai.model)}</p>}
       </div>}
     </div></div>
   </section>;
