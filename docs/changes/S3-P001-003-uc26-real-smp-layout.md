@@ -29,4 +29,4 @@ The PDF's text layer also puts each table cell on its own line (`No. Matrik`, th
 - Service tests for undated past results, superseded attempts, a dated latest attempt and matching or different manual records.
 - Checked locally against the owner's real export (not committed): 24 of 24 results read, no issues; a read-only preview against the Neon dev profile shows all 24 as "Already saved", because they were entered by hand before.
 - `npm test` 2330 passed (67 database tests skipped); typecheck, lint and integration UI pass.
-- Not yet run through Cloudflare's `toMarkdown` (Wrangler is not logged in on this machine); the parser accepts both the plain-text and the Markdown-table forms.
+- Run through Cloudflare Workers AI `toMarkdown` with the owner's real export (temporary local Worker, output not kept): it returns Markdown tables with `### Page N` markers; the parser read 24 of 24 results with no issues and correct page numbers. A synthetic copy of that exact output is a regression test.

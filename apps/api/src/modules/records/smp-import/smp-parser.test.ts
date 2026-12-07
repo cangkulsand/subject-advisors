@@ -78,6 +78,26 @@ describe('SMP result parser', () => {
     expect(preview.issues).toEqual([]);
   });
 
+  it('reads Cloudflare toMarkdown output for the real SMP export (headings, page markers, wrapped cells)', () => {
+    const cloudflare = [
+      '# smp-result.pdf', '## Contents', '### Page 1', '', '![Logo]()', '', '## Keputusan Keseluruhan', '', '### Maklumat Pelajar', '',
+      '| Nama |  DEMO STUDENT|', '| - | - |', '| No. Matrik |  ' + matric + ' |', '| No. Kad', 'Pengenalan | 000000000000 |',
+      '| Program |  DEMO - SARJANA MUDA DEMO', 'KEPUJIAN |', '| Fakulti |  DEMO |', '### 2023/2024 - 2', '',
+      '| Kursus |  Gred |  Kredit |  Mata Nilai |', '| - | - | - | - |',
+      '| DEMO1013 - ASAS DEMO |  A |  3 |  12.00 |', '| DEMO1023 - DEMO LANJUTAN |  B+ |  3 |  9.99 |',
+      '| Semester Ini |  Semua |', '| - | - |', '| JKD |  6 |  6 |', '| GPA |  3.67 |', '| CPA |  3.67 |', '', '', '',
+      '### Page 2', '### 2023/2024 - 3', '', '| Kursus |  Gred |  Kredit |  Mata Nilai |', '| - | - | - | - |',
+      '| DEMO2013 - DEMO PENDEK |  E |  3 |  0.00 |', '| Semester Ini |  Semua |', '| - | - |', '| GPA |  0.00 |',
+    ].join('\n');
+    const preview = parseSmpPreview(cloudflare, matric);
+    expect(preview.rows.map(row => [row.subjectCode, row.academicYear, row.semesterNo, row.gradeOnPdf, row.creditsOnPdf, row.source.page])).toEqual([
+      ['DEMO1013', '2023/2024', 2, 'A', 3, 1],
+      ['DEMO1023', '2023/2024', 2, 'B+', 3, 1],
+      ['DEMO2013', '2023/2024', 3, 'E', 3, 2],
+    ]);
+    expect(preview.issues).toEqual([]);
+  });
+
   it('still refuses a PDF for another matric number', () => {
     expect(() => parseSmpPreview(realLayoutText, 'SX999999OTHER9')).toThrow(/matric/i);
   });
