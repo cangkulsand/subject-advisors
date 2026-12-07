@@ -68,6 +68,16 @@ describe('UC14 projected pathway scheduler', () => {
     expect(shortSemester?.subjects.map(subject => subject.subjectCode)).toContain('SECJ2013');
   });
 
+  it('treats a dated retake that was later completed as satisfied', () => {
+    const result = buildProjectedPathway(raw({
+      records: [
+        { subjectId: 100, semesterId: 1, status: 'FAILED', grade: 'E', recognizedCredits: 0 },
+        { subjectId: 100, semesterId: 2, status: 'COMPLETED', grade: 'B', recognizedCredits: 3 },
+      ],
+    }));
+    expect(result.remainingSubjects).toBe(2);
+  });
+
   it('treats duplicate attempts as unresolved', () => {
     const result = buildProjectedPathway(raw({
       records: [

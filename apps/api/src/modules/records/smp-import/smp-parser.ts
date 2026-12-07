@@ -141,7 +141,7 @@ export function parseSmpPreview(markdown: string, expectedMatricNo: string): Smp
       continue;
     }
     if (!columns) {
-      const leadingCode = (cells?.[0] ?? line.split(/s+/, 1)[0] ?? '').toUpperCase();
+      const leadingCode = (cells?.[0] ?? line.split(/\s+/, 1)[0] ?? '').toUpperCase();
       if (foundTitle && subjectCodePattern.test(leadingCode)) {
         issues.push({ code: 'UNRECOGNIZED_ROW', source });
       }

@@ -1,6 +1,6 @@
 interface Attempt {
   semesterId?: string | number | null;
-  status: 'COMPLETED' | 'EXEMPTED' | 'FAILED' | 'WITHDRAWN';
+  status: string;
   recognizedCredits: number;
 }
 

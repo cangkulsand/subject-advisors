@@ -188,11 +188,15 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
     if (options.includePrerequisites) {
       // Server-only: a failed or malformed records read degrades to unavailable instead of failing the context.
       try {
-        const rows = await query('SELECT subject_id, status, recognized_credits FROM academic_record WHERE student_id = $1', [studentId]);
+        const rows = await query('SELECT subject_id, semester_id, status, recognized_credits FROM academic_record WHERE student_id = $1', [studentId]);
         history = { status: 'available', records: rows.map(row => {
           const status = row.status;
           if (status !== 'COMPLETED' && status !== 'EXEMPTED' && status !== 'FAILED' && status !== 'WITHDRAWN') throw new Error('Invalid academic record status');
-          return { subjectId: offeringId(row.subject_id), status, recognizedCredits: requiredCredits(row.recognized_credits) };
+          return {
+            subjectId: offeringId(row.subject_id),
+            ...(row.semester_id === null || row.semester_id === undefined ? {} : { semesterId: offeringId(row.semester_id) }),
+            status, recognizedCredits: requiredCredits(row.recognized_credits),
+          };
         }) };
       } catch {
         history = { status: 'unavailable' };

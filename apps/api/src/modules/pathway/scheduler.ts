@@ -1,4 +1,5 @@
 import type { ProjectedPathway, ProjectedSemester, ProjectedSubject } from './contracts';
+import { academicOutcome } from '../../../../../packages/shared/src/profile/record-attempts';
 import type { RawPathwayData, RawSemesterRuleRow, RawSubjectRow } from './repository';
 
 const SATISFIED = new Set(['COMPLETED', 'EXEMPTED']);
@@ -23,8 +24,8 @@ export function buildProjectedPathway(raw: RawPathwayData): ProjectedPathway {
 
   const satisfied = new Set<number>(); // curriculumSubjectId
   for (const [subjectId, attempts] of recordsBySubject) {
-    if (attempts.length !== 1) continue; // ambiguous duplicate -> unresolved
-    const record = attempts[0]!;
+    const record = academicOutcome(attempts); // one outcome per dated retake; ambiguous duplicates stay unresolved
+    if (!record) continue;
     if (!SATISFIED.has(record.status)) continue;
     const curriculumSubjectId = curriculumSubjectIdBySubjectId.get(subjectId);
     if (curriculumSubjectId !== undefined) satisfied.add(curriculumSubjectId);

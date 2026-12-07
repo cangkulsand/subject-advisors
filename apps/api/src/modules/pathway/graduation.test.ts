@@ -36,6 +36,18 @@ describe('UC13 graduation eligibility engine', () => {
     expect(result.totalCreditsRecognized).toBe(5);
   });
 
+  it('counts a dated retake once using the completed attempt', () => {
+    const result = buildGraduationEligibility(raw({
+      totalCreditRequired: 3,
+      records: [
+        { subjectId: 100, semesterId: 1, status: 'FAILED', grade: 'E', recognizedCredits: 0 },
+        { subjectId: 100, semesterId: 2, status: 'COMPLETED', grade: 'B', recognizedCredits: 3 },
+      ],
+    }));
+    expect(result.totalCreditsRecognized).toBe(3);
+    expect(result.eligible).toBe(true);
+  });
+
   it('treats duplicate attempts as unresolved', () => {
     const result = buildGraduationEligibility(raw({
       totalCreditRequired: 3,

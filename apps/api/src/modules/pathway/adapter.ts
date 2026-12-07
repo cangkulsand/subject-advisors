@@ -1,5 +1,6 @@
 import type { PathwayGraph, PathwayNodeStatus, PrerequisiteType } from './contracts';
 import type { RawPathwayData } from './repository';
+import { academicOutcome } from '../../../../../packages/shared/src/profile/record-attempts';
 import { formatCurriculumPrerequisiteExpression, hideCgpaRules, readCurriculumPrerequisiteDetails } from '../../../../../packages/shared/src/curriculum-reference';
 import type { CurriculumPrerequisiteExpression } from '../../../../../packages/shared/src/curriculum-reference';
 
@@ -19,17 +20,17 @@ export function buildPathwayGraph(raw: RawPathwayData): PathwayGraph {
     recordsBySubject.set(record.subjectId, attempts);
   }
 
-  // P001 treats duplicate saved attempts as unresolved until a user reconciles them.
-  // Do not pick an arbitrary row or let any one attempt unlock dependent subjects.
+  // Distinct dated attempts (retakes) resolve to one outcome, as in P001 Academic Progress.
+  // Undated or same-semester duplicates stay unresolved and never unlock dependent subjects.
   const recordBySubject = new Map<number, RawPathwayData['records'][number]>();
   const ambiguousSubjects = new Set<number>();
   const satisfied = new Set<number>();
   for (const [subjectId, attempts] of recordsBySubject) {
-    if (attempts.length !== 1) {
+    const record = academicOutcome(attempts);
+    if (!record) {
       ambiguousSubjects.add(subjectId);
       continue;
     }
-    const record = attempts[0]!;
     recordBySubject.set(subjectId, record);
     if (SATISFIED.has(record.status)) satisfied.add(subjectId);
   }

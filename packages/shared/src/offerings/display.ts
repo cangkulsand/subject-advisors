@@ -1,5 +1,6 @@
 import type { OfferingSemester, OfferingSubject } from './offerings';
 import type { EligibilityHistory } from './eligibility';
+import { academicOutcome, hasAmbiguousAttempts } from '../profile/record-attempts';
 
 /**
  * Which approved subjects Semester offerings shows in each semester type (UC08 display policy). Shared so the student AI
@@ -30,8 +31,10 @@ export function shownInOfferingSemester(subject: OfferingSubject, semesterNo: Of
   return true;
 }
 
-/** The page lists a subject as taken or exempted when it has exactly one COMPLETED or EXEMPTED record. */
+/** Taken or exempted when the subject's one record, or its outcome across distinct dated attempts, is COMPLETED or EXEMPTED. */
 export function shownAsTakenOrExempted(subject: OfferingSubject, history: EligibilityHistory): boolean {
   const matches = history.status === 'available' ? history.records.filter(record => record.subjectId === subject.subjectId) : [];
-  return matches.length === 1 && (matches[0]!.status === 'COMPLETED' || matches[0]!.status === 'EXEMPTED');
+  if (hasAmbiguousAttempts(matches)) return false;
+  const outcome = academicOutcome(matches);
+  return outcome?.status === 'COMPLETED' || outcome?.status === 'EXEMPTED';
 }

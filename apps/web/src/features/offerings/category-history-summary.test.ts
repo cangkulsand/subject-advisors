@@ -22,6 +22,15 @@ describe('Offerings category history summary', () => {
     });
   });
 
+  it('counts a dated retake once by its completed attempt', () => {
+    const retake: OfferingAcademicHistory = { status: 'available', records: [
+      { subjectId: '1', semesterId: '10', code: 'FIX1', name: 'Fictional subject', status: 'FAILED', recognizedCredits: 0, creditHours: 3 },
+      { subjectId: '1', semesterId: '11', code: 'FIX1', name: 'Fictional subject', status: 'COMPLETED', recognizedCredits: 3, creditHours: 3 },
+    ] };
+    expect(summarizeOfferingCategories([subject('1', 'Core'), subject('2', 'Core')], retake, 1).groups)
+      .toEqual([{ group: 'CORE', label: 'Core', subjectCount: 2, recognizedCount: 1, unresolvedCount: 0 }]);
+  });
+
   it('uses metadata categories for Normal and Short labels without counting other semester groups', () => {
     const subjects = [subject('1', 'Core'), subject('2', 'Elective E1'), subject('3', 'Elective E2'), subject('4', 'Elective Umum U1'), subject('5', 'Elective U2')];
     expect(summarizeOfferingCategories(subjects, history, 1).groups.map(group => group.label)).toEqual(['Core', 'E1', 'E2']);

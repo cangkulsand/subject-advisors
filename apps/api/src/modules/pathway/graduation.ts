@@ -1,4 +1,5 @@
 import type { GraduationEligibility, GraduationRequirementStatus } from './contracts';
+import { academicOutcome } from '../../../../../packages/shared/src/profile/record-attempts';
 import type { RawPathwayData, RawSubjectRow } from './repository';
 
 const SATISFIED = new Set(['COMPLETED', 'EXEMPTED']);
@@ -6,7 +7,7 @@ const SATISFIED = new Set(['COMPLETED', 'EXEMPTED']);
 /**
  * Pure UC13 graduation-eligibility engine. Derives eligibility only from stored
  * records and configured curriculum requirements; it never fabricates outcomes.
- * Duplicate attempts for a subject are treated as unresolved and do not count.
+ * Dated retakes count once; undated or same-semester duplicates stay unresolved and do not count.
  */
 export function buildGraduationEligibility(raw: RawPathwayData): GraduationEligibility {
   const recordsBySubject = new Map<number, RawPathwayData['records']>();
@@ -18,8 +19,8 @@ export function buildGraduationEligibility(raw: RawPathwayData): GraduationEligi
 
   const satisfiedCredits = new Map<number, number>();
   for (const [subjectId, attempts] of recordsBySubject) {
-    if (attempts.length !== 1) continue; // ambiguous duplicate -> unresolved
-    const record = attempts[0]!;
+    const record = academicOutcome(attempts); // one outcome per dated retake; ambiguous duplicates stay unresolved
+    if (!record) continue;
     if (SATISFIED.has(record.status)) satisfiedCredits.set(subjectId, record.recognizedCredits);
   }
 

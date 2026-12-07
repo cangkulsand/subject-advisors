@@ -31,6 +31,13 @@ describe('requestable subjects (S4-P004-004)', () => {
   it('excludes taken, approved, already requested, excluded from offering and wrong semester type; keeps removed ones', () => {
     expect(requestableSubjects(input()).map(s => s.code)).toEqual(['SECA1013', 'SECB2013', 'SECG1013']);
   });
+  it('treats a dated retake that was later completed as taken', () => {
+    const retake: EligibilityHistory = { status: 'available', records: [
+      { subjectId: '104', semesterId: '1', status: 'FAILED', recognizedCredits: 0 },
+      { subjectId: '104', semesterId: '2', status: 'COMPLETED', recognizedCredits: 3 },
+    ] };
+    expect(requestableSubjects(input({ history: retake })).map(s => s.code)).toEqual(['SECA1013', 'SECB2013', 'SECG1013']);
+  });
   it('gives a prerequisite notice only when the subject is not Eligible', () => {
     const [a, b] = requestableSubjects(input());
     expect(a!.prerequisiteNotice).toEqual([]);

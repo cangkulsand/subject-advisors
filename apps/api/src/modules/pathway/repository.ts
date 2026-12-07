@@ -23,6 +23,8 @@ export interface RawPrerequisiteRow {
 
 export interface RawRecordRow {
   subjectId: number;
+  /** Null for an undated record; dated retakes have one row per semester. */
+  semesterId?: number | null;
   status: string;
   grade: string | null;
   recognizedCredits: number;
@@ -112,6 +114,7 @@ function recordFrom(row: unknown): RawRecordRow {
     typeof r.recognized_credits !== 'number') throw new Error('Invalid pathway record');
   return {
     subjectId: r.subject_id,
+    semesterId: typeof r.semester_id === 'number' ? r.semester_id : null,
     status: r.status,
     grade: typeof r.grade === 'string' ? r.grade : null,
     recognizedCredits: r.recognized_credits,
@@ -193,7 +196,7 @@ export function createPathwayRepository(query: SqlQuery): PathwayRepository {
            JOIN curriculum_subject cs ON cs.curriculum_subject_id = sp.curriculum_subject_id
            WHERE cs.curriculum_id = $1`, [String(curriculumId)]),
         query(
-          `SELECT ar.subject_id, ar.status, ar.grade, ar.recognized_credits
+          `SELECT ar.subject_id, ar.semester_id, ar.status, ar.grade, ar.recognized_credits
            FROM academic_record ar
            JOIN student_profile sp ON sp.student_id = ar.student_id
            WHERE sp.clerk_user_id = $1`, [clerkUserId]),

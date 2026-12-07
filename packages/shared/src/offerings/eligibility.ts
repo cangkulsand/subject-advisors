@@ -7,7 +7,7 @@ export type OfferingEligibilityReasonKind =
   | 'IMPORTED_RULE' | 'RECOMMENDED' | 'HISTORY_UNAVAILABLE' | 'PREREQUISITES_UNAVAILABLE';
 export interface OfferingEligibilityReason { kind: OfferingEligibilityReasonKind; message: string; blocking: boolean }
 export interface OfferingEligibility { curriculumSubjectId: string; status: OfferingEligibilityStatus; reasons: OfferingEligibilityReason[] }
-export type EligibilityRecord = Pick<OfferingAcademicRecord, 'subjectId' | 'status' | 'recognizedCredits'>;
+export type EligibilityRecord = Pick<OfferingAcademicRecord, 'subjectId' | 'semesterId' | 'status' | 'recognizedCredits'>;
 export type EligibilityHistory = { status: 'available'; records: EligibilityRecord[] } | { status: 'unavailable' };
 
 export const OFFERING_ELIGIBILITY_LABELS: Record<OfferingEligibilityStatus, string> = {
@@ -70,7 +70,10 @@ export function evaluateOfferingEligibility(input: {
 
   const passedRecords = history.records.filter(r => r.status === 'COMPLETED' || r.status === 'EXEMPTED');
   const passed = new Set(passedRecords.map(r => r.subjectId));
-  const completedCredits = passedRecords.reduce((sum, r) => sum + r.recognizedCredits, 0);
+  // A subject passed in more than one attempt still contributes its credits once.
+  const creditsBySubject = new Map<string, number>();
+  for (const r of passedRecords) creditsBySubject.set(r.subjectId, Math.max(creditsBySubject.get(r.subjectId) ?? 0, r.recognizedCredits));
+  const completedCredits = [...creditsBySubject.values()].reduce((sum, credits) => sum + credits, 0);
   const isPassed = (s: OfferingSubject | undefined) => !!s?.subjectId && passed.has(s.subjectId);
   const picked = new Set(pickedCurriculumSubjectIds);
 

@@ -86,6 +86,30 @@ describe('UC17 pathway graph adapter', () => {
     expect(byCode.get('SECJ1023')?.status).toBe('LOCKED');
   });
 
+  it('uses the completed attempt of a dated retake and unlocks dependants', () => {
+    const graph = buildPathwayGraph(raw({
+      records: [
+        { subjectId: 100, semesterId: 1, status: 'FAILED', grade: 'E', recognizedCredits: 0 },
+        { subjectId: 100, semesterId: 2, status: 'COMPLETED', grade: 'B', recognizedCredits: 3 },
+      ],
+    }));
+    const byCode = new Map(graph.nodes.map(node => [node.subjectCode, node]));
+    expect(byCode.get('SECJ1013')).toMatchObject({ status: 'COMPLETED', grade: 'B', recognizedCredits: 3 });
+    expect(byCode.get('SECJ1023')?.status).not.toBe('LOCKED');
+  });
+
+  it('keeps a failed dated retake outstanding', () => {
+    const graph = buildPathwayGraph(raw({
+      records: [
+        { subjectId: 100, semesterId: 1, status: 'WITHDRAWN', grade: null, recognizedCredits: 0 },
+        { subjectId: 100, semesterId: 2, status: 'FAILED', grade: 'E', recognizedCredits: 0 },
+      ],
+    }));
+    const byCode = new Map(graph.nodes.map(node => [node.subjectCode, node]));
+    expect(byCode.get('SECJ1013')?.status).toBe('REMAINING');
+    expect(byCode.get('SECJ1023')?.status).toBe('LOCKED');
+  });
+
   it('emits directed edges for prerequisites and distinguishes mandatory from recommended', () => {
     const graph = buildPathwayGraph(raw());
     expect(graph.edges).toHaveLength(2);

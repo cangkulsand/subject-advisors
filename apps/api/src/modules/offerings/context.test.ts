@@ -159,7 +159,7 @@ describe('read-only offering context adapter', () => {
     expect(result?.history).toEqual({ status: 'available', records: [
       { subjectId: '501', status: 'COMPLETED', recognizedCredits: 3 }, { subjectId: '502', status: 'FAILED', recognizedCredits: 0 },
     ] });
-    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SELECT subject_id, status, recognized_credits FROM academic_record WHERE student_id = $1'), ['301']);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SELECT subject_id, semester_id, status, recognized_credits FROM academic_record WHERE student_id = $1'), ['301']);
     const plain = fixture(); expect((await plain.reader('verified-user-a'))?.history).toBeUndefined();
   });
   it('marks history unavailable, without failing the context, when the records query fails', async () => {

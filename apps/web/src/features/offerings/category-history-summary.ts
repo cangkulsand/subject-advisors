@@ -1,5 +1,6 @@
-import type { OfferingAcademicHistory, OfferingSemester, OfferingSubject } from '../../../../../packages/shared/src/offerings/offerings';
+import type { OfferingAcademicHistory, OfferingAcademicRecord, OfferingSemester, OfferingSubject } from '../../../../../packages/shared/src/offerings/offerings';
 import { normalizeOfferingCategory } from './display-filter';
+import { academicOutcome, hasAmbiguousAttempts } from '../../../../../packages/shared/src/profile/record-attempts';
 
 export type OfferingCategoryGroup = 'CORE' | 'E1' | 'E2' | 'E3' | 'U1' | 'U2' | 'OTHER';
 export interface OfferingCategoryProgress {
@@ -63,8 +64,8 @@ export function summarizeOfferingCategories(
   const historyAvailable = history?.status === 'available';
   const subjectIdCounts = new Map<string, number>();
   for (const subject of subjects) if (subject.subjectId) subjectIdCounts.set(subject.subjectId, (subjectIdCounts.get(subject.subjectId) ?? 0) + 1);
-  const historyBySubject = new Map<string, number>();
-  if (historyAvailable) for (const record of history.records) historyBySubject.set(record.subjectId, (historyBySubject.get(record.subjectId) ?? 0) + 1);
+  const historyBySubject = new Map<string, OfferingAcademicRecord[]>();
+  if (historyAvailable) for (const record of history.records) historyBySubject.set(record.subjectId, [...(historyBySubject.get(record.subjectId) ?? []), record]);
 
   const groups = visibleGroups.flatMap(group => {
     const members = subjects.filter(subject => offeringCategoryGroup(subject) === group);
@@ -73,12 +74,10 @@ export function summarizeOfferingCategories(
     let unresolvedCount = 0;
     if (historyAvailable) for (const subject of members) {
       if (!subject.subjectId || subjectIdCounts.get(subject.subjectId) !== 1) { unresolvedCount++; continue; }
-      const records = historyBySubject.get(subject.subjectId) ?? 0;
-      if (records > 1) { unresolvedCount++; continue; }
-      if (records === 1 && history.records.find(record => record.subjectId === subject.subjectId)?.status) {
-        const status = history.records.find(record => record.subjectId === subject.subjectId)!.status;
-        if (status === 'COMPLETED' || status === 'EXEMPTED') recognizedCount++;
-      }
+      const records = historyBySubject.get(subject.subjectId) ?? [];
+      if (hasAmbiguousAttempts(records)) { unresolvedCount++; continue; }
+      const status = academicOutcome(records)?.status;
+      if (status === 'COMPLETED' || status === 'EXEMPTED') recognizedCount++;
     }
     return [{
       group,

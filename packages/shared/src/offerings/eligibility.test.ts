@@ -83,6 +83,15 @@ describe('evaluateOfferingEligibility', () => {
     expect(run(ge, hist(['s1', 'COMPLETED', 79])).status).toBe('NOT_ELIGIBLE');
   });
 
+  it('counts a subject passed in two dated attempts only once toward completed credits', () => {
+    const ge = withDetails(cond('completedCredits', '>=', 6));
+    const twice: EligibilityHistory = { status: 'available', records: [
+      { subjectId: 's1', semesterId: '1', status: 'EXEMPTED', recognizedCredits: 3 },
+      { subjectId: 's1', semesterId: '2', status: 'COMPLETED', recognizedCredits: 3 },
+    ] };
+    expect(run(ge, twice).status).toBe('NOT_ELIGIBLE');
+  });
+
   it('flags CGPA and topic rules for checking', () => {
     const cg = run(withDetails(cond('cgpa', '>=', 2)), hist());
     expect(cg.status).toBe('CHECK');
