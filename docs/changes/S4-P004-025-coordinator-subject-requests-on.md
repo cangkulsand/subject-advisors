@@ -1,6 +1,6 @@
 # S4-P004-025: Coordinators see subject requests again
 
-- **Status:** committed on `main` (2026-12-07); not yet deployed. Human peer review pending.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-07. Human peer review pending.
 - **Owner request (2026-12-07):** "next is enable coordinator part of subject request".
 
 ## What changed

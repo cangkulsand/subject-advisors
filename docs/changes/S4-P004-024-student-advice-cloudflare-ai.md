@@ -1,6 +1,6 @@
 # S4-P004-024: Student System advice runs on Cloudflare Workers AI
 
-- **Status:** committed on `main` (2026-12-07); not yet deployed. Human peer review pending.
+- **Status:** MERGED to `main` and deployed to prod on 2026-12-07. Human peer review pending.
 - **Owner request (2026-12-07):** "implement glm switcher … only do the student part … only use the cloudflare, if it failed use in system not ai".
 
 ## What changed
