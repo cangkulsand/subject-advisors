@@ -4,7 +4,10 @@ import { createReferenceCache, isCurriculumCacheEnabled, type CacheBindings } fr
 import { createProfileRepository, createProfileReader } from './repository';
 import { createRecordsRepository } from '../records/repository';
 import type { Query } from './contracts';
-type P001Bindings = AuthBindings & Partial<CacheBindings>;
+import { createStudentRecordTransaction } from '../records/smp-import/database';
+import { createSmpImportService, type SmpImportBindings } from '../records/smp-import/service';
+
+type P001Bindings = AuthBindings & Partial<CacheBindings> & SmpImportBindings;
 export { handleP001Request } from './routes';
 export { createProfileReader, createProfileRepository } from './repository';
 export { createRecordsRepository } from '../records/repository';
@@ -27,5 +30,15 @@ export function createP001Dependencies(env: P001Bindings) {
   const profiles = createProfileRepository(query, referenceCache, {
     curriculumCacheEnabled: isCurriculumCacheEnabled(env),
   });
-  return { auth: createAuthDependencies(env, createProfileReader(profiles)), profiles, records: createRecordsRepository(query) };
+  const transaction = createStudentRecordTransaction(env.DATABASE_URL);
+  const smpImport = createSmpImportService(env, query, transaction);
+  const manual = createRecordsRepository(query);
+  const records = smpImport ? {
+    list: manual.list,
+    save: (...[userId, input, recordId]: Parameters<typeof manual.save>) =>
+      transaction(userId, tx => createRecordsRepository(tx).save(userId, input, recordId)),
+    delete: (...[userId, recordId]: Parameters<typeof manual.delete>) =>
+      transaction(userId, tx => createRecordsRepository(tx).delete(userId, recordId)),
+  } : manual;
+  return { auth: createAuthDependencies(env, createProfileReader(profiles)), profiles, records, smpImport };
 }

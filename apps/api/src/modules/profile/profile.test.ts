@@ -282,3 +282,20 @@ describe('P001 authenticated route boundary', () => {
     expect((await handleP001Request(request('/api/academic-records/12','PATCH'),deps))?.status).toBe(405);
   });
 });
+
+it('authenticates UC26 before exposing the converter and uses the verified student identity', async () => {
+  const incomplete = dependencies('SETUP_REQUIRED');
+  const preview = vi.fn();
+  incomplete.smpImport = { available: vi.fn(), preview, confirm: vi.fn() };
+  const path = '/api/academic-records/import/preview';
+  const form = new FormData();
+  form.set('file', new File(['%PDF-'], 'results.pdf'));
+  const req = () => new Request('https://example.test' + path, { method: 'POST', body: form });
+  expect((await handleP001Request(req(), incomplete))?.status).toBe(403);
+  expect(preview).not.toHaveBeenCalled();
+  const complete = dependencies();
+  complete.smpImport = incomplete.smpImport;
+  preview.mockResolvedValue({ token: 'test', issues: [], rows: [], allowedGrades: [] });
+  expect((await handleP001Request(req(), complete))?.status).toBe(200);
+  expect(preview).toHaveBeenCalledWith('verified_student_a', expect.any(File));
+});

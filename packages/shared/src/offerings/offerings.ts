@@ -26,6 +26,7 @@ export type OfferingPrerequisites =
 export type OfferingAcademicRecordStatus = 'COMPLETED' | 'EXEMPTED' | 'FAILED' | 'WITHDRAWN';
 export interface OfferingAcademicRecord {
   subjectId: string;
+  semesterId?: string;
   code: string;
   name: string;
   status: OfferingAcademicRecordStatus;

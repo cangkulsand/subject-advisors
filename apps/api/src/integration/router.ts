@@ -1,5 +1,6 @@
 import { authorize, authJson, handleAuthRequest } from '../modules/auth';
 import type { AuthDependencies } from '../modules/auth/contracts';
+import { isSmpImportPath } from '../modules/records/smp-import/routes';
 export type FeatureHandler = (request: Request) => Promise<Response | null>;
 export interface IntegratedServices { auth: AuthDependencies; profile?: FeatureHandler; offerings?: FeatureHandler; pathway?: FeatureHandler; admin?: FeatureHandler; forecasting?: FeatureHandler; curriculum?: FeatureHandler; graduation?: FeatureHandler; planning?: FeatureHandler }
 /** Owners retain validation/authorization inside their handlers. No business logic here. */
@@ -38,7 +39,7 @@ export async function dispatchIntegratedRequest(request: Request, services: Inte
     await authorize(request, services.auth, { roles: ['STUDENT'] });
     return authJson({ error: { code: 'FEATURE_NOT_INSTALLED', message: 'This academic service is not available yet.' } }, 503);
   }
-  const profileRoute = path === '/api/profile' || path === '/api/profile/options' || path === '/api/academic-records' || /^\/api\/academic-records\/[^/]+$/.test(path);
+  const profileRoute = isSmpImportPath(path) || path === '/api/profile' || path === '/api/profile/options' || path === '/api/academic-records' || /^\/api\/academic-records\/[^/]+$/.test(path);
   const offeringRoute = path === '/api/semester-offerings' || path === '/api/semester-offerings/advice' || path === '/api/subject-requests' || /^\/api\/subject-requests\/[1-9]\d{0,9}$/.test(path);
   const pathwayRoute = path === '/api/pathway/graph';
   const handler = profileRoute ? services.profile : offeringRoute ? services.offerings : pathwayRoute ? services.pathway : undefined;

@@ -491,7 +491,12 @@ describe.skipIf(!databaseUrl)('UC20 import repository on PostgreSQL (disposable 
       const access = async (studentId: number, status: 'ACTIVE' | 'SUSPENDED', role = true) => {
         const clerk = (await scalar('SELECT clerk_user_id FROM public.student_profile WHERE student_id = $1', [studentId])).clerk_user_id;
         const assignment = Number((await scalar("INSERT INTO public.user_access_assignment(clerk_user_id, app_role, access_status) VALUES ($1, 'STUDENT', $2) RETURNING access_assignment_id", [clerk, status])).access_assignment_id);
-        if (role) await client.query("INSERT INTO public.user_role_assignment(access_assignment_id, app_role, email_policy, grant_source, granted_by_clerk_user_id, grant_reason) VALUES ($1, 'STUDENT', 'ROLE_DOMAIN', 'OPERATOR', 'db-test', 'Student Picks test')", [assignment]);
+        // The legacy account insert already seeds STUDENT. Keep a coordinator-only fixture for the exclusion case.
+        if (!role) {
+          await client.query("SELECT set_config('app.access_actor','db-test',true), set_config('app.access_reason','Student Picks test',true)");
+          await client.query("INSERT INTO public.user_role_assignment(access_assignment_id, app_role, email_policy, grant_source, granted_by_clerk_user_id, grant_reason) VALUES ($1, 'COORDINATOR', 'ROLE_DOMAIN', 'OPERATOR', 'db-test', 'Student Picks test')", [assignment]);
+          await client.query("DELETE FROM public.user_role_assignment WHERE access_assignment_id=$1 AND app_role='STUDENT'", [assignment]);
+        }
       };
       const idle = await student('Picker Idle', ids.centre), suspended = await student('Picker Suspended', ids.centre), noRole = await student('Picker No Role', ids.centre);
       await access(here, 'ACTIVE'); await access(idle, 'ACTIVE'); await access(elsewhere, 'ACTIVE'); await access(suspended, 'SUSPENDED'); await access(noRole, 'ACTIVE', false);

@@ -58,7 +58,7 @@ describe.skipIf(!databaseUrl)('admin student programme change on PostgreSQL (dis
     const semester = async (year: string, no: number, current: boolean, closes: string | null) => {
       await client.query("SELECT set_config('app.access_actor','seed',true), set_config('app.access_reason','seed',true)");
       const semesterId = await num(`INSERT INTO public.academic_semester(academic_year,semester_no,semester_type,max_subjects,max_credits,is_current,selection_opens_at,selection_closes_at)
-        VALUES ($1,$2,'NORMAL',6,18,false,CASE WHEN $3::timestamptz IS NULL THEN NULL ELSE now() - interval '40 days' END,$3::timestamptz) RETURNING semester_id AS value`, [year, no, closes]);
+        VALUES ($1,$2,$3,6,18,false,CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE now() - interval '40 days' END,$4::timestamptz) RETURNING semester_id AS value`, [year, no, no === 3 ? 'SHORT' : 'NORMAL', closes]);
       if (current) await client.query('SELECT public.db_set_current_semester($1)', [semesterId]);
       return semesterId;
     };

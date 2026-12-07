@@ -1,0 +1,8 @@
+.uc26-review-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.uc26-review-table :is(td, th, select) {
+  font-size: var(--font-size-body, 15px);
+}

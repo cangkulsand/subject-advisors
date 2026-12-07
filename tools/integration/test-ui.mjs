@@ -35,6 +35,23 @@ async function mock(page,state={}){
   // View as Student (S3-P004-033): the API answers as the viewed student and refuses every write.
   if(state.viewAs&&path==='/api/me'){await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data:{clerkUserId:'user_viewed',appRole:'STUDENT',roles:['SYSTEM_ADMIN','STUDENT'],availableRoles:['SYSTEM_ADMIN','STUDENT'],studentProfileState:'COMPLETE',accessStatus:'ACTIVE',profileState:'COMPLETE',landingPath:'/student',viewAs:{role:'STUDENT',studentId:14,adminClerkUserId:'user_test',studentName:'Fictional Student'}}})});return;}
   if(state.viewAs&&!['GET','HEAD'].includes(route.request().method())){(state.refused??=[]).push(path);await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:{code:'VIEW_AS_READ_ONLY',message:'Read only while viewing as a student.'}})});return;}
+  if(path.startsWith('/api/academic-records/import/')){
+   let data={enabled:Boolean(state.smpImport)};
+   if(path.endsWith('/preview')){
+    assert.match(route.request().headers()['content-type'], /^multipart\/form-data; boundary=/);
+    assert.match(route.request().postData(), /filename="synthetic.pdf"/);
+    data={token:'test-preview',allowedGrades:['E','B+','A'],issues:[],rows:[1,2].map((semesterNo,id)=>({
+     id,subjectCode:'DEMO101',academicYear:'2024/2025',semesterNo,creditsOnPdf:3,
+     gradeOnPdf:id?'B+':'E',source:{page:semesterNo,line:1},state:'READY',
+    }))};
+   }
+   if(path.endsWith('/confirm')){
+    state.confirmed=route.request().postDataJSON();
+    data={inserted:state.confirmed.rows.length,skipped:0};
+   }
+   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})});
+   return;
+  }
   if(path==='/api/p001-sprint2/progress'){if(state.progressFail){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'SPRINT2_UNAVAILABLE',message:'Please retry later.'}})});return;}await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data:state.progress??progressFixture})});return;}
   if(path==='/api/planning/scenario'){const method=route.request().method();(state.scenarioWrites??=[]);
    if(method==='PUT'){const body=route.request().postDataJSON();state.scenarioWrites.push({method,body});if(state.holdSave)await new Promise(resolve=>{state.releaseSave=resolve;});if(state.scenarioFail){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'SPRINT2_UNAVAILABLE',message:'Please retry later.'}})});return;}if(body.baselineVersion!==undefined&&body.baselineVersion!==(state.plan?.baselineVersion??planFixture.baselineVersion)){await route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:{code:'PLANNING_BASELINE_CHANGED',message:'Your plan changed since you opened this page. Refresh the plan to continue.'}})});return;}state.scenario={changes:body.changes,savedAt:'2026-11-17T02:00:00.000Z'};}
@@ -68,6 +85,27 @@ async function clickStudentLink(page,name){
 async function check(name,body,width=390){if(process.env.INTEGRATION_CHECK&&!name.includes(process.env.INTEGRATION_CHECK))return;const page=await browser.newPage({viewport:{width,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));try{await body(page);await assertReadable(page,name);assert.deepEqual(errors,[]);passed++;console.log('PASS '+name);}finally{await page.close();}}
 try{
  browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||undefined});
+ await check('UC26 previews the PDF, cancels without saving and confirms only the selected result', async page => {
+  const state = await mock(page, { smpImport: true });
+  await page.goto(base + '/student/records');
+  const open = page.getByRole('button', { name: 'Import Academic Results' });
+  const upload = async () => {
+   await open.click();
+   await page.getByLabel('Result PDF').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+   await page.getByRole('button', { name: 'Read PDF' }).click();
+   await page.getByRole('table', { name: 'Extracted SMP academic results' }).waitFor();
+  };
+  await upload();
+  await assertReadable(page, 'UC26 preview');
+  await page.getByRole('button', { name: 'Cancel import' }).click();
+  assert.equal(state.confirmed, undefined);
+  await upload();
+  await page.getByRole('checkbox', { name: 'Import DEMO101 2024/2025 Semester 1' }).uncheck();
+  await page.getByRole('combobox', { name: 'Grade for DEMO101 2024/2025 Semester 2' }).selectOption('A');
+  await page.getByRole('button', { name: 'Confirm selected results (1)' }).click();
+  await page.getByText('1 imported, 0 already saved.').waitFor();
+  assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1, grade: 'A' }] });
+ }, 1100);
  await check('a student-only account has no staff view selector',async page=>{
   await mock(page);await page.goto(base+'/student/profile');await page.getByLabel('Student name',{exact:true}).waitFor();
   assert.equal(await page.getByRole('combobox',{name:'Workspace view'}).count(),0);

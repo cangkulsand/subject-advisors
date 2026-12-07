@@ -1,5 +1,6 @@
 import type { AcademicRecord } from '../../../../api/src/modules/records/contracts';
 import type { SubjectOption } from '../../../../api/src/modules/profile/contracts';
+import { academicOutcome, hasAmbiguousAttempts } from '../../../../../packages/shared/src/profile/record-attempts';
 
 export interface RecordedCreditSummary {
   earnedCredits: number;
@@ -12,7 +13,7 @@ export interface RecordedCreditSummary {
   mappedSubjectCount: number;
 }
 
-/** Totals only unique records whose subject IDs map to one current-curriculum subject. */
+/** Totals one eligible outcome for each unambiguous current-curriculum subject. */
 export function summarizeRecordedCredits(subjects: readonly SubjectOption[], records: readonly AcademicRecord[]): RecordedCreditSummary {
   const mappings = new Map<number, number>();
   let unresolvedCount = 0;
@@ -33,9 +34,9 @@ export function summarizeRecordedCredits(subjects: readonly SubjectOption[], rec
     if (mappingCount !== 1) { unresolvedCount++; continue; }
     mappedSubjectCount++;
     const rows = rowsBySubject.get(subjectId) ?? [];
-    if (rows.length > 1) { unresolvedCount++; continue; }
-    if (!rows.length) continue;
-    const record = rows[0]!;
+    if (hasAmbiguousAttempts(rows)) { unresolvedCount++; continue; }
+    const record = academicOutcome(rows);
+    if (!record) continue;
     if (record.status === 'COMPLETED' || record.status === 'EXEMPTED') {
       if (!Number.isFinite(record.recognizedCredits) || record.recognizedCredits < 0) { unresolvedCount++; continue; }
       if (record.status === 'COMPLETED') { takenCount++; earnedCredits += record.recognizedCredits; }
