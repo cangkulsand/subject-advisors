@@ -1,6 +1,8 @@
 # S3-P001-001 — UC26 SMP PDF result import
 
-P001 (Aisar), Sprint 3, UC26 and FR-A6–FR-A10. Baseline cb43e27. Status READY_FOR_REVIEW for the code contribution. Live acceptance is pending.
+P001 (Aisar), Sprint 3, UC26 and FR-A6–FR-A10. Baseline cb43e27.
+
+- **Status:** MERGED to `main` (2026-12-07) from branch `P001-SPrint-3---PDF-Result,-AI,-Student-records-update`, with the review fixes in [S3-P001-002](S3-P001-002-uc26-review-fixes.md); human peer review pending. Not deployed. Live acceptance with real SMP PDFs is pending.
 
 ## 1. Plan
 

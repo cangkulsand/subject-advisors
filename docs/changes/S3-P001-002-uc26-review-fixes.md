@@ -1,0 +1,29 @@
+# S3-P001-002: UC26 SMP import review fixes (retakes, grade rules, UI/UX)
+
+- **Status:** MERGED to `main` (2026-12-07) together with [S3-P001-001](S3-P001-001-uc26-smp-import.md); human peer review pending. Not deployed.
+- **Owner request (2026-12-07):** review Aisar's UC26 branch and make it ready; it should use the Cloudflare AI PDF reader; grades A+ to D+ pass, below fail; UI/UX review by Fable.
+
+## Review findings
+
+- The branch already reads PDFs with Cloudflare Workers AI (`env.AI.toMarkdown`, `ai` binding in `wrangler.jsonc`). The call matches Cloudflare's documented API. Scanned (image-only) PDFs have no text layer and are not read (no OCR); students use manual entry for those.
+- UC26 saves a retake as a second, dated record for the same subject. Several readers still assumed one record per subject and treated a retake as ambiguous.
+- Parser typo: `line.split(/s+/)` instead of `/\s+/`, so a stray subject row before a table header was not flagged.
+- The INT-UC26-CI note mentions a GitHub Actions workflow, but no workflow file was uploaded; only `tools/integration/test-postgres-ci.mjs` arrived.
+
+## What changed
+
+- **Retakes count once (P003 pathway):** the UC17 graph, UC13 graduation check and UC14 scheduler read `semester_id` and use the shared `academicOutcome` / `hasAmbiguousAttempts` helpers. A failed-then-passed subject is Completed, unlocks dependants and counts its credits once. Undated or same-semester duplicates stay unresolved, as before.
+- **Retakes count once (P002 offerings):** the offerings history reads `semester_id`; `shownAsTakenOrExempted`, the category summary and the eligibility completed-credits total use the same helpers, so a retaken subject is shown as taken, is not offered for requests or advice again, and its credits count once.
+- **Grade rules:** `config/uc26-grade-rules.json` for ECJH, SECRH and Mec3: A+ to D+ COMPLETED; D, D-, E, F FAILED; TD, W WITHDRAWN. Set it (minified) as `UC26_GRADE_RULES`.
+- **Activation config:** `.dev.vars.example` and `docs/cloudflare-deployment.md` list `UC26_PREVIEW_SIGNING_KEY` and `UC26_GRADE_RULES`; `wrangler.auth.jsonc` gets the `AI` binding for local dev.
+- **UI/UX (Fable review):** the review table reuses the records table wrapper, checkbox and status pills; close (×) button, sticky actions with the primary first on phones, focus kept inside the dialog after each step, selected count, empty and busy states, "Choose another file", subject names next to codes, client-side 2 MB check. Copy is short and plain ("Import results", "Check your results", "Import 2 results", "Not in your programme"); API error messages reworded the same way. Records page: "Retakes" section (sorted by semester) and toast "2 results imported".
+
+## Tests
+
+- New unit tests for dated retakes in pathway (graph, graduation, scheduler), offerings (display, eligibility credits, category summary) and the parser.
+- `npm test` 2323 passed (67 database tests skipped); typecheck and lint pass; integration UI 96 pass, including a new 375 px UC26 review check; `check:cloudflare` dry run passes with the `env.AI` binding.
+
+## Before it goes live
+
+1. Set `UC26_PREVIEW_SIGNING_KEY` (32+ random characters) and `UC26_GRADE_RULES` as Worker secrets. The Import button stays hidden until both are set.
+2. Try a real (anonymised) SMP PDF on the preview Worker.
