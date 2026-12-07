@@ -95,7 +95,7 @@ function readRow(line: string, columns: TableColumns | 'compact'): [string, stri
 export function parseSmpPreview(markdown: string, expectedMatricNo: string): SmpPreview {
   const expected = normalizeMatric(expectedMatricNo);
   if (!/^[A-Z0-9]{4,30}$/.test(expected)) {
-    throw new PreviewError('IDENTITY_UNVERIFIED', 422, 'A verified matric number is required for this student.');
+    throw new PreviewError('IDENTITY_UNVERIFIED', 422, 'Add your matric number to your profile first.');
   }
 
   const rows: ResultCandidate[] = [];
@@ -179,16 +179,16 @@ export function parseSmpPreview(markdown: string, expectedMatricNo: string): Smp
   }
 
   if (!foundTitle || !foundHeader) {
-    throw new PreviewError('UNSUPPORTED_LAYOUT', 422, 'The file does not match the supported SMP result layout.');
+    throw new PreviewError('UNSUPPORTED_LAYOUT', 422, "This doesn't look like an SMP results PDF.");
   }
   if (invalidMatricLabel || matricValues.size !== 1) {
-    throw new PreviewError('IDENTITY_UNVERIFIED', 422, 'The PDF must contain one unambiguous matric number.');
+    throw new PreviewError('IDENTITY_UNVERIFIED', 422, "We couldn't find your matric number in this PDF.");
   }
   if (!matricValues.has(expected)) {
-    throw new PreviewError('STUDENT_MISMATCH', 403, 'The PDF matric number does not match the student profile.');
+    throw new PreviewError('STUDENT_MISMATCH', 403, "This PDF isn't yours. The matric number doesn't match your profile.");
   }
   if (!rows.length) {
-    throw new PreviewError('NO_RESULT_ROWS', 422, 'No result rows with a clear semester could be read.');
+    throw new PreviewError('NO_RESULT_ROWS', 422, 'No results found in this PDF.');
   }
   return { requiresReview: true, rows, issues };
 }

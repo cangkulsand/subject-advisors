@@ -47,6 +47,7 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
   const alert = useRef<HTMLParagraphElement>(null), detailHeading = useRef<HTMLHeadingElement>(null);
   const detailDialog = useRef<HTMLDialogElement>(null), detailsOpener = useRef<HTMLElement | null>(null);
   const programmaticClose = useRef(false);
+  const pageTitle = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const controller = new AbortController(); setError(''); setLoaded(false);
@@ -241,7 +242,7 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
     const statusList = matches.map(row => labels[row.status]).join(', ');
     const notice = duplicate
       ? `${matches.length} saved records (${statusList}) need reconciliation. They are preserved and controls are read-only.`
-      : multiple ? 'See the dated attempts below.'
+      : multiple ? 'Taken more than once. See Retakes below.'
       : record && (record.status === 'FAILED' || record.status === 'WITHDRAWN')
         ? `The saved ${labels[record.status]} outcome is retained; neither checkbox is selected.`
         : record?.status === 'EXEMPTED' && record.recognizedCredits !== record.creditHours
@@ -291,22 +292,28 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
   const duplicateGroups = options.subjects.filter(subject => hasAmbiguousAttempts(matchesFor(subject.subjectId)));
   const retakeRecords = options.subjects.flatMap(subject => {
     const rows = matchesFor(subject.subjectId);
-    return rows.length > 1 && !hasAmbiguousAttempts(rows) ? rows : [];
+    return rows.length > 1 && !hasAmbiguousAttempts(rows) ? [...rows].sort((a, b) =>
+      String(a.academicYear).localeCompare(String(b.academicYear)) || Number(a.semesterNo) - Number(b.semesterNo)) : [];
   });
   const detailsRecord = details ? currentFor(details.subjectId) : undefined;
   const partialLegacyExemption = detailsRecord?.status === 'EXEMPTED' && detailsRecord.recognizedCredits !== detailsRecord.creditHours;
 
   return <section className="p001" aria-label="Academic subject records">
-    <h1 className="p001-page-title">Subject records</h1>
+    <h1 className="p001-page-title" ref={pageTitle} tabIndex={-1}>Subject records</h1>
 
     {error && !details && <p className="p001-alert" role="alert" tabIndex={-1} ref={alert}>{error}</p>}
     <RecordToastStack toasts={toasts} onDismiss={dismissToast} onExitAnimationEnd={onToastAnimationEnd} />
     {!loaded && (error ? <button className="p001-action" type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button> : <p role="status">Loading…</p>)}
-    {loaded && <SmpImport api={api} disabled={Boolean(dirty || saving || details)} onSaved={result => {
-      notify(result.inserted + ' imported, ' + result.skipped + ' already saved.', 'success');
-      dispatchSaved();
-      setAttempt(current => current + 1);
-    }} />}
+    {loaded && <SmpImport api={api} disabled={Boolean(dirty || saving || details)}
+      subjectNames={new Map(options.subjects.map(subject => [subject.subjectCode.toUpperCase(), subject.subjectName]))}
+      onSaved={result => {
+        const n = result.inserted;
+        if (n === 0) notify('Nothing new to import', 'info');
+        else notify(n + ' result' + (n === 1 ? '' : 's') + ' imported' + (result.skipped ? ', ' + result.skipped + ' already saved' : ''), 'success');
+        dispatchSaved();
+        setAttempt(current => current + 1);
+        pageTitle.current?.focus();
+      }} />}
     {loaded && <RecordedCreditProgress subjects={options.subjects} records={records} totalCreditRequired={profile?.totalCreditRequired} />}
     {loaded && options.subjects.length === 0 && <div className="p001-card" role="status"><h2>No subjects yet</h2><p>Contact the admin.</p></div>}
     {loaded && options.subjects.length > 0 && <div className="p001-card">
@@ -341,9 +348,9 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
       {undoRecords.map(undoRecord => <p key={undoRecord.recordId} className="p001-undo"><span>{undoRecord.subjectCode} cleared</span> <button className="p001-action" type="button" aria-label={`Undo clear for ${undoRecord.subjectCode}`} disabled={saving} onClick={() => { void undoClear(undoRecord); }}>Undo</button></p>)}
       {dirty && <div className="p001-actions"><button className="p001-cancel" type="button" disabled={saving} onClick={() => { setSelections({ ...initialSelections }); closeDetails(); setError(''); notify('Unsaved changes cancelled', 'info'); }}>Cancel changes</button><span className="p001-help">Unsaved changes</span></div>}
     </div>}
-    {loaded && retakeRecords.length > 0 && <section className="p001-card" aria-label="Dated attempts">
-      <h2>Dated attempts</h2>
-      <ul>{retakeRecords.map(record => <li key={record.recordId}>{record.subjectCode} — {record.academicYear} S{record.semesterNo}, {labels[record.status]}{record.grade && ', grade ' + record.grade}</li>)}</ul>
+    {loaded && retakeRecords.length > 0 && <section className="p001-card" aria-label="Retakes">
+      <h2>Retakes</h2>
+      <ul>{retakeRecords.map(record => <li key={record.recordId}>{record.subjectCode} · {record.subjectName} · {record.academicYear} Sem {record.semesterNo} · {labels[record.status]}{record.grade ? ' (' + record.grade + ')' : ''}</li>)}</ul>
     </section>}
     {loaded && duplicateGroups.length > 0 && <section className="p001-card" aria-label="Duplicate records"><h2>Duplicate records</h2><p>Ask the admin to fix these.</p><ul>{duplicateGroups.flatMap(subject => matchesFor(subject.subjectId).map(record => <li key={record.recordId}>{record.subjectCode} — {labels[record.status]}, {record.recognizedCredits} recognized credits{record.grade ? `, grade ${record.grade}` : ''}{record.remarks ? `, ${record.remarks}` : ''}</li>))}</ul></section>}
     {loaded && outsideRecords.length > 0 && <section className="p001-card" aria-label="Other saved records"><h2>Other saved records</h2><p>Not in your programme. Ask the admin before changing programmes.</p><ul>{outsideRecords.map(record => <li key={record.recordId}>{record.subjectCode} — {labels[record.status]}, {record.recognizedCredits} recognized credits{record.grade ? `, grade ${record.grade}` : ''}{record.remarks ? `, ${record.remarks}` : ''}</li>)}</ul></section>}

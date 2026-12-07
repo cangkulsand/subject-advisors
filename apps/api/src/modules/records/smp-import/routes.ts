@@ -15,9 +15,9 @@ export function isSmpImportPath(path: string): boolean {
 async function readPdfUpload(request: Request): Promise<File> {
   const limit = MAX_PDF_BYTES + 16 * 1024;
   const contentType = request.headers.get('content-type') ?? '';
-  if (!/^multipart\/form-data(?:\s*;|$)/i.test(contentType) || !request.body) invalid('Upload a PDF using the file field.');
+  if (!/^multipart\/form-data(?:\s*;|$)/i.test(contentType) || !request.body) invalid('Choose a PDF file.');
   if (Number(request.headers.get('content-length')) > limit) {
-    throw new P001Error(413, 'UPLOAD_TOO_LARGE', 'Choose a PDF no larger than 2 MiB.');
+    throw new P001Error(413, 'UPLOAD_TOO_LARGE', 'This PDF is over 2 MB.');
   }
   const reader = request.body.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -29,7 +29,7 @@ async function readPdfUpload(request: Request): Promise<File> {
       size += part.value.byteLength;
       if (size > limit) {
         await reader.cancel().catch(() => undefined);
-        throw new P001Error(413, 'UPLOAD_TOO_LARGE', 'Choose a PDF no larger than 2 MiB.');
+        throw new P001Error(413, 'UPLOAD_TOO_LARGE', 'This PDF is over 2 MB.');
       }
       chunks.push(new Uint8Array(part.value));
     }
@@ -39,7 +39,7 @@ async function readPdfUpload(request: Request): Promise<File> {
   } catch (error) {
     if (error instanceof P001Error) throw error;
   } finally { reader.releaseLock(); }
-  return invalid('Upload one readable PDF using the file field.');
+  return invalid('Choose a PDF file.');
 }
 
 function confirmation(value: unknown): { token: string; rows: ImportSelection[] } {

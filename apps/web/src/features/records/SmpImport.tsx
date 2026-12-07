@@ -4,32 +4,44 @@ import {
 } from '../../../../../packages/shared/src/profile/smp-import';
 import { errorMessage, type AcademicClient } from '../profile/client';
 
+const MAX_PDF_BYTES = 2 * 1024 * 1024;
+
 const rowMessages: Record<ImportRowState, string> = {
-  READY: 'Ready to import',
+  READY: 'Ready',
   ALREADY_SAVED: 'Already saved',
-  SUBJECT_NOT_FOUND: 'Subject outside the assigned curriculum',
-  SEMESTER_NOT_FOUND: 'Semester unavailable in AAS',
-  CREDIT_MISMATCH: 'Printed credits differ from the subject catalogue',
-  GRADE_UNRECOGNIZED: 'Choose an approved grade or exclude this row',
-  UNDATED_CONFLICT: 'An undated manual record requires reconciliation',
-  SAVED_CONFLICT: 'A different record exists for this semester',
-  PDF_CONFLICT: 'Conflicting values for this attempt in the PDF',
+  SUBJECT_NOT_FOUND: 'Not in your programme',
+  SEMESTER_NOT_FOUND: 'Semester not set up yet. Ask the admin.',
+  CREDIT_MISMATCH: "Credits don't match our subject list",
+  GRADE_UNRECOGNIZED: 'Pick a grade to import',
+  UNDATED_CONFLICT: 'Already added by hand without a semester',
+  SAVED_CONFLICT: 'A different result is saved for this semester',
+  PDF_CONFLICT: 'Listed twice in the PDF with different results',
 };
 const issueMessages: Record<ImportPreview['issues'][number]['code'], string> = {
-  UNRECOGNIZED_ROW: 'Unrecognized result row',
-  MISSING_SEMESTER: 'Row has no readable semester',
-  DUPLICATE_ROW: 'Repeated row omitted',
-  CONFLICTING_ATTEMPT: 'Conflicting rows for the same attempt',
+  UNRECOGNIZED_ROW: "Couldn't read a row",
+  MISSING_SEMESTER: 'Row with no semester',
+  DUPLICATE_ROW: 'Duplicate row skipped',
+  CONFLICTING_ATTEMPT: 'Same subject and semester listed twice',
 };
 
-export function SmpImport({ api, disabled, onSaved }: {
+function pillClass(state: ImportRowState, fixed: boolean): string {
+  if (state === 'READY' || fixed) return 'subject-records-table__status--completed';
+  if (state === 'ALREADY_SAVED') return 'subject-records-table__status--not_recorded';
+  return 'subject-records-table__status--withdrawn';
+}
+
+export function SmpImport({ api, disabled, subjectNames, onSaved }: {
   api: AcademicClient;
   disabled: boolean;
+  /** Subject code (upper case) to display name, for showing names next to codes. */
+  subjectNames?: ReadonlyMap<string, string>;
   onSaved: (result: ImportResult) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const uploadInput = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
   const [available, setAvailable] = useState(false);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<ImportPreview>();
@@ -46,6 +58,10 @@ export function SmpImport({ api, disabled, onSaved }: {
     return () => controller.abort();
   }, [api]);
 
+  // Keep keyboard focus inside the dialog when a step changes or fails.
+  useEffect(() => { if (preview) heading.current?.focus(); }, [preview]);
+  useEffect(() => { if (error) alert.current?.focus(); }, [error]);
+
   function reset() {
     if (uploadInput.current) uploadInput.current.value = '';
     setPreview(undefined);
@@ -53,6 +69,16 @@ export function SmpImport({ api, disabled, onSaved }: {
     setGrades({});
     setSelected(new Set());
     setError('');
+  }
+
+  function chooseFile(next: File | undefined) {
+    setError('');
+    if (next && next.size > MAX_PDF_BYTES) {
+      setFile(undefined);
+      setError('This PDF is over 2 MB.');
+      return;
+    }
+    setFile(next);
   }
 
   async function readPdf(event: FormEvent<HTMLFormElement>) {
@@ -94,66 +120,103 @@ export function SmpImport({ api, disabled, onSaved }: {
   }
 
   if (!available) return null;
+  const selectable = preview?.rows.some(row => row.state === 'READY' || row.state === 'GRADE_UNRECOGNIZED') ?? false;
+  const count = selected.size;
+  const submitLabel = preview
+    ? (busy ? 'Importing…' : 'Import ' + count + ' result' + (count === 1 ? '' : 's'))
+    : (busy ? 'Reading PDF…' : 'Upload');
   return <>
-    <div className="p001-actions">
+    <div className="p001-actions uc26-open">
       <button ref={opener} className="p001-primary" type="button" disabled={disabled}
-        onClick={() => { reset(); dialog.current?.showModal(); }}>Import Academic Results</button>
+        title={disabled ? 'Finish your current changes first' : undefined}
+        onClick={() => { reset(); dialog.current?.showModal(); }}>Import results</button>
     </div>
-    <dialog ref={dialog} className="p001-records-dialog" aria-labelledby="uc26-heading"
+    <dialog ref={dialog} className="p001-records-dialog uc26-dialog" aria-labelledby="uc26-heading"
       onCancel={event => { if (busy) event.preventDefault(); }}
       onClose={() => { reset(); opener.current?.focus(); }}>
       <form className="p001-records-dialog__content"
         onSubmit={event => { void (preview ? confirm(event) : readPdf(event)); }} aria-busy={busy}>
-        <h2 id="uc26-heading">Import Academic Results</h2>
-        {error && <p className="p001-alert" role="alert">{error}</p>}
+        <div className="p001-records-dialog__header">
+          <h2 id="uc26-heading" ref={heading} tabIndex={-1}>{preview ? 'Check your results' : 'Import results'}</h2>
+          <button className="p001-action p001-records-dialog__close" type="button" disabled={busy} aria-label="Close" title="Close"
+            onClick={() => dialog.current?.close()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+        {error && <p className="p001-alert" role="alert" tabIndex={-1} ref={alert}>{error}</p>}
         <fieldset disabled={busy || disabled}>
-          <legend>{preview ? 'Review extracted results' : 'SMP result PDF'}</legend>
+          <legend className="p001-sr-only">{preview ? 'Results found in your PDF' : 'Choose your PDF'}</legend>
           {preview ? <>
-            <p>Compare each selected row with the original PDF. You can correct a grade or clear its selection before confirming.</p>
-            <div className="uc26-review-table">
-              <table className="subject-records-table">
-                <caption className="p001-sr-only">Extracted SMP academic results</caption>
-                <thead><tr><th scope="col">Import</th><th scope="col">Subject</th><th scope="col">Semester</th><th scope="col">Credits</th><th scope="col">Grade</th><th scope="col">Review</th></tr></thead>
-                <tbody>{preview.rows.map(row => {
-                  const editable = row.state === 'READY' || row.state === 'GRADE_UNRECOGNIZED';
-                  const grade = grades[row.id] ?? row.gradeOnPdf;
-                  const allowed = preview.allowedGrades.includes(grade);
-                  const label = row.subjectCode + ' ' + row.academicYear + ' Semester ' + row.semesterNo;
-                  return <tr key={row.id}>
-                    <td><input type="checkbox" checked={selected.has(row.id)} disabled={!editable || !allowed}
-                      onChange={event => choose(row.id, event.currentTarget.checked)} aria-label={'Import ' + label} /></td>
-                    <th scope="row">{row.subjectCode}</th>
-                    <td>{row.academicYear} S{row.semesterNo}</td>
-                    <td>{row.creditsOnPdf}</td>
-                    <td>{editable ? <select aria-label={'Grade for ' + label} value={grade} onChange={event => {
-                      const corrected = event.currentTarget.value;
-                      setGrades(current => ({ ...current, [row.id]: corrected }));
-                      if (!preview.allowedGrades.includes(corrected)) choose(row.id, false);
-                    }}>
-                      {!preview.allowedGrades.includes(row.gradeOnPdf) && <option value={row.gradeOnPdf}>{row.gradeOnPdf} (unrecognized)</option>}
-                      {preview.allowedGrades.map(option => <option key={option} value={option}>{option}</option>)}
-                    </select> : grade}</td>
-                    <td>{row.state === 'GRADE_UNRECOGNIZED' && allowed ? 'Grade corrected' : rowMessages[row.state]}
-                      {row.source.page !== null && <div>Page {row.source.page}</div>}</td>
-                  </tr>;
-                })}</tbody>
-              </table>
-            </div>
-            {preview.issues.length > 0 && <ul aria-label="Other rows to check">{preview.issues.map((issue, index) =>
-              <li key={index}>{issueMessages[issue.code]}{issue.source.page === null ? '' : ' on page ' + issue.source.page} (converted line {issue.source.line})</li>,
-            )}</ul>}
+            {preview.rows.length === 0
+              ? <p role="status">No results found in this PDF. Try another file.</p>
+              : <>
+                <p>{selectable ? "Untick anything you don't want. Fix a grade if it's wrong." : 'Nothing new to import.'}</p>
+                <p className="p001-help" role="status">{count} of {preview.rows.length} selected</p>
+                <div className="subject-records-table uc26-review-table">
+                  <div className="subject-records-table__scroll" tabIndex={0} role="region" aria-label="Results found in your PDF">
+                    <table>
+                      <caption className="p001-sr-only">Results found in your PDF</caption>
+                      <thead><tr>
+                        <th scope="col" className="subject-records-table__choice-heading">Import</th>
+                        <th scope="col">Subject</th><th scope="col">Semester</th>
+                        <th scope="col" className="subject-records-table__credits">Credits</th><th scope="col">Grade</th>
+                      </tr></thead>
+                      <tbody>{preview.rows.map(row => {
+                        const editable = row.state === 'READY' || row.state === 'GRADE_UNRECOGNIZED';
+                        const grade = grades[row.id] ?? row.gradeOnPdf;
+                        const allowed = preview.allowedGrades.includes(grade);
+                        const fixed = row.state === 'GRADE_UNRECOGNIZED' && allowed;
+                        const label = row.subjectCode + ' ' + row.academicYear + ' Semester ' + row.semesterNo;
+                        const name = subjectNames?.get(row.subjectCode.toUpperCase());
+                        const note = (fixed ? 'Grade fixed' : rowMessages[row.state]);
+                        return <tr key={row.id}>
+                          <td className="subject-records-table__choice-cell">
+                            <label className="subject-records-table__choice">
+                              <input type="checkbox" checked={selected.has(row.id)} disabled={!editable || !allowed}
+                                aria-describedby={'uc26-note-' + row.id}
+                                onChange={event => choose(row.id, event.currentTarget.checked)} />
+                              <span className="p001-sr-only">Import {label}</span>
+                            </label>
+                          </td>
+                          <th scope="row">
+                            {name ? <>{name}<span className="uc26-code">{row.subjectCode}</span></> : row.subjectCode}
+                            <small id={'uc26-note-' + row.id} className="subject-records-table__notice uc26-note">
+                              <span className={'subject-records-table__status ' + pillClass(row.state, fixed)}>{note}</span>
+                              {row.source.page !== null && <span className="uc26-page"> · page {row.source.page}</span>}
+                            </small>
+                          </th>
+                          <td className="uc26-nowrap">{row.academicYear} Sem {row.semesterNo}</td>
+                          <td className="subject-records-table__credits">{row.creditsOnPdf}</td>
+                          <td>{editable ? <select aria-label={'Grade for ' + label} value={grade} onChange={event => {
+                            const corrected = event.currentTarget.value;
+                            setGrades(current => ({ ...current, [row.id]: corrected }));
+                            if (!preview.allowedGrades.includes(corrected)) choose(row.id, false);
+                          }}>
+                            {!preview.allowedGrades.includes(row.gradeOnPdf) && <option value={row.gradeOnPdf}>{row.gradeOnPdf} (not valid)</option>}
+                            {preview.allowedGrades.map(option => <option key={option} value={option}>{option}</option>)}
+                          </select> : grade}</td>
+                        </tr>;
+                      })}</tbody>
+                    </table>
+                  </div>
+                </div>
+              </>}
+            {preview.issues.length > 0 && <div className="uc26-issues">
+              <h3 id="uc26-issues">Rows we couldn't read</h3>
+              <p className="p001-help">Add these by hand if needed.</p>
+              <ul aria-labelledby="uc26-issues">{preview.issues.map((issue, index) =>
+                <li key={index}>{issueMessages[issue.code]}{issue.source.page === null ? '' : ' (page ' + issue.source.page + ')'}</li>,
+              )}</ul>
+            </div>}
           </> : <>
-            <p>Choose the digital Keputusan Keseluruhan PDF downloaded from SMP. Maximum size 2 MiB.</p>
-            <label>Result PDF<input ref={uploadInput} type="file" accept=".pdf,application/pdf"
-              onChange={event => setFile(event.currentTarget.files?.[0])} /></label>
-            {file && <p>Selected file: {file.name}</p>}
+            <p>Upload your Keputusan Keseluruhan PDF from SMP. Max 2 MB.</p>
+            <label>PDF file<input ref={uploadInput} type="file" accept=".pdf,application/pdf"
+              onChange={event => chooseFile(event.currentTarget.files?.[0])} /></label>
           </>}
         </fieldset>
-        <div className="p001-actions">
-          <button className="p001-cancel" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel import</button>
-          <button className="p001-primary" type="submit" disabled={disabled || busy || (preview ? !selected.size : !file)}>
-            {busy ? 'Working…' : preview ? 'Confirm selected results (' + selected.size + ')' : 'Read PDF'}
-          </button>
+        <p className="p001-help uc26-busy" role="status">{busy ? (preview ? 'Importing…' : 'Reading your PDF. This can take a few seconds.') : ''}</p>
+        <div className="p001-actions uc26-actions">
+          <button className="p001-cancel" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+          {preview && <button className="p001-action" type="button" disabled={busy} onClick={() => { reset(); heading.current?.focus(); }}>Choose another file</button>}
+          <button className="p001-primary" type="submit" disabled={disabled || busy || (preview ? !count : !file)}>{submitLabel}</button>
         </div>
       </form>
     </dialog>

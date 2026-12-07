@@ -1,8 +1,42 @@
-.uc26-review-table {
-  max-width: 100%;
-  overflow-x: auto;
+/* UC26 Import results dialog. The review table reuses the subject records table wrapper and styles. */
+.uc26-open { margin: 0 0 16px; }
+
+.uc26-dialog { max-width: 48rem; width: min(48rem, calc(100vw - 32px)); }
+
+.uc26-review-table th[scope='row'] { min-width: 12rem; }
+.uc26-review-table select { width: auto; min-width: 5.5rem; }
+.uc26-review-table .uc26-nowrap { white-space: nowrap; }
+.uc26-review-table .uc26-note { display: block; max-width: none; font-weight: 400; }
+
+.uc26-code {
+  display: block;
+  color: var(--srt-muted, #64748b);
+  font-size: var(--font-size-small);
+  font-weight: 400;
 }
 
-.uc26-review-table :is(td, th, select) {
-  font-size: var(--font-size-body, 15px);
+.uc26-page { color: var(--srt-muted, #64748b); }
+
+.uc26-issues { margin-top: 16px; }
+.uc26-issues h3 { margin: 0 0 4px; }
+
+.uc26-busy:empty { display: none; }
+
+/* Keep the actions reachable while a long review table scrolls. */
+.uc26-actions {
+  position: sticky;
+  bottom: -24px;
+  margin: 16px -24px -24px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--color-outline, #ddd3c3);
+  background: var(--color-surface, #fff);
+}
+
+@media (max-width: 640px) {
+  .uc26-actions {
+    bottom: -16px;
+    margin: 16px -16px -16px;
+    padding: 12px 16px;
+    flex-direction: column-reverse;
+  }
 }

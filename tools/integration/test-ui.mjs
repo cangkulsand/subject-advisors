@@ -88,24 +88,38 @@ try{
  await check('UC26 previews the PDF, cancels without saving and confirms only the selected result', async page => {
   const state = await mock(page, { smpImport: true });
   await page.goto(base + '/student/records');
-  const open = page.getByRole('button', { name: 'Import Academic Results' });
+  const open = page.getByRole('button', { name: 'Import results' });
   const upload = async () => {
    await open.click();
-   await page.getByLabel('Result PDF').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
-   await page.getByRole('button', { name: 'Read PDF' }).click();
-   await page.getByRole('table', { name: 'Extracted SMP academic results' }).waitFor();
+   await page.getByLabel('PDF file').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+   await page.getByRole('button', { name: 'Upload' }).click();
+   await page.getByRole('table', { name: 'Results found in your PDF' }).waitFor();
   };
   await upload();
   await assertReadable(page, 'UC26 preview');
-  await page.getByRole('button', { name: 'Cancel import' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(state.confirmed, undefined);
   await upload();
   await page.getByRole('checkbox', { name: 'Import DEMO101 2024/2025 Semester 1' }).uncheck();
   await page.getByRole('combobox', { name: 'Grade for DEMO101 2024/2025 Semester 2' }).selectOption('A');
-  await page.getByRole('button', { name: 'Confirm selected results (1)' }).click();
-  await page.getByText('1 imported, 0 already saved.').waitFor();
+  await page.getByRole('button', { name: 'Import 1 result' }).click();
+  await page.getByText('1 result imported').waitFor();
   assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1, grade: 'A' }] });
  }, 1100);
+ await check('UC26 review stays readable on a phone with the grade and actions in reach', async page => {
+  await mock(page, { smpImport: true });
+  await page.goto(base + '/student/records');
+  await page.getByRole('button', { name: 'Import results' }).click();
+  await page.getByLabel('PDF file').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await page.getByRole('table', { name: 'Results found in your PDF' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'uc26-heading');
+  const grade = page.getByRole('combobox', { name: 'Grade for DEMO101 2024/2025 Semester 2' });
+  assert.ok(((await grade.boundingBox())?.width ?? 0) >= 60, 'grade select shows its value');
+  const submit = page.getByRole('button', { name: /^Import \d+ results?$/ });
+  assert.ok(await submit.isVisible());
+  if (process.env.UC26_SHOT) await page.screenshot({ path: process.env.UC26_SHOT, fullPage: false });
+ }, 375);
  await check('a student-only account has no staff view selector',async page=>{
   await mock(page);await page.goto(base+'/student/profile');await page.getByLabel('Student name',{exact:true}).waitFor();
   assert.equal(await page.getByRole('combobox',{name:'Workspace view'}).count(),0);

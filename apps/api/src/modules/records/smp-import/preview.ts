@@ -20,15 +20,15 @@ export async function previewSmpPdf(
   expectedMatricNo: string,
 ): Promise<SmpPreview> {
   if (!/^[A-Z0-9]{4,30}$/i.test(expectedMatricNo.replace(/\s+/g, ''))) {
-    throw new PreviewError('IDENTITY_UNVERIFIED', 422, 'A verified matric number is required for this student.');
+    throw new PreviewError('IDENTITY_UNVERIFIED', 422, 'Add your matric number to your profile first.');
   }
   if (file.size > MAX_PDF_BYTES) {
-    throw new PreviewError('UPLOAD_TOO_LARGE', 413, 'Choose a PDF no larger than 2 MiB.');
+    throw new PreviewError('UPLOAD_TOO_LARGE', 413, 'This PDF is over 2 MB.');
   }
   const header = await file.slice(0, 5).text();
   if (!/\.pdf$/i.test(file.name) || header !== '%PDF-' ||
       (file.type && file.type !== 'application/pdf' && file.type !== 'application/octet-stream')) {
-    throw new PreviewError('INVALID_UPLOAD', 400, 'Choose an SMP result PDF.');
+    throw new PreviewError('INVALID_UPLOAD', 400, 'Choose a PDF file.');
   }
 
   let result: unknown;
@@ -38,13 +38,13 @@ export async function previewSmpPdf(
       { conversionOptions: { pdf: { metadata: false } } },
     );
   } catch {
-    throw new PreviewError('CONVERTER_UNAVAILABLE', 503, 'PDF reading is temporarily unavailable. Try again later.');
+    throw new PreviewError('CONVERTER_UNAVAILABLE', 503, "Can't read PDFs right now. Try again later.");
   }
 
   if (!result || typeof result !== 'object' || !('format' in result) ||
       result.format !== 'markdown' || !('data' in result) ||
       typeof result.data !== 'string' || !result.data.trim() || result.data.length > MAX_CONVERTED_CHARS) {
-    throw new PreviewError('CONVERSION_FAILED', 422, 'The PDF could not be converted into readable result text.');
+    throw new PreviewError('CONVERSION_FAILED', 422, "We couldn't read this PDF. Try downloading it again from SMP.");
   }
 
   return parseSmpPreview(result.data, expectedMatricNo);
