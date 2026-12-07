@@ -3,7 +3,7 @@ export const SMP_IMPORT_ROOT = '/api/academic-records/import';
 export type ImportRowState =
   | 'READY' | 'ALREADY_SAVED' | 'SUBJECT_NOT_FOUND' | 'SEMESTER_NOT_FOUND'
   | 'CREDIT_MISMATCH' | 'GRADE_UNRECOGNIZED' | 'UNDATED_CONFLICT'
-  | 'SAVED_CONFLICT' | 'PDF_CONFLICT';
+  | 'SAVED_CONFLICT' | 'PDF_CONFLICT' | 'SUPERSEDED';
 
 export interface ImportSource {
   page: number | null;

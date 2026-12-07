@@ -3,6 +3,30 @@ import { parseSmpPreview } from './smp-parser';
 
 const matric = 'SX000000DEMO00';
 
+/** Synthetic copy of the real SMP "Keputusan Keseluruhan" export (text layer), with fake identity and subjects. */
+const realLayoutText = [
+  'Keputusan Keseluruhan', 'Maklumat Pelajar', 'Nama DEMO STUDENT', 'No. Matrik ' + matric,
+  'No. Kad', 'Pengenalan', '000000000000', 'Program DEMO - SARJANA MUDA DEMO', 'Fakulti DEMO',
+  '2023/2024 - 2', 'Kursus Gred Kredit Mata Nilai',
+  'DEMO1013 - ASAS DEMO A 3 12.00', 'DEMO1023 - DEMO LANJUTAN B+ 3 9.99',
+  'Semester Ini Semua', 'JKD 6 6', 'JKK 6 6', 'JMN 21.99 21.99', 'GPA 3.67', 'CPA 3.67',
+  '12/7/26, 9:06 AM Sistem Maklumat Pelajar', 'https://www.utmspace.edu.my/smp/results 1/5',
+  '2023/2024 - 3',
+  '12/7/26, 9:06 AM Sistem Maklumat Pelajar', 'https://www.utmspace.edu.my/smp/results 2/5',
+  'Kursus Gred Kredit Mata Nilai', 'DEMO2013 - DEMO SEMESTER PENDEK DENGAN NAMA YANG SANGAT PANJANG E 3 0.00',
+  'Semester Ini Semua', 'JKD 3 9', 'GPA 0.00', 'CPA 2.44',
+  '2024/2025 - 1', 'Kursus Gred Kredit Mata Nilai', 'DEMO2013 - DEMO SEMESTER PENDEK DENGAN NAMA YANG SANGAT PANJANG A- 3 11.01',
+  'Semester Ini Semua', 'GPA 3.67', 'CPA 2.94',
+].join('\n');
+
+const realLayoutMarkdown = [
+  '# Keputusan Keseluruhan', '| Maklumat Pelajar |  |', '| --- | --- |', '| Nama | DEMO STUDENT |',
+  '| No. Matrik | ' + matric + ' |', '| No. Kad Pengenalan | 000000000000 |',
+  '## 2023/2024 - 2', '| Kursus | Gred | Kredit | Mata Nilai |', '| --- | --- | --- | --- |',
+  '| DEMO1013 - ASAS DEMO | A | 3 | 12.00 |', '| DEMO1023 - DEMO LANJUTAN | B+ | 3 | 9.99 |',
+  '|  | Semester Ini | Semua |', '| --- | --- | --- |', '| JKD | 6 | 6 |', '| GPA | 3.67 |  |',
+].join('\n');
+
 describe('SMP result parser', () => {
   it('flags a plain-text subject row that appears before any table header', () => {
     const markdown = [
@@ -13,5 +37,48 @@ describe('SMP result parser', () => {
     const preview = parseSmpPreview(markdown, matric);
     expect(preview.rows.map(row => row.subjectCode)).toEqual(['DEMO1013']);
     expect(preview.issues).toEqual([{ code: 'UNRECOGNIZED_ROW', source: { page: null, line: 3 } }]);
+  });
+
+  it('reads the real SMP layout as text: "YYYY/YYYY - N" terms, Kursus Gred Kredit Mata Nilai rows, totals and page footers', () => {
+    const preview = parseSmpPreview(realLayoutText, matric);
+    expect(preview.rows.map(row => [row.subjectCode, row.academicYear, row.semesterNo, row.gradeOnPdf, row.creditsOnPdf])).toEqual([
+      ['DEMO1013', '2023/2024', 2, 'A', 3],
+      ['DEMO1023', '2023/2024', 2, 'B+', 3],
+      ['DEMO2013', '2023/2024', 3, 'E', 3],
+      ['DEMO2013', '2024/2025', 1, 'A-', 3],
+    ]);
+    expect(preview.issues).toEqual([]);
+  });
+
+  it('reads the real SMP layout as Markdown tables', () => {
+    const preview = parseSmpPreview(realLayoutMarkdown, matric);
+    expect(preview.rows.map(row => [row.subjectCode, row.academicYear, row.semesterNo, row.gradeOnPdf, row.creditsOnPdf])).toEqual([
+      ['DEMO1013', '2023/2024', 2, 'A', 3],
+      ['DEMO1023', '2023/2024', 2, 'B+', 3],
+    ]);
+    expect(preview.issues).toEqual([]);
+  });
+
+  it('reads the real SMP layout when every table cell is on its own line', () => {
+    const cellPerLine = [
+      'Keputusan Keseluruhan', 'Maklumat Pelajar', 'Nama', 'DEMO STUDENT', 'No. Matrik', matric, 'No. Kad', 'Pengenalan', '000000000000',
+      'Program', 'DEMO - SARJANA MUDA DEMO', 'KEPUJIAN', '2023/2024 - 2', 'Kursus', 'Gred', 'Kredit', 'Mata Nilai',
+      'DEMO1013 - ASAS DEMO', 'A', '3', '12.00',
+      '12/7/26, 9:06 AM', 'Sistem Maklumat Pelajar', 'https://www.utmspace.edu.my/smp/results', '1/5', '',
+      'Kursus', 'Gred', 'Kredit', 'Mata Nilai',
+      'DEMO2154 - PENGATURCARAAN BERORENTASIKAN', 'OBJEK', 'A+', '4', '16.00',
+      ' ', 'Semester Ini', 'Semua', 'JKD', '7', '7', 'GPA', '4.00', 'CPA', '4.00',
+      '12/7/26, 9:06 AM Sistem Maklumat Pelajar', 'https://www.utmspace.edu.my/smp/results 1/5',
+    ].join('\n');
+    const preview = parseSmpPreview(cellPerLine, matric);
+    expect(preview.rows.map(row => [row.subjectCode, row.academicYear, row.semesterNo, row.gradeOnPdf, row.creditsOnPdf])).toEqual([
+      ['DEMO1013', '2023/2024', 2, 'A', 3],
+      ['DEMO2154', '2023/2024', 2, 'A+', 4],
+    ]);
+    expect(preview.issues).toEqual([]);
+  });
+
+  it('still refuses a PDF for another matric number', () => {
+    expect(() => parseSmpPreview(realLayoutText, 'SX999999OTHER9')).toThrow(/matric/i);
   });
 });

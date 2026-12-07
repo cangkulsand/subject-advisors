@@ -58,19 +58,57 @@ function documentConflicts(rows: ResultCandidate[]): Set<string> {
   return conflicts;
 }
 
-function assess(row: ResultCandidate, grade: string, context: ImportContext, rules: GradeRules, conflicts: Set<string>):
+type RowPlan = 'DATED' | 'UNDATED' | 'SUPERSEDED';
+
+function semesterOf(row: ResultCandidate, context: ImportContext) {
+  return context.semesters.find(item => item.academicYear === row.academicYear && item.semesterNo === row.semesterNo);
+}
+
+/**
+ * The app may not have the past semesters an SMP transcript lists. When any attempt of a subject is
+ * in such a semester, only the subject's latest attempt is imported (dated if its semester exists,
+ * otherwise undated like a manual record) and older attempts are marked SUPERSEDED. When every
+ * attempt's semester exists, each attempt is imported with its own semester.
+ */
+function planRows(rows: ResultCandidate[], context: ImportContext): RowPlan[] {
+  const plans: RowPlan[] = rows.map(row => (semesterOf(row, context) ? 'DATED' : 'UNDATED'));
+  const bySubject = new Map<string, number[]>();
+  rows.forEach((row, index) => bySubject.set(row.subjectCode, [...(bySubject.get(row.subjectCode) ?? []), index]));
+  for (const indexes of bySubject.values()) {
+    if (indexes.every(index => plans[index] === 'DATED')) continue;
+    const latest = indexes.reduce((best, index) => {
+      const a = rows[index]!, b = rows[best]!;
+      return a.academicYear > b.academicYear || (a.academicYear === b.academicYear && a.semesterNo > b.semesterNo) ? index : best;
+    });
+    for (const index of indexes) if (index !== latest) plans[index] = 'SUPERSEDED';
+  }
+  return plans;
+}
+
+function assess(row: ResultCandidate, grade: string, context: ImportContext, rules: GradeRules, conflicts: Set<string>, plan: RowPlan):
   { state: ImportRowState; record?: ImportRecord } {
   if (conflicts.has(attemptKey(row))) return { state: 'PDF_CONFLICT' };
   const subjects = context.subjects.filter(subject => subject.subjectCode.toUpperCase() === row.subjectCode);
   const subject = subjects.length === 1 ? subjects[0] : undefined;
   if (!subject) return { state: 'SUBJECT_NOT_FOUND' };
-  const semester = context.semesters.find(item => item.academicYear === row.academicYear && item.semesterNo === row.semesterNo);
-  if (!semester) return { state: 'SEMESTER_NOT_FOUND' };
+  if (plan === 'SUPERSEDED') return { state: 'SUPERSEDED' };
   if (row.creditsOnPdf !== subject.creditHours) return { state: 'CREDIT_MISMATCH' };
   const status = rules.get(grade);
   if (!status) return { state: 'GRADE_UNRECOGNIZED' };
   const recognizedCredits = status === 'COMPLETED' ? subject.creditHours : 0;
   const prior = context.records.filter(item => item.subjectId === subject.subjectId);
+  if (plan === 'UNDATED') {
+    if (prior.some(item => item.semesterId !== null)) return { state: 'SAVED_CONFLICT' };
+    const saved = prior.find(item => item.semesterId === null);
+    if (saved) {
+      const savedGrade = saved.grade?.trim().toUpperCase();
+      const same = saved.status === status && saved.recognizedCredits === recognizedCredits && (!savedGrade || savedGrade === grade);
+      return { state: same ? 'ALREADY_SAVED' : 'SAVED_CONFLICT' };
+    }
+    return { state: 'READY', record: { subjectId: subject.subjectId, semesterId: null, status, grade, recognizedCredits } };
+  }
+  const semester = semesterOf(row, context);
+  if (!semester) return { state: 'SEMESTER_NOT_FOUND' };
   const dated = prior.find(item => item.semesterId === semester.semesterId);
   if (dated) {
     const same = dated.status === status && dated.grade?.trim().toUpperCase() === grade && dated.recognizedCredits === recognizedCredits;
@@ -113,13 +151,14 @@ export function createSmpImportService(env: SmpImportBindings, query: Query, tra
         throw new P001Error(422, 'IMPORT_TOO_MANY_ROWS', 'This PDF contains too many rows or review issues.');
       }
       const conflicts = documentConflicts(parsed.rows);
+      const plans = planRows(parsed.rows, current);
       const token = await createImportToken(secret, {
         userId, studentId: current.studentId, curriculumId: current.curriculumId,
         profileVersion: current.profileVersion, rows: parsed.rows,
       });
       return {
         token, issues: parsed.issues, allowedGrades: [...rules.keys()],
-        rows: parsed.rows.map((row, id) => ({ ...row, id, state: assess(row, row.gradeOnPdf, current, rules, conflicts).state })),
+        rows: parsed.rows.map((row, id) => ({ ...row, id, state: assess(row, row.gradeOnPdf, current, rules, conflicts, plans[id]!).state })),
       };
     },
     async confirm(userId, token, selection) {
@@ -132,12 +171,13 @@ export function createSmpImportService(env: SmpImportBindings, query: Query, tra
           throw new P001Error(409, 'IMPORT_PROFILE_CHANGED', 'Your academic profile changed. Read the PDF again.');
         }
         const rules = rulesFor(context);
+        const plans = planRows(snapshot.rows, context);
         const inserts: ImportRecord[] = [];
         let skipped = 0;
         for (const item of selection) {
           const row = snapshot.rows[item.id];
           if (!row) throw new P001Error(400, 'INVALID_IMPORT_SELECTION', 'Select rows from the current preview.');
-          const decision = assess(row, item.grade ?? row.gradeOnPdf, context, rules, conflicts);
+          const decision = assess(row, item.grade ?? row.gradeOnPdf, context, rules, conflicts, plans[item.id]!);
           if (decision.state === 'ALREADY_SAVED') { skipped++; continue; }
           if (!decision.record) {
             throw new P001Error(409, 'IMPORT_ROW_CONFLICT', row.subjectCode + ' cannot be saved. Review the PDF and your current records.');

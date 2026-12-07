@@ -111,14 +111,42 @@ describe('UC26 import from the conversion boundary through confirmation', () => 
     expect(insert).not.toHaveBeenCalled();
   });
 
-  it('keeps conflicts with undated manual records and unknown semesters out of the import', async () => {
+  it('keeps conflicts with undated manual records out of the import', async () => {
     const { service, context, insert } = fixture();
-    context.records.push({ subjectId: 9, semesterId: null, status: 'COMPLETED', grade: null, recognizedCredits: 3 });
-    context.semesters.pop();
+    context.records.push({ subjectId: 9, semesterId: null, status: 'FAILED', grade: null, recognizedCredits: 0 });
     const preview = await service.preview(user, pdf());
-    expect(preview.rows.map(row => row.state)).toEqual(['UNDATED_CONFLICT', 'SEMESTER_NOT_FOUND']);
+    expect(preview.rows.map(row => row.state)).toEqual(['UNDATED_CONFLICT', 'UNDATED_CONFLICT']);
     await expect(service.confirm(user, preview.token, [{ id: 0 }])).rejects.toMatchObject({ code: 'IMPORT_ROW_CONFLICT' });
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('saves a past result the app has no semester for as undated, using only the latest attempt', async () => {
+    const { service, context, insert } = fixture();
+    context.semesters = [];
+    const preview = await service.preview(user, pdf());
+    expect(preview.rows.map(row => row.state)).toEqual(['SUPERSEDED', 'READY']);
+    await expect(service.confirm(user, preview.token, [{ id: 0 }])).rejects.toMatchObject({ code: 'IMPORT_ROW_CONFLICT' });
+    expect(await service.confirm(user, preview.token, [{ id: 1 }])).toEqual({ inserted: 1, skipped: 0 });
+    expect(insert).toHaveBeenCalledWith([{ subjectId: 9, semesterId: null, status: 'COMPLETED', grade: 'B+', recognizedCredits: 3 }]);
+    expect((await service.preview(user, pdf())).rows.map(row => row.state)).toEqual(['SUPERSEDED', 'ALREADY_SAVED']);
+  });
+
+  it('treats a matching undated manual record without a grade as already saved, and a different one as a conflict', async () => {
+    const { service, context } = fixture();
+    context.semesters = [];
+    context.records.push({ subjectId: 9, semesterId: null, status: 'COMPLETED', grade: null, recognizedCredits: 3 });
+    expect((await service.preview(user, pdf())).rows.map(row => row.state)).toEqual(['SUPERSEDED', 'ALREADY_SAVED']);
+    context.records[0] = { subjectId: 9, semesterId: null, status: 'EXEMPTED', grade: null, recognizedCredits: 3 };
+    expect((await service.preview(user, pdf())).rows.map(row => row.state)).toEqual(['SUPERSEDED', 'SAVED_CONFLICT']);
+  });
+
+  it('keeps the latest attempt dated when its semester exists and marks older past attempts as replaced', async () => {
+    const { service, context, insert } = fixture();
+    context.semesters = [{ semesterId: 17, academicYear: '2024/2025', semesterNo: 2 }];
+    const preview = await service.preview(user, pdf());
+    expect(preview.rows.map(row => row.state)).toEqual(['SUPERSEDED', 'READY']);
+    await service.confirm(user, preview.token, [{ id: 1 }]);
+    expect(insert).toHaveBeenCalledWith([{ subjectId: 9, semesterId: 17, status: 'COMPLETED', grade: 'B+', recognizedCredits: 3 }]);
   });
 
   it('blocks duplicate selections and invalid upload requests', async () => {

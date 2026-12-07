@@ -16,6 +16,7 @@ const rowMessages: Record<ImportRowState, string> = {
   UNDATED_CONFLICT: 'Already added by hand without a semester',
   SAVED_CONFLICT: 'A different result is saved for this semester',
   PDF_CONFLICT: 'Listed twice in the PDF with different results',
+  SUPERSEDED: 'Older attempt. The latest result is used.',
 };
 const issueMessages: Record<ImportPreview['issues'][number]['code'], string> = {
   UNRECOGNIZED_ROW: "Couldn't read a row",
@@ -26,7 +27,7 @@ const issueMessages: Record<ImportPreview['issues'][number]['code'], string> = {
 
 function pillClass(state: ImportRowState, fixed: boolean): string {
   if (state === 'READY' || fixed) return 'subject-records-table__status--completed';
-  if (state === 'ALREADY_SAVED') return 'subject-records-table__status--not_recorded';
+  if (state === 'ALREADY_SAVED' || state === 'SUPERSEDED') return 'subject-records-table__status--not_recorded';
   return 'subject-records-table__status--withdrawn';
 }
 

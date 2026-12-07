@@ -16,7 +16,8 @@ export interface ImportContext {
 
 export interface ImportRecord {
   subjectId: number;
-  semesterId: number;
+  /** Null when the result is from a semester the app does not have; saved like a manual (undated) record. */
+  semesterId: number | null;
   status: RecordStatus;
   grade: string;
   recognizedCredits: number;

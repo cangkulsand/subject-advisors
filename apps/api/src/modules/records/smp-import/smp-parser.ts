@@ -44,6 +44,13 @@ const matricLabel = /^(?:no\.?\s*matrik|nombor matrik|matric(?:ulation)?\s*(?:no
 const subjectCodePattern = /^(?=[A-Z0-9]*\d)[A-Z][A-Z0-9]{2,14}$/;
 const compactHeader = /^(?:kod (?:kursus|subjek) (?:nama (?:kursus|subjek) )?(?:jam )?kredit gred|subject code (?:subject name )?credits grade)$/i;
 const compactRow = /^([A-Z][A-Z0-9]{2,14})\s+(?:.*?\s+)?(\d{1,3})\s+([A-Z][A-Z0-9+-]{0,4})$/i;
+// Real SMP export: "2023/2024 - 2", "Kursus Gred Kredit Mata Nilai", "SECD2613 - NAME A 3 12.00".
+const smpTerm = /^(\d{4})\s*\/\s*(\d{4})\s*-\s*([1-3])$/;
+const smpHeader = /^kursus gred kredit(?: mata nilai)?$/i;
+const smpRow = /^([A-Z][A-Z0-9]{2,14})\s+-\s+.*?\s+([A-Z][A-Z0-9+-]{0,4})\s+(\d{1,3})(?:\s+\d+(?:\.\d+)?)?$/i;
+// Semester totals after each table, and the browser's print header and footer on every page.
+const totalsLine = /^(?:semester ini\b|(?:jkd|jkk|jmn|gpa|cpa)\b)/i;
+const printLine = /^(?:\d{1,2}\/\d{1,2}\/\d{2,4},\s*\d{1,2}:\d{2}|https?:\/\/|sistem maklumat pelajar$|\d{1,3}\/\d{1,3}$)/i;
 
 interface Term {
   academicYear: string;
@@ -75,21 +82,70 @@ function tableCells(line: string): string[] | null {
 
 function readHeader(cells: string[]): TableColumns | null {
   const labels = cells.map(cell => cell.toLowerCase().replace(/\s+/g, ' '));
-  const subjectCode = labels.findIndex(label => /^(?:kod (?:kursus|subjek)|subject code)$/.test(label));
+  const subjectCode = labels.findIndex(label => /^(?:kod (?:kursus|subjek)|subject code|kursus|course)$/.test(label));
   const credits = labels.findIndex(label => /^(?:kredit|jam kredit|credits|credit hours)$/.test(label));
   const grade = labels.findIndex(label => /^(?:gred|grade)$/.test(label));
   if ([subjectCode, credits, grade].includes(-1)) return null;
   return { width: labels.length, subjectCode, credits, grade };
 }
 
-function readRow(line: string, columns: TableColumns | 'compact'): [string, string, string] | null {
+function readRow(line: string, columns: TableColumns | 'compact' | 'smp'): [string, string, string] | null {
+  if (columns === 'smp') {
+    const match = smpRow.exec(line);
+    return match ? [match[1]!, match[3]!, match[2]!] : null;
+  }
   if (columns === 'compact') {
     const match = compactRow.exec(line);
     return match ? [match[1]!, match[2]!, match[3]!] : null;
   }
   const cells = tableCells(line);
   if (!cells || cells.length !== columns.width) return null;
-  return [cells[columns.subjectCode]!, cells[columns.credits]!, cells[columns.grade]!];
+  // A "Kursus" cell holds "CODE - NAME"; keep the code.
+  const code = cells[columns.subjectCode]!.split(/\s+-\s+|\s+/, 1)[0]!;
+  return [code, cells[columns.credits]!, cells[columns.grade]!];
+}
+
+const cellGrade = /^[A-Z][A-Z0-9+-]{0,4}$/;
+const cellInteger = /^\d{1,3}$/;
+const cellPoints = /^\d+\.\d+$/;
+
+/**
+ * PDF text layers often put each table cell on its own line ("No. Matrik", then the value;
+ * "CODE - NAME", then grade, credits and points). Join those cells back into one line each.
+ * Markdown table rows are left as they are.
+ */
+function joinCellLines(markdown: string): string[] {
+  const lines = markdown.split(/\r?\n/);
+  const at = (index: number) => (lines[index] ?? '').trim();
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = at(i);
+    if (line.includes('|')) { out.push(lines[i]!); continue; }
+    if (/^(?:no\.?\s*matrik|nombor matrik)$/i.test(line) && at(i + 1)) {
+      out.push(line + ' ' + at(i + 1));
+      i += 1;
+      continue;
+    }
+    if (/^kursus$/i.test(line) && /^gred$/i.test(at(i + 1)) && /^kredit$/i.test(at(i + 2))) {
+      const points = /^mata nilai$/i.test(at(i + 3));
+      out.push('Kursus Gred Kredit' + (points ? ' Mata Nilai' : ''));
+      i += points ? 3 : 2;
+      continue;
+    }
+    if (/^[A-Z][A-Z0-9]{2,14}\s+-\s+\S/i.test(line)) {
+      // The subject name may wrap onto following lines before the grade cell.
+      const j = [i + 1, i + 2, i + 3].find(k => cellGrade.test(at(k)) && cellInteger.test(at(k + 1)));
+      if (j !== undefined) {
+        const name = [line, ...lines.slice(i + 1, j).map(part => part.trim())].join(' ');
+        const withPoints = cellPoints.test(at(j + 2));
+        out.push([name, at(j), at(j + 1), ...(withPoints ? [at(j + 2)] : [])].join(' '));
+        i = withPoints ? j + 2 : j + 1;
+        continue;
+      }
+    }
+    out.push(lines[i]!);
+  }
+  return out;
 }
 
 export function parseSmpPreview(markdown: string, expectedMatricNo: string): SmpPreview {
@@ -104,12 +160,12 @@ export function parseSmpPreview(markdown: string, expectedMatricNo: string): Smp
   const firstAttempts = new Map<string, ResultCandidate>();
   let page: number | null = null;
   let term: Term | null = null;
-  let columns: TableColumns | 'compact' | null = null;
+  let columns: TableColumns | 'compact' | 'smp' | null = null;
   let foundTitle = false;
   let foundHeader = false;
   let invalidMatricLabel = false;
 
-  for (const [index, original] of markdown.split(/\r?\n/).entries()) {
+  for (const [index, original] of joinCellLines(markdown).entries()) {
     const line = original.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*|__/g, '').trim();
     if (!line || /^[-:\s|]+$/.test(line)) continue;
     const pageHeading = /^page\s+(\d+)$/i.exec(line);
@@ -118,30 +174,45 @@ export function parseSmpPreview(markdown: string, expectedMatricNo: string): Smp
       continue;
     }
     const source = { page, line: index + 1 };
-    if (titlePattern.test(line)) {
+    const cells = tableCells(line);
+    // Text of a Markdown table row without the pipes, for label lines such as "| No. Matrik | X |".
+    const plain = cells ? cells.filter(Boolean).join(' ') : line;
+    if (printLine.test(plain)) continue;
+    if (totalsLine.test(plain)) {
+      columns = null;
+      continue;
+    }
+    if (titlePattern.test(plain)) {
       foundTitle = true;
       continue;
     }
-    if (matricLabel.test(line)) {
-      const value = normalizeMatric(line.replace(matricLabel, '').replace(/^\s*[:\-]?\s*/, ''));
+    if (matricLabel.test(plain)) {
+      const value = normalizeMatric(plain.replace(matricLabel, '').replace(/^\s*[:\-]?\s*/, ''));
       if (/^[A-Z0-9]{4,30}$/.test(value)) matricValues.add(value);
       else invalidMatricLabel = true;
       continue;
     }
-    if (/^(?:sesi|session|academic year|semester)\b/i.test(line)) {
-      term = readTerm(line);
+    const smpSession = smpTerm.exec(plain);
+    if (smpSession) {
+      term = Number(smpSession[2]) === Number(smpSession[1]) + 1
+        ? { academicYear: smpSession[1] + '/' + smpSession[2], semesterNo: Number(smpSession[3]) } : null;
       columns = null;
       continue;
     }
-    const cells = tableCells(line);
+    if (/^(?:sesi|session|academic year|semester)\b/i.test(plain)) {
+      term = readTerm(plain);
+      columns = null;
+      continue;
+    }
     const header = cells && readHeader(cells);
-    if (header || compactHeader.test(line.replace(/\s+/g, ' '))) {
-      columns = header || 'compact';
+    const flatLine = line.replace(/\s+/g, ' ');
+    if (header || compactHeader.test(flatLine) || smpHeader.test(flatLine)) {
+      columns = header || (smpHeader.test(flatLine) ? 'smp' : 'compact');
       foundHeader = true;
       continue;
     }
     if (!columns) {
-      const leadingCode = (cells?.[0] ?? line.split(/\s+/, 1)[0] ?? '').toUpperCase();
+      const leadingCode = ((cells?.[0] ?? line).split(/\s+/, 1)[0] ?? '').toUpperCase();
       if (foundTitle && subjectCodePattern.test(leadingCode)) {
         issues.push({ code: 'UNRECOGNIZED_ROW', source });
       }
