@@ -1,6 +1,6 @@
 # S3-P001-003: UC26 reads the real SMP export; past semesters saved undated
 
-- **Status:** MERGED to `main` (2026-12-07); human peer review pending. Not deployed.
+- **Status:** MERGED to `main` (2026-12-07); deployed to prod on 2026-12-07 (Worker version 5f90fc76, `env.AI` bound); human peer review pending. The Import button stays hidden until the `UC26_PREVIEW_SIGNING_KEY` and `UC26_GRADE_RULES` Worker secrets are set.
 - **Owner request (2026-12-07):** the owner supplied a real SMP "Keputusan Keseluruhan" export to check against; past results should be saved undated, using the latest result per subject.
 
 ## What the real export looks like

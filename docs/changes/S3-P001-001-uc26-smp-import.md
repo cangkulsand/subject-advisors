@@ -2,7 +2,7 @@
 
 P001 (Aisar), Sprint 3, UC26 and FR-A6–FR-A10. Baseline cb43e27.
 
-- **Status:** MERGED to `main` (2026-12-07) from branch `P001-SPrint-3---PDF-Result,-AI,-Student-records-update`, with the review fixes in [S3-P001-002](S3-P001-002-uc26-review-fixes.md); human peer review pending. Not deployed. Live acceptance with real SMP PDFs is pending.
+- **Status:** MERGED to `main` (2026-12-07) from branch `P001-SPrint-3---PDF-Result,-AI,-Student-records-update`, with the review fixes in [S3-P001-002](S3-P001-002-uc26-review-fixes.md); deployed to prod on 2026-12-07 (Worker version 5f90fc76, `env.AI` bound); human peer review pending. The Import button stays hidden until the `UC26_PREVIEW_SIGNING_KEY` and `UC26_GRADE_RULES` Worker secrets are set.
 
 ## 1. Plan
 

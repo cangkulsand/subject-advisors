@@ -1,6 +1,6 @@
 # S3-P001-002: UC26 SMP import review fixes (retakes, grade rules, UI/UX)
 
-- **Status:** MERGED to `main` (2026-12-07) together with [S3-P001-001](S3-P001-001-uc26-smp-import.md); human peer review pending. Not deployed.
+- **Status:** MERGED to `main` (2026-12-07) together with [S3-P001-001](S3-P001-001-uc26-smp-import.md); deployed to prod on 2026-12-07 (Worker version 5f90fc76, `env.AI` bound); human peer review pending. The Import button stays hidden until the `UC26_PREVIEW_SIGNING_KEY` and `UC26_GRADE_RULES` Worker secrets are set.
 - **Owner request (2026-12-07):** review Aisar's UC26 branch and make it ready; it should use the Cloudflare AI PDF reader; grades A+ to D+ pass, below fail; UI/UX review by Fable.
 
 ## Review findings
@@ -24,6 +24,9 @@
 - `npm test` 2323 passed (67 database tests skipped); typecheck and lint pass; integration UI 96 pass, including a new 375 px UC26 review check; `check:cloudflare` dry run passes with the `env.AI` binding.
 
 ## Before it goes live
+
+Neon dev data fix (2026-12-07, owner request): 29 `academic_record` rows with grade D or D- saved as COMPLETED were set to FAILED with 0 credits, matching the grade rules (26 mock students, 3 dev test accounts); the old values were backed up before the change.
+
 
 1. Set `UC26_PREVIEW_SIGNING_KEY` (32+ random characters) and `UC26_GRADE_RULES` as Worker secrets. The Import button stays hidden until both are set.
 2. Try a real (anonymised) SMP PDF on the preview Worker.
