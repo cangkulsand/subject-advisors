@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PathwayGraph, PathwayNodeStatus, PathwaySubjectNode } from './contracts';
-import { GROUP_HEADER_HEIGHT, GROUP_PADDING, LEVEL_HEIGHT, NODE_HEIGHT, NODE_WIDTH, groupIndependentSubjects, layoutNodes } from './layout';
+import { GROUP_HEADER_HEIGHT, GROUP_PADDING, LEVEL_HEIGHT, NODE_HEIGHT, NODE_WIDTH, groupIndependentSubjects, layoutNodes, layoutPlannedNodes } from './layout';
 import { buildPathwayEdgeRoutes } from './routing';
 
 const PADDING = 28;
+const GUTTER_WIDTH = 180;
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 2;
 const SATISFIED_STATUSES = new Set<PathwayNodeStatus>(['COMPLETED', 'EXEMPTED']);
@@ -52,7 +53,7 @@ export function Legend() {
   );
 }
 
-export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annotations?: Record<string, { semester: string; baselineSemester?: string; changed: boolean }> }) {
+export function TalentTree({ graph, annotations, plan }: { graph: PathwayGraph; annotations?: Record<string, { semester: string; baselineSemester?: string; changed: boolean }>; plan?: { rowOf: ReadonlyMap<string, number>; rows: { label: string; empty: boolean }[] } }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scale, setScale] = useState<number | null>(null);
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
@@ -61,10 +62,13 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
   const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const graphId = useId();
 
-  const positioned = useMemo(() => layoutNodes(graph.nodes, graph.edges), [graph]);
+  const positioned = useMemo(
+    () => plan ? layoutPlannedNodes(graph.nodes, graph.edges, plan.rowOf) : layoutNodes(graph.nodes, graph.edges),
+    [graph, plan],
+  );
   const nodeById = useMemo(() => new Map(graph.nodes.map(node => [node.id, node])), [graph.nodes]);
   const positionById = useMemo(() => new Map(positioned.map(node => [node.id, node])), [positioned]);
-  const panels = useMemo(() => groupIndependentSubjects(graph.nodes, graph.edges).map(group => {
+  const panels = useMemo(() => plan ? [] : groupIndependentSubjects(graph.nodes, graph.edges).map(group => {
     const positions = group.nodes.map(node => positionById.get(node.id)!);
     const minX = Math.min(...positions.map(node => node.x)) - NODE_WIDTH / 2 - GROUP_PADDING;
     const minY = Math.min(...positions.map(node => node.y)) - NODE_HEIGHT / 2 - GROUP_HEADER_HEIGHT;
@@ -73,22 +77,30 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
       width: Math.max(...positions.map(node => node.x)) + NODE_WIDTH / 2 + GROUP_PADDING - minX,
       height: Math.max(...positions.map(node => node.y)) + NODE_HEIGHT / 2 + GROUP_PADDING - minY,
     };
-  }), [graph.nodes, graph.edges, positionById]);
+  }), [graph.nodes, graph.edges, positionById, plan]);
+  // In plan rows, only links pointing to a later semester can be drawn downwards; the rest stay named in the details panel.
+  const drawnEdges = useMemo(
+    () => plan ? graph.edges.filter(edge => {
+      const source = plan.rowOf.get(edge.source), target = plan.rowOf.get(edge.target);
+      return source !== undefined && target !== undefined && source < target;
+    }) : graph.edges,
+    [graph.edges, plan],
+  );
   const routes = useMemo(
-    () => buildPathwayEdgeRoutes(graph.edges, positioned, { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT, levelHeight: LEVEL_HEIGHT }),
-    [graph.edges, positioned],
+    () => buildPathwayEdgeRoutes(drawnEdges, positioned, { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT, levelHeight: LEVEL_HEIGHT }),
+    [drawnEdges, positioned],
   );
 
   const bounds = useMemo(() => {
     if (!positioned.length) return { minX: 0, minY: 0, width: 1, height: 1 };
     const routeXs = [...routes.values()].flatMap(route => route.segments.flatMap(segment => [segment.x1, segment.x2]));
     const routeYs = [...routes.values()].flatMap(route => route.segments.flatMap(segment => [segment.y1, segment.y2]));
-    const minX = Math.min(...positioned.map(node => node.x - NODE_WIDTH / 2), ...routeXs, ...panels.map(panel => panel.x)) - PADDING;
+    const minX = Math.min(...positioned.map(node => node.x - NODE_WIDTH / 2), ...routeXs, ...panels.map(panel => panel.x)) - PADDING - (plan ? GUTTER_WIDTH : 0);
     const maxX = Math.max(...positioned.map(node => node.x + NODE_WIDTH / 2), ...routeXs, ...panels.map(panel => panel.x + panel.width)) + PADDING;
-    const minY = Math.min(...positioned.map(node => node.y - NODE_HEIGHT / 2), ...routeYs, ...panels.map(panel => panel.y)) - PADDING;
-    const maxY = Math.max(...positioned.map(node => node.y + NODE_HEIGHT / 2), ...routeYs, ...panels.map(panel => panel.y + panel.height)) + PADDING;
+    const minY = Math.min(...positioned.map(node => node.y - NODE_HEIGHT / 2), ...routeYs, ...panels.map(panel => panel.y), ...(plan ? [-LEVEL_HEIGHT / 2] : [])) - PADDING;
+    const maxY = Math.max(...positioned.map(node => node.y + NODE_HEIGHT / 2), ...routeYs, ...panels.map(panel => panel.y + panel.height), ...(plan ? [(plan.rows.length - 1) * LEVEL_HEIGHT + LEVEL_HEIGHT / 2] : [])) + PADDING;
     return { minX, minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
-  }, [positioned, routes, panels]);
+  }, [positioned, routes, panels, plan]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -100,7 +112,10 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
     return () => observer.disconnect();
   }, []);
 
-  const fitScale = Math.max(MIN_SCALE, Math.min(1, (viewport.width - 24) / bounds.width, (viewport.height - 24) / bounds.height));
+  // Plan rows are tall on purpose: fit the width and let the canvas scroll through the semesters.
+  const fitScale = plan
+    ? Math.max(MIN_SCALE, Math.min(1, (viewport.width - 24) / bounds.width))
+    : Math.max(MIN_SCALE, Math.min(1, (viewport.width - 24) / bounds.width, (viewport.height - 24) / bounds.height));
   const displayedScale = scale ?? fitScale;
 
   const selected = selectedId ? nodeById.get(selectedId) : undefined;
@@ -121,8 +136,8 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
 
   const orderedEdges = useMemo(() => {
     const priority = (source: string, target: string) => focusSet?.has(source) && focusSet.has(target) ? 1 : 0;
-    return [...graph.edges].sort((a, b) => priority(a.source, a.target) - priority(b.source, b.target));
-  }, [graph.edges, focusSet]);
+    return [...drawnEdges].sort((a, b) => priority(a.source, a.target) - priority(b.source, b.target));
+  }, [drawnEdges, focusSet]);
 
   function zoom(delta: number) {
     setScale(Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number((displayedScale + delta).toFixed(2)))));
@@ -192,7 +207,7 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
           height={bounds.height * displayedScale}
           viewBox={`${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}`}
           role="group"
-          aria-label="Prerequisite talent tree"
+          aria-label={plan ? 'Planned pathway by semester' : 'Prerequisite talent tree'}
         >
           <defs>
             <marker id={`${graphId}-arrow-mandatory`} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
@@ -206,6 +221,18 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
             </marker>
           </defs>
           <g>
+            {plan && plan.rows.map((row, rowIndex) => {
+              const lines = row.label.split(' – ');
+              return (
+                <g key={rowIndex} className="pathway-plan-row" aria-hidden="true">
+                  {rowIndex % 2 === 1 && <rect className="pathway-plan-band" x={bounds.minX} y={rowIndex * LEVEL_HEIGHT - LEVEL_HEIGHT / 2} width={bounds.width} height={LEVEL_HEIGHT} />}
+                  <text className="pathway-plan-row-label" data-row-label={row.label} x={bounds.minX + 14} y={rowIndex * LEVEL_HEIGHT}>
+                    {lines.map((line, lineIndex) => <tspan key={lineIndex} x={bounds.minX + 14} dy={lineIndex === 0 ? (lines.length > 1 ? -6 : 4) : 18}>{line}</tspan>)}
+                  </text>
+                  {row.empty && <text className="pathway-plan-row-empty" x={bounds.minX + GUTTER_WIDTH + 20} y={rowIndex * LEVEL_HEIGHT + 4}>No subjects</text>}
+                </g>
+              );
+            })}
             {panels.map(panel => (
               <g key={panel.key} className="pathway-category-panel" data-subject-group={panel.key} aria-label={`${panel.label}: no configured prerequisite links`}>
                 <rect x={panel.x} y={panel.y} width={panel.width} height={panel.height} rx={4} />
@@ -259,6 +286,7 @@ export function TalentTree({ graph, annotations }: { graph: PathwayGraph; annota
                   key={node.id}
                   className={statusClass + selectedClass + dimmedClass + changedClass}
                   transform={`translate(${x} ${y})`}
+                  data-row={plan ? position.depth : undefined}
                   role="button"
                   tabIndex={0}
                   aria-label={`${node.subjectCode} ${node.subjectName}, ${node.creditHours} credits, ${STATUS_META[node.status].label}${annotation ? `, ${annotation.semester}` : ''}`}

@@ -69,10 +69,10 @@ async function mock(page,state={}){
   const data=path==='/api/me'?{clerkUserId:'user_test',appRole:role,roles,availableRoles,studentProfileState,accessStatus:'ACTIVE',profileState:role==='STUDENT'?studentProfileState:'NOT_APPLICABLE',landingPath:role==='SYSTEM_ADMIN'?'/admin':role==='COORDINATOR'?'/coordinator':state.setup?'/student/setup':'/student'}
    :path==='/api/profile'?(state.setup?null:profile):path==='/api/profile/options'?{learningCentres:[{learningCentreId:1,centreCode:'KL',centreName:'DEMO Kuala Lumpur'},{learningCentreId:2,centreCode:'JB',centreName:'DEMO Johor Bahru'}],curricula:[{curriculumId:1,curriculumVersion:'DEMO',programmeId:1,programmeCode:'DEMO',programmeName:'DEMO',effectiveYear:2022,totalCreditRequired:131}],subjects:[{subjectId:1,subjectCode:'DEMO101',subjectName:'DEMO Subject',creditHours:3,subjectCategory:'CORE'}],currentSemester:{semesterId:1,academicYear:'1001/1002',semesterNo:1,semesterType:'NORMAL'},currentAcademicYear:'1001/1002',semesters:[{semesterId:1,academicYear:'1001/1002',semesterNo:1,semesterType:'NORMAL'}]}
    :path==='/api/academic-records'?[]:path==='/api/semester-offerings'?{currentSemesterId:'1',window:{status:'OPEN',targetSemesterId:'1',selectionOpensAt:null,selectionClosesAt:null,learningCentreName:'KL'},curriculum:{curriculumId:'1',name:'DEMO',programmeName:'DEMO'},subjects:[{subjectId:'102',curriculumSubjectId:'1',code:'DEMO101',name:'DEMO Subject',creditHours:3}],semesters:[{semesterId:'1',academicYear:'1001/1002',semesterNo:1}],selection:{semesterId:'1',curriculumSubjectIds:[]}}
-   :path==='/api/pathway/graph'?{curriculumId:1,curriculumVersion:'DEMO',programmeName:'Fictional demo programme',demo:true,nodes:[
-    {id:'10',subjectCode:'DEMO101',subjectName:'Foundations',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'COMPLETED',grade:'A',recognizedCredits:3},
-    {id:'11',subjectCode:'DEMO201',subjectName:'Applied study',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'REMAINING',grade:null,recognizedCredits:null},
-   ],edges:[{id:'1',source:'10',target:'11',requirementType:'MANDATORY'}]}:{};
+   :path==='/api/pathway/graph'?(state.pathway??{curriculumId:1,curriculumVersion:'DEMO',programmeName:'Fictional demo programme',demo:true,nodes:[
+    {id:'1',subjectCode:'DEMO101',subjectName:'Foundations',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'COMPLETED',grade:'A',recognizedCredits:3},
+    {id:'2',subjectCode:'DEMO201',subjectName:'Applied study',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'REMAINING',grade:null,recognizedCredits:null},
+   ],edges:[{id:'1',source:'1',target:'2',requirementType:'MANDATORY'}]}):{};
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})});
  });
  return state;
@@ -357,7 +357,7 @@ try{
   const overview=page.locator('.planning-overview');await overview.getByText('You could finish in',{exact:true}).waitFor();
   await overview.getByRole('heading',{name:'2028/2029 – Semester 3 (Short Semester)',exact:true}).waitFor();
   await overview.getByText('0 / 21 credits earned · 21 credits in this plan',{exact:true}).waitFor();
-  const timeline=page.getByRole('list',{name:'Your plan timeline',exact:true});
+  const timeline=page.getByRole('list',{name:'Initial plan timeline',exact:true});
   assert.equal(await timeline.getByRole('listitem').count(),8);
   await timeline.getByRole('listitem').last().getByText('Finish',{exact:true}).waitFor();
   const first=timeline.getByRole('listitem').first();assert.match(await first.getAttribute('aria-label'),/, next semester$/);
@@ -386,7 +386,7 @@ try{
    const bounds=await region.boundingBox();assert.ok(bounds);
    const size=await region.evaluate(element=>({scrollWidth:element.scrollWidth,clientWidth:element.clientWidth}));
    assert.ok(size.scrollWidth<=size.clientWidth+1,'timeline should not scroll on desktop '+JSON.stringify(size));
-   for(const label of ['Your plan timeline','With your changes timeline']){
+   for(const label of ['Initial plan timeline','With your changes timeline']){
     const box=await page.getByRole('list',{name:label,exact:true}).locator('.is-finish').boundingBox();
     assert.ok(box&&box.x>=bounds.x-1&&box.x+box.width<=bounds.x+bounds.width+1,label+' finish is visible');
    }
@@ -781,6 +781,119 @@ try{
   assert.ok(state.requests.every(request=>request.method==='GET'));
   await clickStudentLink(page,'Records');await page.waitForURL('**/student/records');
  });
+ await check('Pathway shows Study Plan placement without a change note on the base plan',async page=>{
+  await mock(page);await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  await page.getByRole('button',{name:'DEMO201 Applied study, 3 credits, Remaining'}).click();
+  const details=page.getByRole('complementary',{name:'Selected subject details'});
+  await details.getByText('In this plan',{exact:true}).waitFor();await details.getByText('2027/2028 – Semester 1',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'DEMO101 Foundations, 3 credits, Completed',exact:true}).click();await details.getByText('DEMO101',{exact:true}).waitFor();
+  assert.equal(await details.getByText('In this plan',{exact:true}).count(),0,'a completed subject is never annotated');
+  assert.equal(await page.locator('.pathway-node.is-changed').count(),0);
+  assert.equal(await page.locator('.pathway-plan-note').count(),0);
+  await page.getByText('From your saved records and Study Plan. Not official.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Switch to list view'}).click();
+  const items=page.getByRole('list',{name:'Curriculum subjects'}).getByRole('listitem');
+  await items.nth(0).getByText('Foundations').waitFor();assert.equal(await items.nth(0).getByText('In this plan',{exact:false}).count(),0,'no plan line on a completed list item');
+  await items.nth(1).getByText('In this plan: 2027/2028 – Semester 1',{exact:false}).waitFor();
+ });
+ await check('Pathway flags a saved Study Plan change on graph and list',async page=>{
+  const state=await mock(page,{scenario:{changes:[{kind:'PLACE',curriculumSubjectId:2,semesterId:24}],savedAt:'2026-11-17T02:00:00.000Z'}});
+  await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  const note=page.locator('.pathway-plan-note');await note.getByText('Showing your Study Plan changes.',{exact:false}).waitFor();
+  await note.getByRole('link',{name:'Open Study Plan',exact:true}).waitFor();
+  await page.locator('.pathway-node.is-changed').first().waitFor();
+  await page.getByRole('button',{name:'DEMO201 Applied study, 3 credits, Remaining'}).click();
+  const details=page.getByRole('complementary',{name:'Selected subject details'});
+  await details.getByText('In this plan',{exact:true}).waitFor();await details.getByText('2027/2028 – Semester 2',{exact:true}).waitFor();
+  await details.getByText('Was',{exact:true}).waitFor();await details.getByText('2027/2028 – Semester 1',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Switch to list view'}).click();
+  const list=page.getByRole('list',{name:'Curriculum subjects'});await list.locator('.pathway-changed-badge').first().waitFor();
+  await list.getByText('In this plan: 2027/2028 – Semester 2 (was 2027/2028 – Semester 1)',{exact:false}).waitFor();
+  assert.ok(state.requests.every(request=>request.method==='GET'),'pathway stays read-only');
+ });
+ await check('Pathway flags a Study Plan subject postponed by a stored semester limit',async page=>{
+  await page.addInitScript(([key,value])=>localStorage.setItem(key,value),['subject-advisors:planning-loads:'+PLAN_TOKEN,JSON.stringify({'2026/2027-2':0})]);
+  await mock(page);await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  await page.locator('.pathway-plan-note').waitFor();
+  await page.locator('.pathway-node.is-changed').first().waitFor();
+ });
+ await check('Pathway still renders when the Study Plan cannot load',async page=>{
+  await mock(page,{planFail:true});await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  await page.getByRole('button',{name:'DEMO101 Foundations, 3 credits, Completed'}).waitFor();
+  assert.equal(await page.getByRole('alert').count(),0);assert.equal(await page.locator('.pathway-plan-note').count(),0);
+  assert.equal(await page.getByRole('group',{name:'Graph layout'}).count(),0);
+ });
+ await check('Pathway My plan lays subjects out in semester rows',async page=>{
+  await mock(page);await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  const group=page.getByRole('group',{name:'Graph layout'});await group.waitFor();
+  await group.getByRole('button',{name:'My plan',exact:true}).click();
+  await page.locator('svg[aria-label="Planned pathway by semester"]').waitFor();
+  await page.locator('[data-row-label="Done"]').waitFor();await page.locator('[data-row-label="2027/2028 – Semester 1"]').waitFor();
+  await page.locator('.pathway-plan-note').getByText('Your suggested Study Plan, by semester.',{exact:false}).waitFor();
+  const done=await page.getByRole('button',{name:'DEMO101 Foundations, 3 credits, Completed',exact:true}).getAttribute('data-row');
+  const next=await page.getByRole('button',{name:'DEMO201 Applied study, 3 credits, Remaining'}).getAttribute('data-row');
+  assert.equal(done,'0');assert.ok(Number(next)>0,'the remaining subject sits on a later row');
+  assert.ok(await page.locator('[data-edge-id]').count()>=1,'the prerequisite arrow still connects the rows');
+  await shot(page,'pathway-myplan-1440-base');
+  await group.getByRole('button',{name:'Curriculum map',exact:true}).click();
+  await page.locator('svg[aria-label="Prerequisite talent tree"]').waitFor();assert.equal(await page.locator('[data-row-label]').count(),0);
+ },1440);
+ await check('Pathway My plan moves a changed subject to its new semester row',async page=>{
+  await mock(page,{scenario:{changes:[{kind:'PLACE',curriculumSubjectId:2,semesterId:24}],savedAt:'2026-11-17T02:00:00.000Z'}});
+  await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  await page.getByRole('group',{name:'Graph layout'}).getByRole('button',{name:'My plan',exact:true}).click();
+  await page.locator('[data-row-label="2027/2028 – Semester 2"]').waitFor();
+  const node=page.getByRole('button',{name:'DEMO201 Applied study, 3 credits, Remaining'});await node.waitFor();
+  assert.ok(await node.getAttribute('class').then(name=>name?.includes('is-changed')),'the moved subject is flagged');
+  assert.ok(await page.locator('[data-edge-id]').count()>=1,'the arrow follows the subject to its new row');
+  await node.click();await shot(page,'pathway-myplan-1440-changed');
+ },1440);
+ await check('Pathway My plan shows a limit-postponed subject in a later row',async page=>{
+  await page.addInitScript(([key,value])=>localStorage.setItem(key,value),['subject-advisors:planning-loads:'+PLAN_TOKEN,JSON.stringify({'2026/2027-2':0})]);
+  await mock(page);await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  await page.getByRole('group',{name:'Graph layout'}).getByRole('button',{name:'My plan',exact:true}).click();
+  await page.locator('[data-row-label="2027/2028 – Semester 2"]').waitFor();
+  await page.locator('.pathway-node.is-changed').first().waitFor();
+ });
+ await check('Pathway My plan fits a 375 phone',async page=>{
+  await mock(page,{scenario:{changes:[{kind:'PLACE',curriculumSubjectId:2,semesterId:24}],savedAt:'2026-11-17T02:00:00.000Z'}});
+  await page.goto(base+'/student/pathway');await page.getByRole('group',{name:'Graph layout'}).getByRole('button',{name:'My plan',exact:true}).click();
+  await page.locator('.pathway-node.is-changed').first().waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'no page overflow');
+  await shot(page,'pathway-myplan-375');
+ },375);
+ await check('Pathway My plan stays readable in dark mode',async page=>{
+  await page.addInitScript(()=>localStorage.setItem('subject-advisors-theme','dark'));
+  await mock(page,{scenario:{changes:[{kind:'PLACE',curriculumSubjectId:2,semesterId:24}],savedAt:'2026-11-17T02:00:00.000Z'}});
+  await page.goto(base+'/student/pathway');await page.locator('.student-dark').waitFor();
+  await page.getByRole('group',{name:'Graph layout'}).getByRole('button',{name:'My plan',exact:true}).click();
+  await page.locator('.pathway-node.is-changed').first().waitFor();
+  await shot(page,'pathway-myplan-dark');
+ });
+ await check('Pathway My plan review screenshots with a fuller graph',async page=>{
+  const node=(id,code,name,status,extra={})=>({id,subjectCode:code,subjectName:name,creditHours:3,isCompulsory:true,subjectCategory:'CORE',status,grade:null,recognizedCredits:null,...extra});
+  const rich={curriculumId:1,curriculumVersion:'DEMO',programmeName:'Fictional demo programme',demo:true,nodes:[
+   node('8','DEML1112','Integrity course','COMPLETED',{grade:'A',recognizedCredits:2}),
+   node('1','DEMA1013','Foundations','ELIGIBLE'),node('2','DEMA2013','Applied study','REMAINING'),node('3','DEMA3013','Capstone','LOCKED'),
+   node('4','DEMB1013','Studio one','REMAINING'),node('5','DEME1013','Elective one','REMAINING',{isCompulsory:false,subjectCategory:'ELECTIVE_E1'}),
+   node('7','DEME3013','Elective three','REMAINING',{isCompulsory:false,subjectCategory:'ELECTIVE_E1'}),
+   node('9','DEML2122','Service course','REMAINING'),node('10','DEML3132','Graduation course','LOCKED'),
+  ],edges:[
+   {id:'e0',source:'8',target:'1',requirementType:'MANDATORY'},{id:'e1',source:'1',target:'2',requirementType:'MANDATORY'},{id:'e2',source:'2',target:'3',requirementType:'MANDATORY'},
+   {id:'e3',source:'4',target:'5',requirementType:'COREQUISITE'},{id:'e4',source:'8',target:'9',requirementType:'MANDATORY'},{id:'e5',source:'9',target:'10',requirementType:'MANDATORY'},
+  ]};
+  await mock(page,{pathway:rich});await page.goto(base+'/student/pathway');await page.getByRole('heading',{name:'Academic pathway',exact:true}).waitFor();
+  await page.getByRole('group',{name:'Graph layout'}).getByRole('button',{name:'My plan',exact:true}).click();
+  await page.locator('[data-row-label="Done"]').waitFor();
+  await page.waitForFunction(()=>Number(document.querySelector('[aria-label="Zoom level"]').textContent.replace('%',''))>=50,undefined,{timeout:10000});
+  await shot(page,'pathway-myplan-1440-rich-base');
+  await page.getByText('not in your plan',{exact:false}).first().waitFor();
+  const state=await mock(page,{pathway:rich,scenario:{changes:[{kind:'PLACE',curriculumSubjectId:1,semesterId:23}],savedAt:'2026-11-17T02:00:00.000Z'}});
+  await page.reload();await page.getByRole('group',{name:'Graph layout'}).getByRole('button',{name:'My plan',exact:true}).click();
+  const moved=page.getByRole('button',{name:'DEMA1013 Foundations, 3 credits, Eligible'});await moved.waitFor();
+  await moved.click();await shot(page,'pathway-myplan-1440-rich-changed');
+  assert.ok(state.requests.every(request=>request.method==='GET'),'pathway stays read-only');
+ },1440);
  for(const role of ['COORDINATOR','SYSTEM_ADMIN'])await check(role+' cannot open student pathway',async page=>{
   await mock(page,{role});await page.goto(base+'/student/pathway');await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('heading',{name:'Academic pathway',exact:true}).count(),0);
  });
@@ -829,7 +942,7 @@ try{
   const compare=page.getByRole('region',{name:'Effect of your changes'});
   await compare.getByText('Requirement changes',{exact:false}).click();
   const reqTable=compare.getByRole('region',{name:'Requirement comparison'});
-  await reqTable.getByRole('columnheader',{name:'Your plan',exact:true}).waitFor();
+  await reqTable.getByRole('columnheader',{name:'Initial plan',exact:true}).waitFor();
   await reqTable.locator('tbody').getByText('Projected',{exact:false}).first().waitFor();
   await assertReadable(page,'plan requirements');
   await page.unrouteAll({behavior:'ignoreErrors'});

@@ -11,7 +11,7 @@ import type { PlanningClient } from './client';
 import { CheckIcon, SpinnerIcon, WarningIcon } from './icons';
 import { PlanBoard } from './PlanBoard';
 import { PlanOverview } from './PlanOverview';
-import { describeChange, differenceText, restoreChanges, withLoads } from './plan-view';
+import { describeChange, differenceText, planLoadsKey, readStoredLoads, restoreChanges, withLoads } from './plan-view';
 import { SaveQueue, type SaveStatus } from './save-queue';
 import '../../app/typography.css';
 import './planning-page.css';
@@ -65,7 +65,7 @@ function Comparison({ input, scenarioInput, baseline, scenario }: { input: Plann
   return <section className="planning-card" aria-labelledby="planning-compare-heading">
     <h2 id="planning-compare-heading">Effect of your changes</h2>
     <dl className="planning-summary">
-      <div><dt>Your plan</dt><dd>{sideLabel(before, baseline, comparison.baseline)}</dd></div>
+      <div><dt>Initial plan</dt><dd>{sideLabel(before, baseline, comparison.baseline)}</dd></div>
       <div><dt>With changes</dt><dd>{sideLabel(after, scenario, comparison.scenario)}</dd></div>
       <div><dt>Difference</dt><dd className={reliable && comparison.semesterDifference && comparison.semesterDifference > 0 ? 'planning-later' : undefined}>
         {reliable ? differenceText(comparison.semesterDifference) : "Can't compare yet"}</dd></div>
@@ -74,7 +74,7 @@ function Comparison({ input, scenarioInput, baseline, scenario }: { input: Plann
       <summary>Requirement changes</summary>
       <div className="planning-table-scroll" role="region" aria-label="Requirement comparison" tabIndex={0}>
         <table className="planning-table">
-          <thead><tr><th scope="col">Requirement</th><th scope="col">Your plan</th><th scope="col">With changes</th></tr></thead>
+          <thead><tr><th scope="col">Requirement</th><th scope="col">Initial plan</th><th scope="col">With changes</th></tr></thead>
           <tbody>{before.requirements.map(row => {
             const other = afterByKey.get(row.key);
             const cell = (r: RequirementProgress | undefined) => r === undefined ? '—'
@@ -85,7 +85,7 @@ function Comparison({ input, scenarioInput, baseline, scenario }: { input: Plann
       </div>
     </details>
     {comparison.moved.length > 0 && <div className="planning-table-scroll" role="region" aria-label="Subjects that move" tabIndex={0}><table className="planning-table">
-        <thead><tr><th scope="col">Subject</th><th scope="col">Your plan</th><th scope="col">With changes</th></tr></thead>
+        <thead><tr><th scope="col">Subject</th><th scope="col">Initial plan</th><th scope="col">With changes</th></tr></thead>
         <tbody>{comparison.moved.map(m => <tr key={m.curriculumSubjectId} data-subject={m.subjectCode}>
           <th scope="row"><span className="planning-subject-name">{m.subjectName}</span><span className="planning-subject-code">{m.subjectCode}</span></th>
           <td>{m.from ?? 'Not in plan'}</td><td>{m.to ?? 'Not in plan'}</td></tr>)}</tbody></table></div>}
@@ -156,17 +156,7 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
     Promise.all([api.load(controller.signal), api.loadScenario(controller.signal)]).then(([value, saved]) => {
       if (controller.signal.aborted) return;
       const restored = restoreChanges(value, saved);
-      const validLoads: Record<string, number> = {};
-      if (value.baselineVersion !== undefined) {
-        try {
-          const stored = JSON.parse(window.localStorage.getItem(`subject-advisors:planning-loads:${value.baselineVersion}`) ?? '{}') as Record<string, unknown>;
-          for (const limit of value.limits) {
-            const key = `${limit.academicYear}-${limit.semesterNo}`, item = stored[key];
-            if (typeof item === 'number' && Number.isInteger(item) && item >= 0 && item < limit.maxSubjects) validLoads[key] = item;
-          }
-        } catch { /* Invalid or unavailable browser storage leaves the default plan unchanged. */ }
-      }
-      setInput(value); setChanges(restored.changes); setLoads(validLoads);
+      setInput(value); setChanges(restored.changes); setLoads(readStoredLoads(value));
       if (restored.dropped > 0) { setStale(true); queue.push(toSaved(value, restored.changes), value.baselineVersion); }
     }).catch(reason => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
     return () => { controller.abort(); queue.dispose(); queueRef.current = null; };
@@ -177,7 +167,7 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
   useEffect(() => {
     if (input?.baselineVersion === undefined) return;
     try {
-      const key = `subject-advisors:planning-loads:${input.baselineVersion}`;
+      const key = planLoadsKey(input.baselineVersion);
       if (Object.keys(loads).length > 0) window.localStorage.setItem(key, JSON.stringify(loads));
       else window.localStorage.removeItem(key);
     } catch { /* Browser storage is optional; the current session still works. */ }
@@ -221,7 +211,7 @@ export function PlanningPage({ api }: { api: PlanningClient }) {
   };
   const clearLoads = () => {
     if (input?.baselineVersion !== undefined) {
-      try { window.localStorage.removeItem(`subject-advisors:planning-loads:${input.baselineVersion}`); } catch { /* Browser storage is optional. */ }
+      try { window.localStorage.removeItem(planLoadsKey(input.baselineVersion)); } catch { /* Browser storage is optional. */ }
     }
     setLoads({});
   };

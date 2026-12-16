@@ -107,40 +107,7 @@ export function layoutNodes(
     const layers: string[][] = Array.from({ length: maxDepth + 1 }, () => []);
     for (const id of component) layers[depthCache.get(id)!]!.push(id);
     for (const layer of layers) layer.sort((a, b) => (codeById.get(a) ?? '').localeCompare(codeById.get(b) ?? ''));
-
-    // Barycenter ordering: sort each layer by the average position of its
-    // neighbours in the adjacent layer, which reduces arrow crossings.
-    const index = new Map<string, number>();
-    const rebuildIndex = () => {
-      index.clear();
-      for (const layer of layers) layer.forEach((id, i) => index.set(id, i));
-    };
-    rebuildIndex();
-
-    const sortLayer = (layer: string[], neighbours: (id: string) => string[]) => {
-      const barycenter = new Map<string, number>();
-      for (const id of layer) {
-        const adjacent = neighbours(id);
-        barycenter.set(
-          id,
-          adjacent.length === 0
-            ? index.get(id)!
-            : adjacent.reduce((sum, neighbour) => sum + (index.get(neighbour) ?? 0), 0) / adjacent.length,
-        );
-      }
-      layer.sort((a, b) => (barycenter.get(a)! - barycenter.get(b)!) || (codeById.get(a) ?? '').localeCompare(codeById.get(b) ?? ''));
-    };
-
-    for (let pass = 0; pass < 4; pass++) {
-      for (let depth = 1; depth <= maxDepth; depth++) {
-        sortLayer(layers[depth]!, id => (parents.get(id) ?? []).filter(source => componentSet.has(source)));
-        layers[depth]!.forEach((id, i) => index.set(id, i));
-      }
-      for (let depth = maxDepth - 1; depth >= 0; depth--) {
-        sortLayer(layers[depth]!, id => (children.get(id) ?? []).filter(target => componentSet.has(target)));
-        layers[depth]!.forEach((id, i) => index.set(id, i));
-      }
-    }
+    orderLayersByBarycenter(layers, parents, children, componentSet, codeById);
 
     const relativeX = centerLayerPositions(layers, parents, children, componentSet);
     const componentMinX = Math.min(...component.map(id => relativeX.get(id)!));
@@ -179,6 +146,94 @@ export function layoutNodes(
   }
   const positionById = new Map(positioned.map(node => [node.id, node]));
   return nodes.map(node => positionById.get(node.id)!);
+}
+
+/**
+ * Semester-row layout for the "My plan" view: `rowOf` gives each drawn node an
+ * absolute row (y = row × LEVEL_HEIGHT). All drawn nodes form one layered set —
+ * only edges pointing to a later row order them, via the same barycenter and
+ * centring passes as the curriculum map. Nodes without a row are omitted.
+ */
+export function layoutPlannedNodes(
+  nodes: readonly PathwaySubjectNode[],
+  edges: readonly PathwayPrerequisiteEdge[],
+  rowOf: ReadonlyMap<string, number>,
+): PositionedNode[] {
+  const placed = nodes.filter(node => rowOf.has(node.id));
+  if (placed.length === 0) return [];
+
+  const codeById = new Map(placed.map(node => [node.id, node.subjectCode]));
+  const placedIds = new Set(placed.map(node => node.id));
+  const parents = new Map<string, string[]>();
+  const children = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (!placedIds.has(edge.source) || !placedIds.has(edge.target)) continue;
+    if (rowOf.get(edge.source)! >= rowOf.get(edge.target)!) continue;
+    const list = parents.get(edge.target) ?? [];
+    list.push(edge.source);
+    parents.set(edge.target, list);
+    const kids = children.get(edge.source) ?? [];
+    kids.push(edge.target);
+    children.set(edge.source, kids);
+  }
+
+  const maxRow = Math.max(...placed.map(node => rowOf.get(node.id)!));
+  const layers: string[][] = Array.from({ length: maxRow + 1 }, () => []);
+  for (const node of placed) layers[rowOf.get(node.id)!]!.push(node.id);
+  for (const layer of layers) layer.sort((a, b) => (codeById.get(a) ?? '').localeCompare(codeById.get(b) ?? ''));
+  orderLayersByBarycenter(layers, parents, children, placedIds, codeById);
+
+  const relativeX = centerLayerPositions(layers, parents, children, placedIds);
+  const minX = Math.min(...placed.map(node => relativeX.get(node.id)!));
+  return placed.map(node => ({
+    id: node.id,
+    x: (relativeX.get(node.id)! - minX) * SIBLING_WIDTH,
+    y: rowOf.get(node.id)! * LEVEL_HEIGHT,
+    depth: rowOf.get(node.id)!,
+  }));
+}
+
+// Barycenter ordering: sort each layer by the average position of its
+// neighbours in the adjacent layer, which reduces arrow crossings.
+function orderLayersByBarycenter(
+  layers: string[][],
+  parents: ReadonlyMap<string, readonly string[]>,
+  children: ReadonlyMap<string, readonly string[]>,
+  componentSet: ReadonlySet<string>,
+  codeById: ReadonlyMap<string, string>,
+) {
+  const index = new Map<string, number>();
+  const rebuildIndex = () => {
+    index.clear();
+    for (const layer of layers) layer.forEach((id, i) => index.set(id, i));
+  };
+  rebuildIndex();
+
+  const sortLayer = (layer: string[], neighbours: (id: string) => string[]) => {
+    const barycenter = new Map<string, number>();
+    for (const id of layer) {
+      const adjacent = neighbours(id);
+      barycenter.set(
+        id,
+        adjacent.length === 0
+          ? index.get(id)!
+          : adjacent.reduce((sum, neighbour) => sum + (index.get(neighbour) ?? 0), 0) / adjacent.length,
+      );
+    }
+    layer.sort((a, b) => (barycenter.get(a)! - barycenter.get(b)!) || (codeById.get(a) ?? '').localeCompare(codeById.get(b) ?? ''));
+  };
+
+  const maxDepth = layers.length - 1;
+  for (let pass = 0; pass < 4; pass++) {
+    for (let depth = 1; depth <= maxDepth; depth++) {
+      sortLayer(layers[depth]!, id => (parents.get(id) ?? []).filter(source => componentSet.has(source)));
+      layers[depth]!.forEach((id, i) => index.set(id, i));
+    }
+    for (let depth = maxDepth - 1; depth >= 0; depth--) {
+      sortLayer(layers[depth]!, id => (children.get(id) ?? []).filter(target => componentSet.has(target)));
+      layers[depth]!.forEach((id, i) => index.set(id, i));
+    }
+  }
 }
 
 function centerLayerPositions(

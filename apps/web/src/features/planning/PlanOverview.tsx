@@ -62,7 +62,7 @@ export function PlanOverview({ input, scenarioInput, baseline, scenario, outdate
     {baseline.status !== 'DONE' && <div className="planning-timeline">
       <h3>Timeline</h3>
       <div ref={timelineRef} className="planning-timeline-scroll" role="region" tabIndex={0} aria-label="Timeline">
-        <TimelineRow label="Your plan" plan={baseline} count={timelineCount}/>
+        <TimelineRow label="Initial plan" plan={baseline} count={timelineCount}/>
         {scenario && !outdated && <TimelineRow label="With your changes" plan={scenario} count={timelineCount} simulation/>}
       </div>
       {timelineOverflow && <p className="planning-scroll-hint">Scroll to see the finish →</p>}

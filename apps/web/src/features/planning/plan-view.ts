@@ -20,6 +20,61 @@ export function withLoads(input: PlanningInput, loads: Record<string, number>): 
   };
 }
 
+export function planLoadsKey(baselineVersion: string): string {
+  return `subject-advisors:planning-loads:${baselineVersion}`;
+}
+
+/** Browser-stored "Subjects to take" limits, dropping unknown or out-of-range keys (browser only, never sent to the API). */
+export function readStoredLoads(input: PlanningInput): Record<string, number> {
+  const validLoads: Record<string, number> = {};
+  if (input.baselineVersion === undefined) return validLoads;
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(planLoadsKey(input.baselineVersion)) ?? '{}') as Record<string, unknown>;
+    for (const limit of input.limits) {
+      const key = `${limit.academicYear}-${limit.semesterNo}`, item = stored[key];
+      if (typeof item === 'number' && Number.isInteger(item) && item >= 0 && item < limit.maxSubjects) validLoads[key] = item;
+    }
+  } catch { /* Invalid or unavailable browser storage leaves the default plan unchanged. */ }
+  return validLoads;
+}
+
+/** Where each subject sits in the shown plan (scenario when given, else baseline), for Pathway annotations. */
+export function planAnnotations(baseline: GraduationPlan, scenario: GraduationPlan | null): Record<string, { semester: string; semesterIndex?: number; baselineSemester?: string; changed: boolean }> {
+  const placement = (plan: GraduationPlan) => {
+    const map = new Map<number, { semester: string; semesterIndex: number }>();
+    for (const semester of plan.semesters)
+      for (const subject of semester.subjects) if (!subject.failedAttempt) map.set(subject.curriculumSubjectId, { semester: semester.label, semesterIndex: semester.index });
+    return map;
+  };
+  const baselineMap = placement(baseline);
+  const shown = scenario ?? baseline;
+  const shownMap = placement(shown);
+  const annotations: Record<string, { semester: string; semesterIndex?: number; baselineSemester?: string; changed: boolean }> = {};
+  for (const [id, place] of shownMap) {
+    const base = baselineMap.get(id);
+    annotations[String(id)] = { semester: place.semester, semesterIndex: place.semesterIndex, ...(base ? { baselineSemester: base.semester } : {}), changed: scenario !== null && base?.semester !== place.semester };
+  }
+  if (scenario) {
+    const unplanned = new Set(scenario.unplanned.map(subject => subject.curriculumSubjectId));
+    for (const [id, base] of baselineMap) {
+      if (shownMap.has(id)) continue;
+      annotations[String(id)] = { semester: unplanned.has(id) ? "Can't be placed" : 'Not in this plan', baselineSemester: base.semester, changed: true };
+    }
+  }
+  for (const subject of shown.unplanned) {
+    const id = subject.curriculumSubjectId;
+    if (annotations[String(id)]) continue;
+    const base = baselineMap.get(id);
+    annotations[String(id)] = { semester: "Can't be placed", ...(base ? { baselineSemester: base.semester } : {}), changed: scenario !== null && baselineMap.has(id) };
+  }
+  return annotations;
+}
+
+/** The shown plan's semester rows in order, for the Pathway "My plan" layout. */
+export function planRows(plan: GraduationPlan): { index: number; label: string }[] {
+  return plan.semesters.map(semester => ({ index: semester.index, label: semester.label }));
+}
+
 export function bumpLoad(input: PlanningInput, loads: Record<string, number>, key: string): Record<string, number> {
   const current = loads[key];
   const limit = input.limits.find(item => `${item.academicYear}-${item.semesterNo}` === key);
@@ -75,10 +130,10 @@ export function subjectNote(subject: PlannedSubject): string | null {
   return null;
 }
 
-/** "2 semesters later", "1 semester earlier", "Same as your plan". */
+/** "2 semesters later", "1 semester earlier", "Same as initial plan". */
 export function differenceText(difference: number | null): string {
   if (difference === null) return 'Cannot compare: one of the plans cannot be completed';
-  if (difference === 0) return 'Same as your plan';
+  if (difference === 0) return 'Same as initial plan';
   const n = Math.abs(difference);
   return `${n} semester${n === 1 ? '' : 's'} ${difference > 0 ? 'later' : 'earlier'}`;
 }

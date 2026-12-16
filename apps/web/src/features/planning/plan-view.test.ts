@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GraduationPlan, PlanningInput } from '../../../../../packages/shared/src/planning/contracts';
 import type { PlanAssessment } from '../../../../../packages/shared/src/planning/assessment';
 import { planBaseline, planScenario } from '../../../../../packages/shared/src/planning/engine';
-import { bumpLoad, changeableSubjects, describeChange, differenceText, planHeadline, replacementOptions, restoreChanges, shortSemester, subjectNote, timelineOf, withLoads } from './plan-view';
+import { bumpLoad, changeableSubjects, describeChange, differenceText, planAnnotations, planHeadline, planLoadsKey, planRows, readStoredLoads, replacementOptions, restoreChanges, shortSemester, subjectNote, timelineOf, withLoads } from './plan-view';
 
 const input: PlanningInput = {
   programmeName: 'SE', curriculumVersion: '2024', totalCredits: 9, earnedCredits: 0, passed: [], approvedFirst: null,
@@ -28,7 +28,7 @@ describe('plan view helpers', () => {
     expect(subjectNote(changeableSubjects(plan)[1]!)).toBeNull();
     const failed = planScenario(input, [{ kind: 'FAIL', curriculumSubjectId: 1 }]).semesters[0]!.subjects.find(s => s.failedAttempt)!;
     expect(subjectNote(failed)).toBe('Failed · retake');
-    expect([differenceText(0), differenceText(2), differenceText(-1), differenceText(null)]).toEqual(['Same as your plan', '2 semesters later', '1 semester earlier', 'Cannot compare: one of the plans cannot be completed']);
+    expect([differenceText(0), differenceText(2), differenceText(-1), differenceText(null)]).toEqual(['Same as initial plan', '2 semesters later', '1 semester earlier', 'Cannot compare: one of the plans cannot be completed']);
     expect(describeChange({ kind: 'REPLACE', curriculumSubjectId: 2, replacementId: 3 }, input)).toBe('Replace E1 with E2');
     expect(describeChange({ kind: 'WITHDRAW', curriculumSubjectId: 1 }, input)).toBe('Withdraw from PT1');
     expect(describeChange({ kind: 'POSTPONE', curriculumSubjectId: 1 }, input)).toBe('Postpone PT1 one semester'); // names, not codes (S3-P004-047)
@@ -67,6 +67,58 @@ describe('semester subject limits', () => {
     expect(skipped.semesters[0]!.subjects).toHaveLength(0);
     expect(skipped.semesters[1]!.subjects).toHaveLength(2);
     expect(skipped.completion?.index).toBe(2);
+  });
+});
+
+describe('pathway plan annotations (S4-P003-002)', () => {
+  const calendar: PlanningInput = {
+    ...input,
+    limits: [
+      { semesterId: 1, academicYear: '2026/2027', semesterNo: 1, maxSubjects: 3, maxCredits: 10 },
+      { semesterId: 2, academicYear: '2026/2027', semesterNo: 2, maxSubjects: 3, maxCredits: 10 },
+      { semesterId: 3, academicYear: '2026/2027', semesterNo: 3, maxSubjects: 3, maxCredits: 6 },
+    ],
+    baselineVersion: 'test-version',
+  };
+  it('marks nothing changed without a scenario and carries the semester index', () => {
+    const baseline = planBaseline(calendar);
+    const notes = planAnnotations(baseline, null);
+    expect(Object.values(notes).every(note => note.changed === false)).toBe(true);
+    expect(notes['1']).toEqual({ semester: '2026/2027 – Semester 1', semesterIndex: 1, baselineSemester: '2026/2027 – Semester 1', changed: false });
+    expect(planRows(baseline)).toEqual([{ index: 1, label: '2026/2027 – Semester 1' }]);
+  });
+  it('flags a moved subject with its baseline semester and new index', () => {
+    const baseline = planBaseline(calendar);
+    const scenario = planScenario(calendar, [{ kind: 'PLACE', curriculumSubjectId: 1, semester: { academicYear: '2026/2027', semesterNo: 2 } }]);
+    const note = planAnnotations(baseline, scenario)['1']!;
+    expect(note.changed).toBe(true);
+    expect(note.semester).toBe('2026/2027 – Semester 2');
+    expect(note.semesterIndex).toBe(2);
+    expect(note.baselineSemester).toBe('2026/2027 – Semester 1');
+  });
+  it('maps a failed subject to its retake semester, not the failed attempt', () => {
+    const baseline = planBaseline(calendar);
+    const scenario = planScenario(calendar, [{ kind: 'FAIL', curriculumSubjectId: 1 }]);
+    const retake = scenario.semesters.flatMap(semester => semester.subjects.map(subject => ({ subject, semester }))).find(entry => entry.subject.curriculumSubjectId === 1 && !entry.subject.failedAttempt)!;
+    const note = planAnnotations(baseline, scenario)['1']!;
+    expect(note.semester).toBe(retake.semester.label);
+    expect(note.semesterIndex).toBe(retake.semester.index);
+  });
+  it('marks a replaced-away subject as not in this plan', () => {
+    const baseline = planBaseline(calendar);
+    const scenario = planScenario(calendar, [{ kind: 'REPLACE', curriculumSubjectId: 2, replacementId: 3 }]);
+    const notes = planAnnotations(baseline, scenario);
+    expect(notes['2']).toEqual({ semester: 'Not in this plan', baselineSemester: '2026/2027 – Semester 1', changed: true });
+    expect(notes['3']!.semesterIndex).toBeDefined();
+  });
+  it('reads only valid stored semester limits', () => {
+    const storage = { getItem: () => JSON.stringify({ '2026/2027-1': 1, '2026/2027-2': 3, '2026/2027-3': -1, '2099/2100-1': 0 }) };
+    (globalThis as { window?: unknown }).window = { localStorage: storage };
+    try {
+      expect(readStoredLoads(calendar)).toEqual({ '2026/2027-1': 1 });
+      expect(readStoredLoads({ ...calendar, baselineVersion: undefined })).toEqual({});
+    } finally { delete (globalThis as { window?: unknown }).window; }
+    expect(planLoadsKey('v1')).toBe('subject-advisors:planning-loads:v1');
   });
 });
 

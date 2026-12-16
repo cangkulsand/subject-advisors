@@ -126,6 +126,19 @@ marker .pathway-edge-completed { fill: var(--pathway-completed); stroke: none; }
 .pathway-list-prereqs { list-style: none; margin: 8px 0 0; padding: 0; color: var(--color-muted-text); font-size: var(--font-size-label); }
 .pathway-list-prereqs li { padding: 2px 0; }
 
+/* Study Plan reflection (S4-P003-002) */
+.pathway-plan-note { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--color-outline); border-radius: 8px; background: var(--color-surface); color: var(--color-muted-text); font-size: var(--font-size-label); }
+.pathway-plan-note a { margin-left: 8px; }
+.pathway-layout { display: inline-flex; }
+.pathway-layout button[aria-pressed="true"] { background: var(--color-surface-subtle); border-color: var(--pathway-selection); color: var(--color-heading); }
+.pathway-node.is-changed .pathway-node-box { stroke-dasharray: 5 4; stroke-width: 2.5; }
+.pathway-node.is-selected.is-changed .pathway-node-box { stroke-dasharray: 5 4; }
+.pathway-plan-band { fill: var(--color-app-bg); }
+.pathway-plan-row-label { fill: var(--color-muted-text); font-size: var(--font-size-label); font-weight: 600; }
+.pathway-plan-row-empty { fill: var(--color-muted); font-size: var(--font-size-small); }
+.pathway-list-plan { margin: 4px 0 0; color: var(--color-muted-text); font-size: var(--font-size-label); }
+.pathway-changed-badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border: 1px dashed var(--status-color); border-radius: 999px; color: var(--color-heading); font-size: var(--font-size-small); font-weight: 600; }
+
 @media (max-width: 720px) {
   .pathway-header { flex-direction: column; }
   .pathway-actions { width: 100%; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEVEL_HEIGHT, NODE_HEIGHT, NODE_WIDTH, SIBLING_WIDTH, groupIndependentSubjects, layoutNodes } from './layout';
+import { LEVEL_HEIGHT, NODE_HEIGHT, NODE_WIDTH, SIBLING_WIDTH, groupIndependentSubjects, layoutNodes, layoutPlannedNodes } from './layout';
 import { buildPathwayEdgeRoutes, type PathwayRouteSegment } from './routing';
 import type { PathwayGraph } from './contracts';
 
@@ -291,3 +291,27 @@ function rangesOverlap(a1: number, a2: number, b1: number, b2: number) {
   const maxB = Math.max(b1, b2);
   return Math.max(minA, minB) < Math.min(maxA, maxB);
 }
+
+describe('planned semester-row layout (S4-P003-002)', () => {
+  it('places each node on its semester row', () => {
+    const rowOf = new Map([['a', 0], ['b', 2], ['c', 2]]);
+    const positioned = layoutPlannedNodes(graph.nodes, graph.edges, rowOf);
+    const byId = new Map(positioned.map(node => [node.id, node]));
+    expect(byId.get('a')?.y).toBe(0);
+    expect(byId.get('b')?.y).toBe(2 * LEVEL_HEIGHT);
+    expect(byId.get('b')?.depth).toBe(2);
+    expect(byId.get('c')?.depth).toBe(2);
+  });
+  it('keeps nodes in the same row at least one sibling width apart', () => {
+    const rowOf = new Map([['a', 0], ['b', 1], ['c', 1]]);
+    const positioned = layoutPlannedNodes(graph.nodes, graph.edges, rowOf);
+    const sameRow = positioned.filter(node => node.depth === 1);
+    expect(Math.abs(sameRow[0]!.x - sameRow[1]!.x)).toBeGreaterThanOrEqual(SIBLING_WIDTH);
+  });
+  it('omits nodes without a row and allows an empty row in the middle', () => {
+    const rowOf = new Map([['a', 0], ['c', 2]]);
+    const positioned = layoutPlannedNodes(graph.nodes, graph.edges, rowOf);
+    expect(positioned.map(node => node.id)).toEqual(['a', 'c']);
+    expect(positioned.find(node => node.id === 'c')?.y).toBe(2 * LEVEL_HEIGHT);
+  });
+});

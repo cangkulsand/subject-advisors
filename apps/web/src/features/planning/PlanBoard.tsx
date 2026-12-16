@@ -110,7 +110,7 @@ function PlanLegend() {
       <div><dt><span className="planning-badge planning-badge--pin"><PinIcon />Moved</span></dt><dd>You placed it in this semester.</dd></div>
       <div><dt><span className="planning-badge">Failed · retake</span> <span className="planning-badge planning-badge--lock"><LockIcon />Can&apos;t move</span></dt><dd>A failed attempt. It still uses this semester&apos;s credits.</dd></div>
       <div><dt><span className="planning-badge">Retake</span></dt><dd>Taken again after a fail or withdrawal.</dd></div>
-      <div><dt><span className="planning-badge">Postponed</span></dt><dd>Later than in your plan, because of your changes.</dd></div>
+      <div><dt><span className="planning-badge">Postponed</span></dt><dd>Later than in the initial plan, because of your changes.</dd></div>
       <div><dt><span className="planning-badge">Elective · 2 of 4</span></dt><dd>From an elective group: you need 2 of its 4 subjects.</dd></div>
       <div><dt><span className="planning-full">Full</span></dt><dd>No room for more subjects or credits.</dd></div>
       <div><dt><span className="planning-semester-type"><ShortIcon />Short semester</span> <span className="planning-semester-type"><NormalIcon />Normal semester</span></dt><dd>Short semesters are the shorter term between normal ones.</dd></div>
