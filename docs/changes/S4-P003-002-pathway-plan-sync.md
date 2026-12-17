@@ -1,11 +1,11 @@
 # S4-P003-002 — Pathway "My plan" view (Study Plan on the Pathway page)
 
-- **Status:** Implemented, uncommitted.
+- **Status:** MERGED to `main` (fast-forward, `c8e72d3`) on 2026-12-17; not yet deployed to prod.
 - **Date:** 2026-12-05
 - **Sprint:** Sprint 4
 - **Owner:** P003 / Harraz
 - **Related UC / FR:** UC14–UC16
-- **Branch / PR:** `p003-sprint4-pathway-plan-sync` / not created
+- **Branch / PR:** `p003-sprint4-pathway-plan-sync` / no PR (fast-forward merged locally)
 - **Reviewer:** Pending
 
 ## 1. Plan
@@ -54,7 +54,7 @@ The Pathway page (`/student/pathway`) showed the curriculum's prerequisite map b
 - `npm run typecheck`: passed.
 - `npm run lint`: passed, zero warnings.
 - Mocked Edge harness (`PLAYWRIGHT_CHANNEL=msedge`): existing pathway checks pass (8/8); ten new checks pass — base-plan annotations without a change note, saved PLACE flags on graph and list, a stored limit postponement, graph rendering when `/api/planning/input` fails (no layout toggle), the My plan row layout with Done row and routed arrows, a changed subject moving to a later row, a limit-postponed subject doing the same, 375px fit, dark readability, and a fuller 9-node review graph. Pathway stays read-only (all requests GET).
-- Full harness run: see counts in the handoff report.
+- Full harness run (post-merge, 2026-12-17): `PLAYWRIGHT_CHANNEL=msedge node tools/integration/test-ui.mjs` — 106/106 mocked checks passed.
 
 ### Screenshots (`PROGRESS_SHOTS=.wrangler/pathway-plan`)
 
@@ -63,3 +63,25 @@ The Pathway page (`/student/pathway`) showed the curriculum's prerequisite map b
 - `.wrangler/pathway-plan/pathway-myplan-375.png` — phone width.
 - `.wrangler/pathway-plan/pathway-myplan-dark.png` — dark mode.
 - `.wrangler/pathway-plan/pathway-myplan-1440-rich-base.png` and `pathway-myplan-1440-rich-changed.png` — a 9-node graph across ~8 semester rows before/after pushing the chain head later.
+
+## 3. Review
+
+- **Merge check (2026-12-17):** fast-forwarded `main` from `3a9628d` to `c8e72d3`; `git diff --check` clean.
+- **Test evidence (re-run on `main` after the merge):**
+  - `npx vitest run apps/web/src/features/planning apps/web/src/features/pathway`: 3 files, 45 tests passed.
+  - `npm run typecheck`: passed.
+  - `npm run lint`: passed, zero warnings.
+  - `PLAYWRIGHT_CHANNEL=msedge node tools/integration/test-ui.mjs`: 106/106 mocked checks passed (Clerk and API mocked).
+- **Also in this commit (not listed in section 2):** the Study Plan page says "Initial plan" where it said "Your plan" (timeline row, comparison summary and table headers, legend "Postponed" text, and "Same as initial plan").
+- **Review outcome:** PASS (merge verification). Human reviewer: Pending.
+
+## 4. Changelog
+
+- **Date:** 2026-12-17 (merged)
+- **Type:** Added / Changed / Tests / Docs
+- **Added:** A "My plan" graph layout on the Pathway page (`/student/pathway`) shows the prerequisite map in Study Plan semester rows, including saved what-ifs and browser-only "Subjects to take" limits. It has a Done row, arrows that follow the plan, moved subjects marked, "In this plan" and "was" notes in the list, and a "Not shown" count. Also added the shared helpers `planLoadsKey`, `readStoredLoads`, `planAnnotations`, `planRows` and `layoutPlannedNodes`.
+- **Changed:** Study Plan wording changed from "Your plan" to "Initial plan". `PlanningPage` now uses the shared stored-limit helpers.
+- **Affected routes / tables / consumers:** Front end only: `/student/pathway` and `/student/plan`. The Pathway page sends GET requests only. There are no API, engine, contract or database changes.
+- **Breaking changes / migration steps:** None.
+- **Known limits / outstanding follow-up:** "Subjects to take" limits come from localStorage, so they only show in the same browser. Not yet deployed to prod. Human review is pending.
+- **Final status:** MERGED
