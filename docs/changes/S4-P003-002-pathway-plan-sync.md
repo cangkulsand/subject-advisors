@@ -1,6 +1,6 @@
 # S4-P003-002 — Pathway "My plan" view (Study Plan on the Pathway page)
 
-- **Status:** MERGED to `main` (fast-forward, `c8e72d3`) on 2026-12-17; not yet deployed to prod.
+- **Status:** MERGED to `main` (fast-forward, `c8e72d3`) and deployed to prod on 2026-12-17.
 - **Date:** 2026-12-05
 - **Sprint:** Sprint 4
 - **Owner:** P003 / Harraz
@@ -83,5 +83,5 @@ The Pathway page (`/student/pathway`) showed the curriculum's prerequisite map b
 - **Changed:** Study Plan wording changed from "Your plan" to "Initial plan". `PlanningPage` now uses the shared stored-limit helpers.
 - **Affected routes / tables / consumers:** Front end only: `/student/pathway` and `/student/plan`. The Pathway page sends GET requests only. There are no API, engine, contract or database changes.
 - **Breaking changes / migration steps:** None.
-- **Known limits / outstanding follow-up:** "Subjects to take" limits come from localStorage, so they only show in the same browser. Not yet deployed to prod. Human review is pending.
-- **Final status:** MERGED
+- **Known limits / outstanding follow-up:** "Subjects to take" limits come from localStorage, so they only show in the same browser. Human review is pending.
+- **Final status:** MERGED and deployed to prod (2026-12-17)
