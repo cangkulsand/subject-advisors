@@ -28,6 +28,28 @@ const realLayoutMarkdown = [
 ].join('\n');
 
 describe('SMP result parser', () => {
+  const curriculumText = [
+    'Jumlah Kredit', 'Kursus Wajib   Kursus Elektif', 'Kursus Kredit Gred Lulus Gred Keputusan',
+    'DEMO1003 - PLANNED SUBJECT 3 E',
+    'DEMO2003 - FINISHED SUBJECT 3 E B+ Lulus',
+    'DEMO3004 - FINISHED SUBJECT', '4', 'E', 'A', 'Lulus',
+  ].join('\n');
+
+  it('uses the actual grade for flat and split-cell curriculum results, and skips planned subjects', () => {
+    expect(parseSmpPreview(curriculumText, matric).rows).toMatchObject([
+      { subjectCode: 'DEMO2003', academicYear: null, semesterNo: null, creditsOnPdf: 3, gradeOnPdf: 'B+' },
+      { subjectCode: 'DEMO3004', academicYear: null, semesterNo: null, creditsOnPdf: 4, gradeOnPdf: 'A' },
+    ]);
+  });
+
+  it('rejects incomplete curriculum signatures and any printed matric belonging to someone else', () => {
+    expect(() => parseSmpPreview(curriculumText.replace('Jumlah Kredit', ''), matric))
+      .toThrow(expect.objectContaining({ code: 'UNSUPPORTED_LAYOUT' }));
+    expect(() => parseSmpPreview(curriculumText + '\n| No. Matrik | OTHER001 |', matric))
+      .toThrow(expect.objectContaining({ code: 'STUDENT_MISMATCH' }));
+    expect(() => parseSmpPreview(curriculumText.split('\n').slice(0, 4).join('\n'), matric))
+      .toThrow(expect.objectContaining({ code: 'NO_RESULT_ROWS' }));
+  });
   it('flags a plain-text subject row that appears before any table header', () => {
     const markdown = [
       'KEPUTUSAN KESELURUHAN', 'No. Matrik: ' + matric,

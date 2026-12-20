@@ -1,0 +1,505 @@
+diff --git a/apps/api/src/modules/records/smp-import/routes.ts b/apps/api/src/modules/records/smp-import/routes.ts
+index 20ba73f82a177f040f0177084a1211ebaea9ce1e..9906c4b5bb50523d8e5c61bc5b6d6f9953e5b547 100644
+--- a/apps/api/src/modules/records/smp-import/routes.ts
++++ b/apps/api/src/modules/records/smp-import/routes.ts
+@@ -42,8 +42,9 @@ async function readPdfUpload(request: Request): Promise<File> {
+   return invalid('Choose a PDF file.');
+ }
+ 
+-function confirmation(value: unknown): { token: string; rows: ImportSelection[] } {
+-  const { token, rows } = fields(value, ['token', 'rows']);
++function confirmation(value: unknown): { token: string; rows: ImportSelection[]; ownCurriculumResults?: boolean } {
++  const { token, rows, ownCurriculumResults } = fields(value, ['token', 'rows', 'ownCurriculumResults']);
++  if (ownCurriculumResults !== undefined && typeof ownCurriculumResults !== 'boolean') invalid('Confirm ownership of the curriculum results.');
+   if (typeof token !== 'string' || !token || !Array.isArray(rows) || !rows.length || rows.length > MAX_IMPORT_ROWS) {
+     invalid('Select between 1 and 250 rows from the preview.');
+   }
+@@ -58,7 +59,7 @@ function confirmation(value: unknown): { token: string; rows: ImportSelection[]
+     seen.add(id);
+     result.push({ id, ...(typeof grade === 'string' ? { grade } : {}) });
+   }
+-  return { token, rows: result };
++  return { token, rows: result, ...(ownCurriculumResults === true ? { ownCurriculumResults } : {}) };
+ }
+ 
+ export async function handleSmpImport(request: Request, path: string, userId: string, service?: SmpImportService): Promise<Response> {
+@@ -71,5 +72,5 @@ export async function handleSmpImport(request: Request, path: string, userId: st
+   if (!service) throw new P001Error(503, 'IMPORT_UNAVAILABLE', 'SMP import is not available. You can use manual entry.');
+   if (path === smpPreviewPath) return authJson({ data: await service.preview(userId, await readPdfUpload(request)) });
+   const input = confirmation(await jsonBody(request, MAX_CONFIRM_BYTES));
+-  return authJson({ data: await service.confirm(userId, input.token, input.rows) });
++  return authJson({ data: await service.confirm(userId, input.token, input.rows, input.ownCurriculumResults) });
+ }
+diff --git a/apps/api/src/modules/records/smp-import/service.test.ts b/apps/api/src/modules/records/smp-import/service.test.ts
+index 3d3a8655a6bd1422a58e89ec13800fa54ac0b34d..8d8025325f004b4f771423a7eed875d984061465 100644
+--- a/apps/api/src/modules/records/smp-import/service.test.ts
++++ b/apps/api/src/modules/records/smp-import/service.test.ts
+@@ -13,6 +13,13 @@ const text = [
+   '### Page 2', 'Sesi 2024/2025 Semester 2', 'Kod Kursus Nama Kursus Kredit Gred',
+   'DEMO1013 Example subject 3 B+',
+ ].join('\n');
++const curriculum = [
++  '### Page 1', 'Jumlah Kredit', 'Kursus Wajib', 'Kursus Elektif',
++  '| Kursus | Kredit | Gred Lulus | Gred | Keputusan |',
++  '| --- | --- | --- | --- | --- |',
++  '| DEMO1013 - TAKEN SUBJECT | 3 | E | B+ | Lulus |',
++  '| DEMO1023 - PLANNED SUBJECT | 3 | E | | |',
++].join('\n');
+ const config = {
+   SMP_IMPORT_KEY: 'synthetic-only-key-for-test-beyond-32-bytes',
+   SMP_GRADE_RULES: JSON.stringify({ DEMO: { E: 'FAILED', 'B+': 'COMPLETED' } }),
+@@ -81,6 +88,38 @@ describe('UC26 import from the conversion boundary through confirmation', () =>
+     expect(insert).toHaveBeenCalledTimes(1);
+   });
+ 
++  it('requires own-results confirmation on the route and saves curriculum grades without an invented semester', async () => {
++    const { service, insert } = fixture(curriculum);
++    const preview = await service.preview(user, pdf());
++    expect(preview.requiresOwnershipConfirmation).toBe(true);
++    expect(preview.rows).toMatchObject([{ academicYear: null, semesterNo: null, gradeOnPdf: 'B+', state: 'READY' }]);
++    const confirm = (ownCurriculumResults?: unknown) => handleSmpImport(
++      request(smpConfirmPath, {
++        method: 'POST', headers: { 'Content-Type': 'application/json' },
++        body: JSON.stringify({ token: preview.token, rows: [{ id: 0 }], ownCurriculumResults }),
++      }), smpConfirmPath, user, service,
++    );
++    await expect(confirm()).rejects.toMatchObject({ code: 'IMPORT_OWNERSHIP_REQUIRED' });
++    await expect(confirm('true')).rejects.toMatchObject({ status: 400 });
++    expect(insert).not.toHaveBeenCalled();
++    const result = await confirm(true);
++    expect(await result.json()).toEqual({ data: { inserted: 1, skipped: 0 } });
++    expect(insert).toHaveBeenCalledWith([{ subjectId: 9, semesterId: null, status: 'COMPLETED', grade: 'B+', recognizedCredits: 3 }]);
++    expect(await (await confirm(true)).json()).toEqual({ data: { inserted: 0, skipped: 1 } });
++  });
++
++  it('blocks conflicting curriculum rows and keeps existing dated attempts', async () => {
++    const conflicting = fixture(curriculum + '\n| DEMO1013 - TAKEN SUBJECT | 3 | E | E | Gagal |');
++    const preview = await conflicting.service.preview(user, pdf());
++    expect(preview.rows.map(row => row.state)).toEqual(['PDF_CONFLICT', 'PDF_CONFLICT']);
++    await expect(conflicting.service.confirm(user, preview.token, [{ id: 0 }], true)).rejects.toMatchObject({ code: 'IMPORT_ROW_CONFLICT' });
++    expect(conflicting.insert).not.toHaveBeenCalled();
++
++    const existing = fixture(curriculum);
++    existing.context.records.push({ subjectId: 9, semesterId: 16, status: 'COMPLETED', grade: 'B+', recognizedCredits: 3 });
++    expect((await existing.service.preview(user, pdf())).rows[0]?.state).toBe('SAVED_CONFLICT');
++  });
++
+   it('blocks a different or missing matric and rejects a preview owned by another student or modified in transit', async () => {
+     const wrong = fixture(text.replace(matric, 'OTHER001'));
+     await expect(wrong.service.preview(user, pdf())).rejects.toMatchObject({ code: 'STUDENT_MISMATCH' });
+diff --git a/apps/api/src/modules/records/smp-import/service.ts b/apps/api/src/modules/records/smp-import/service.ts
+index fc912d744fcfbc83f7d243dca81026b892f15b53..c1c2c1157f43742684519555f5233251aa746070 100644
+--- a/apps/api/src/modules/records/smp-import/service.ts
++++ b/apps/api/src/modules/records/smp-import/service.ts
+@@ -18,7 +18,7 @@ export interface SmpImportBindings {
+ export interface SmpImportService {
+   available(userId: string): Promise<boolean>;
+   preview(userId: string, file: File): Promise<ImportPreview>;
+-  confirm(userId: string, token: string, selection: ImportSelection[]): Promise<ImportResult>;
++  confirm(userId: string, token: string, selection: ImportSelection[], ownCurriculumResults?: boolean): Promise<ImportResult>;
+ }
+ 
+ const allowedStatuses = new Set<string>(['COMPLETED', 'FAILED', 'WITHDRAWN']);
+@@ -78,6 +78,7 @@ function planRows(rows: ResultCandidate[], context: ImportContext): RowPlan[] {
+     if (indexes.every(index => plans[index] === 'DATED')) continue;
+     const latest = indexes.reduce((best, index) => {
+       const a = rows[index]!, b = rows[best]!;
++      if (a.academicYear === null || b.academicYear === null || a.semesterNo === null || b.semesterNo === null) return best;
+       return a.academicYear > b.academicYear || (a.academicYear === b.academicYear && a.semesterNo > b.semesterNo) ? index : best;
+     });
+     for (const index of indexes) if (index !== latest) plans[index] = 'SUPERSEDED';
+@@ -158,11 +159,15 @@ export function createSmpImportService(env: SmpImportBindings, query: Query, tra
+       });
+       return {
+         token, issues: parsed.issues, allowedGrades: [...rules.keys()],
++        ...(parsed.rows.some(row => row.academicYear === null) ? { requiresOwnershipConfirmation: true as const } : {}),
+         rows: parsed.rows.map((row, id) => ({ ...row, id, state: assess(row, row.gradeOnPdf, current, rules, conflicts, plans[id]!).state })),
+       };
+     },
+-    async confirm(userId, token, selection) {
++    async confirm(userId, token, selection, ownCurriculumResults) {
+       const snapshot = await readImportToken(secret, token, userId);
++      if (snapshot.rows.some(row => row.academicYear === null) && ownCurriculumResults !== true) {
++        throw new P001Error(400, 'IMPORT_OWNERSHIP_REQUIRED', 'Confirm these are your own results before importing.');
++      }
+       const conflicts = documentConflicts(snapshot.rows);
+       return transaction(userId, async locked => {
+         const context = await loadImportContext(locked, userId);
+diff --git a/apps/api/src/modules/records/smp-import/smp-parser.test.ts b/apps/api/src/modules/records/smp-import/smp-parser.test.ts
+index 9c3002dda1cf7dbce7fe012cd87a179fb65f2f80..5f8f839338b149c23cb45f42484a6a0deed933cd 100644
+--- a/apps/api/src/modules/records/smp-import/smp-parser.test.ts
++++ b/apps/api/src/modules/records/smp-import/smp-parser.test.ts
+@@ -28,6 +28,28 @@ const realLayoutMarkdown = [
+ ].join('\n');
+ 
+ describe('SMP result parser', () => {
++  const curriculumText = [
++    'Jumlah Kredit', 'Kursus Wajib   Kursus Elektif', 'Kursus Kredit Gred Lulus Gred Keputusan',
++    'DEMO1003 - PLANNED SUBJECT 3 E',
++    'DEMO2003 - FINISHED SUBJECT 3 E B+ Lulus',
++    'DEMO3004 - FINISHED SUBJECT', '4', 'E', 'A', 'Lulus',
++  ].join('\n');
++
++  it('uses the actual grade for flat and split-cell curriculum results, and skips planned subjects', () => {
++    expect(parseSmpPreview(curriculumText, matric).rows).toMatchObject([
++      { subjectCode: 'DEMO2003', academicYear: null, semesterNo: null, creditsOnPdf: 3, gradeOnPdf: 'B+' },
++      { subjectCode: 'DEMO3004', academicYear: null, semesterNo: null, creditsOnPdf: 4, gradeOnPdf: 'A' },
++    ]);
++  });
++
++  it('rejects incomplete curriculum signatures and any printed matric belonging to someone else', () => {
++    expect(() => parseSmpPreview(curriculumText.replace('Jumlah Kredit', ''), matric))
++      .toThrow(expect.objectContaining({ code: 'UNSUPPORTED_LAYOUT' }));
++    expect(() => parseSmpPreview(curriculumText + '\n| No. Matrik | OTHER001 |', matric))
++      .toThrow(expect.objectContaining({ code: 'STUDENT_MISMATCH' }));
++    expect(() => parseSmpPreview(curriculumText.split('\n').slice(0, 4).join('\n'), matric))
++      .toThrow(expect.objectContaining({ code: 'NO_RESULT_ROWS' }));
++  });
+   it('flags a plain-text subject row that appears before any table header', () => {
+     const markdown = [
+       'KEPUTUSAN KESELURUHAN', 'No. Matrik: ' + matric,
+diff --git a/apps/api/src/modules/records/smp-import/smp-parser.ts b/apps/api/src/modules/records/smp-import/smp-parser.ts
+index 16b38bfc607ab1685dbc5edd26227a3247c72d2f..0eecacbf08dd8315b7c3d682c4000f7408870024 100644
+--- a/apps/api/src/modules/records/smp-import/smp-parser.ts
++++ b/apps/api/src/modules/records/smp-import/smp-parser.ts
+@@ -20,8 +20,8 @@ interface SourceLocation {
+ 
+ export interface ResultCandidate {
+   subjectCode: string;
+-  academicYear: string;
+-  semesterNo: number;
++  academicYear: string | null;
++  semesterNo: number | null;
+   creditsOnPdf: number;
+   gradeOnPdf: string;
+   source: SourceLocation;
+@@ -148,6 +148,76 @@ function joinCellLines(markdown: string): string[] {
+   return out;
+ }
+ 
++const curriculumHeader = /\bkursus kredit gred lulus gred keputusan\b/i;
++const curriculumFooter = /\bhttps:\/\/(?:www\.)?utmspace\.edu\.my\/smp\/subjects\/curriculum\b/i;
++const curriculumCourse = /^([A-Z][A-Z0-9]{2,14})\s+[-–—]\s+/i;
++const curriculumResult = /^(?:lulus|gagal)$/i;
++const curriculumFields = /(?:^|\s)(\d{1,3})\s+[A-Z][A-Z0-9+-]{0,4}\s+([A-Z][A-Z0-9+-]{0,4})\s+(lulus|gagal)$/i;
++
++function parseCurriculumPreview(
++  markdown: string, expected: string, matricValues: Set<string>, invalidMatricLabel: boolean,
++): SmpPreview | null {
++  const lines = markdown.split(/\r?\n/).map(line => line.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*|__/g, ''));
++  const flattened = lines.join(' ').replace(/\|/g, ' ').replace(/\s+/g, ' ');
++  const hasSections = /\bkursus wajib\b/i.test(flattened) && /\bkursus elektif\b/i.test(flattened);
++  if (!curriculumHeader.test(flattened) || !/\bjumlah kredit\b/i.test(flattened) ||
++      !(hasSections || curriculumFooter.test(flattened))) return null;
++
++  // A standard curriculum page has no matric field. If one appears, require the normal identity check.
++  if (invalidMatricLabel || matricValues.size > 1) {
++    throw new PreviewError('IDENTITY_UNVERIFIED', 422, "We couldn't verify the matric number in this PDF.");
++  }
++  if (matricValues.size && !matricValues.has(expected)) {
++    throw new PreviewError('STUDENT_MISMATCH', 403, "This PDF isn't yours. The matric number doesn't match your profile.");
++  }
++
++  const rows: ResultCandidate[] = [];
++  const issues: ReviewIssue[] = [];
++  const firstBySubject = new Map<string, ResultCandidate>();
++  let page: number | null = null;
++  for (const [index, line] of lines.entries()) {
++    const pageHeading = /^page\s+(\d+)$/i.exec(line);
++    if (pageHeading) {
++      page = Number(pageHeading[1]);
++      continue;
++    }
++    const cells = tableCells(line);
++    const course = curriculumCourse.exec(cells?.[0] ?? line);
++    if (!course) continue;
++    const following = lines.slice(index + 1, index + 5);
++    const splitFields = following.length === 4 && cellInteger.test(following[0]!) &&
++      cellGrade.test(following[1]!.toUpperCase()) && cellGrade.test(following[2]!.toUpperCase()) &&
++      curriculumResult.test(following[3]!);
++    const rowFields = cells ? null : curriculumFields.exec(line) ??
++      (splitFields ? curriculumFields.exec(following.join(' ')) : null);
++    const [credit = '', grade = '', outcome = ''] = cells?.length === 5
++      ? [cells[1], cells[3], cells[4]] : rowFields?.slice(1) ?? [];
++    const source = { page, line: index + 1 };
++    if (!outcome || /^[-–—]$/.test(outcome)) continue;
++    const subjectCode = course[1]!.toUpperCase();
++    if (!curriculumResult.test(outcome) || !subjectCodePattern.test(subjectCode) ||
++        !cellInteger.test(credit) || !cellGrade.test(grade.toUpperCase())) {
++      issues.push({ code: 'UNRECOGNIZED_ROW', source });
++      continue;
++    }
++    const row = { subjectCode, academicYear: null, semesterNo: null, creditsOnPdf: Number(credit),
++      gradeOnPdf: grade.toUpperCase(), source };
++    const first = firstBySubject.get(subjectCode);
++    if (first) {
++      const same = first.creditsOnPdf === row.creditsOnPdf && first.gradeOnPdf === row.gradeOnPdf;
++      issues.push({ code: same ? 'DUPLICATE_ROW' : 'CONFLICTING_ATTEMPT', source, related: first.source });
++      if (same) continue;
++    } else {
++      firstBySubject.set(subjectCode, row);
++    }
++    rows.push(row);
++  }
++  if (!rows.length) {
++    throw new PreviewError('NO_RESULT_ROWS', 422, 'This curriculum PDF has no results with a grade and an outcome.');
++  }
++  return { requiresReview: true, rows, issues };
++}
++
+ export function parseSmpPreview(markdown: string, expectedMatricNo: string): SmpPreview {
+   const expected = normalizeMatric(expectedMatricNo);
+   if (!/^[A-Z0-9]{4,30}$/.test(expected)) {
+@@ -249,8 +319,12 @@ export function parseSmpPreview(markdown: string, expectedMatricNo: string): Smp
+     rows.push(row);
+   }
+ 
++  if (!foundTitle) {
++    const curriculum = parseCurriculumPreview(markdown, expected, matricValues, invalidMatricLabel);
++    if (curriculum) return curriculum;
++  }
+   if (!foundTitle || !foundHeader) {
+-    throw new PreviewError('UNSUPPORTED_LAYOUT', 422, "This doesn't look like an SMP results PDF.");
++    throw new PreviewError('UNSUPPORTED_LAYOUT', 422, 'Upload Keputusan Keseluruhan or the curriculum page from SMP.');
+   }
+   if (invalidMatricLabel || matricValues.size !== 1) {
+     throw new PreviewError('IDENTITY_UNVERIFIED', 422, "We couldn't find your matric number in this PDF.");
+diff --git a/apps/web/src/features/records/SmpImport.tsx b/apps/web/src/features/records/SmpImport.tsx
+index 9789e823c3dbe43e3b06867ec4dcae0c97abc623..36c701cab2a25eea50e60c592da759fb3ac46a71 100644
+--- a/apps/web/src/features/records/SmpImport.tsx
++++ b/apps/web/src/features/records/SmpImport.tsx
+@@ -49,6 +49,7 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+   const [preview, setPreview] = useState<ImportPreview>();
+   const [selected, setSelected] = useState(new Set<number>());
+   const [grades, setGrades] = useState<Record<number, string>>({});
++  const [ownCurriculumResults, setOwnCurriculumResults] = useState(false);
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState('');
+ 
+@@ -69,6 +70,7 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+     setPreview(undefined);
+     setFile(undefined);
+     setGrades({});
++    setOwnCurriculumResults(false);
+     setSelected(new Set());
+     setError('');
+   }
+@@ -93,7 +95,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+       form.set('file', file);
+       const result = await api<ImportPreview>(SMP_IMPORT_ROOT + '/preview', { method: 'POST', body: form });
+       setPreview(result);
+-      setSelected(new Set(result.rows.filter(row => row.state === 'READY').map(row => row.id)));
++      setSelected(new Set(result.requiresOwnershipConfirmation
++        ? [] : result.rows.filter(row => row.state === 'READY').map(row => row.id)));
+     } catch (reason) { setError(errorMessage(reason)); }
+     finally { setBusy(false); }
+   }
+@@ -109,12 +112,16 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+ 
+   async function confirm(event: FormEvent<HTMLFormElement>) {
+     event.preventDefault();
+-    if (!preview || !selected.size || busy || disabled) return;
++    if (!preview || !selected.size || busy || disabled ||
++        (preview.requiresOwnershipConfirmation && !ownCurriculumResults)) return;
+     const rows: ImportSelection[] = [...selected].map(id => ({ id, ...(grades[id] ? { grade: grades[id] } : {}) }));
+     setBusy(true);
+     setError('');
+     try {
+-      const result = await api<ImportResult>(SMP_IMPORT_ROOT + '/confirm', { method: 'POST', body: { token: preview.token, rows } });
++      const result = await api<ImportResult>(SMP_IMPORT_ROOT + '/confirm', {
++        method: 'POST',
++        body: { token: preview.token, rows, ...(preview.requiresOwnershipConfirmation ? { ownCurriculumResults } : {}) },
++      });
+       dialog.current?.close();
+       onSaved(result);
+     } catch (reason) { setError(errorMessage(reason)); }
+@@ -124,6 +131,7 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+   if (!available) return null;
+   const selectable = preview?.rows.some(row => row.state === 'READY' || row.state === 'GRADE_UNRECOGNIZED') ?? false;
+   const count = selected.size;
++  const needsOwnership = preview?.requiresOwnershipConfirmation === true;
+   const submitLabel = preview
+     ? (busy ? 'Importing…' : 'Import ' + count + ' result' + (count === 1 ? '' : 's'))
+     : (busy ? 'Reading PDF…' : 'Upload');
+@@ -149,7 +157,17 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+             {preview.rows.length === 0
+               ? <p role="status">No results found in this PDF. Try another file.</p>
+               : <>
+-                <p>{selectable ? "Untick anything you don't want. Fix a grade if it's wrong." : 'Nothing new to import.'}</p>
++                <p>{selectable
++                  ? (needsOwnership ? 'Select your results and check each grade.' : "Untick anything you don't want. Fix a grade if it's wrong.")
++                  : 'Nothing new to import.'}</p>
++                {needsOwnership && <p className="p001-help">
++                  This curriculum PDF has no verified student identity or attempt dates. Selected results will be saved without a semester.
++                </p>}
++                {needsOwnership && selectable && <label className="uc26-ownership">
++                  <input type="checkbox" checked={ownCurriculumResults}
++                    onChange={event => setOwnCurriculumResults(event.currentTarget.checked)} />
++                  I confirm these are my own results.
++                </label>}
+                 <p className="p001-help" role="status">{count} of {preview.rows.length} selected</p>
+                 <div className="subject-records-table uc26-review-table">
+                   <div className="subject-records-table__scroll" tabIndex={0} role="region" aria-label="Results found in your PDF">
+@@ -165,7 +183,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+                         const grade = grades[row.id] ?? row.gradeOnPdf;
+                         const allowed = preview.allowedGrades.includes(grade);
+                         const fixed = row.state === 'GRADE_UNRECOGNIZED' && allowed;
+-                        const label = row.subjectCode + ' ' + row.academicYear + ' Semester ' + row.semesterNo;
++                        const label = row.academicYear === null || row.semesterNo === null
++                          ? row.subjectCode : row.subjectCode + ' ' + row.academicYear + ' Semester ' + row.semesterNo;
+                         const name = subjectNames?.get(row.subjectCode.toUpperCase());
+                         const note = (fixed ? 'Grade fixed' : rowMessages[row.state]);
+                         return <tr key={row.id}>
+@@ -184,7 +203,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+                               {row.source.page !== null && <span className="uc26-page"> · page {row.source.page}</span>}
+                             </small>
+                           </th>
+-                          <td className="uc26-nowrap">{row.academicYear} Sem {row.semesterNo}</td>
++                          <td className="uc26-nowrap">{row.academicYear === null || row.semesterNo === null
++                            ? 'Undated' : row.academicYear + ' Sem ' + row.semesterNo}</td>
+                           <td className="subject-records-table__credits">{row.creditsOnPdf}</td>
+                           <td>{editable ? <select aria-label={'Grade for ' + label} value={grade} onChange={event => {
+                             const corrected = event.currentTarget.value;
+@@ -204,11 +224,13 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+               <h3 id="uc26-issues">Rows we couldn't read</h3>
+               <p className="p001-help">Add these by hand if needed.</p>
+               <ul aria-labelledby="uc26-issues">{preview.issues.map((issue, index) =>
+-                <li key={index}>{issueMessages[issue.code]}{issue.source.page === null ? '' : ' (page ' + issue.source.page + ')'}</li>,
++                <li key={index}>{needsOwnership && issue.code === 'CONFLICTING_ATTEMPT'
++                  ? 'Conflicting results listed for one subject' : issueMessages[issue.code]}
++                {issue.source.page === null ? '' : ' (page ' + issue.source.page + ')'}</li>,
+               )}</ul>
+             </div>}
+           </> : <>
+-            <p>Upload your Keputusan Keseluruhan PDF from SMP. Max 2 MB.</p>
++            <p>Upload your Keputusan Keseluruhan or curriculum PDF from SMP. Max 2 MB.</p>
+             <label>PDF file<input ref={uploadInput} type="file" accept=".pdf,application/pdf"
+               onChange={event => chooseFile(event.currentTarget.files?.[0])} /></label>
+           </>}
+@@ -217,7 +239,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
+         <div className="p001-actions uc26-actions">
+           <button className="p001-cancel" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+           {preview && <button className="p001-action" type="button" disabled={busy} onClick={() => { reset(); heading.current?.focus(); }}>Choose another file</button>}
+-          <button className="p001-primary" type="submit" disabled={disabled || busy || (preview ? !count : !file)}>{submitLabel}</button>
++          <button className="p001-primary" type="submit"
++            disabled={disabled || busy || (preview ? !count || (needsOwnership && !ownCurriculumResults) : !file)}>{submitLabel}</button>
+         </div>
+       </form>
+     </dialog>
+diff --git a/apps/web/src/features/records/smp-import.css b/apps/web/src/features/records/smp-import.css
+index 2d905b3f461c6bf96a3192f8e76df49593f2eb8b..37d9c046204e93c6f1a90efcfe4b3445e4222ac4 100644
+--- a/apps/web/src/features/records/smp-import.css
++++ b/apps/web/src/features/records/smp-import.css
+@@ -52,3 +52,5 @@
+     flex-direction: column-reverse;
+   }
+ }
++.uc26-ownership { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; }
++.uc26-ownership input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; }
+diff --git a/docs/changes/S3-P001-004-uc26-smp-curriculum.md b/docs/changes/S3-P001-004-uc26-smp-curriculum.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5dccbbee20b95efe760c7ce68768a32f4c23f41
+--- /dev/null
++++ b/docs/changes/S3-P001-004-uc26-smp-curriculum.md
+@@ -0,0 +1,38 @@
++# S3-P001-004 — Import results from the SMP curriculum report
++
++- **Status:** READY_FOR_REVIEW
++- **Date:** 2026-12-20
++- **Sprint:** 3 follow-up
++- **Owner:** P001
++- **Related UC:** UC26
++- **Branch:** feature/p001-uc26-smp-curriculum
++- **Reviewer:** Pending
++
++## 1. Plan
++
++Support the SMP curriculum report in the existing upload and review flow. The supplied report contains course codes, credit hours, a passing-grade threshold, and selected actual results. It has no labelled matric number or actual academic sessions. Treat the confirmed rows as self-reported, undated records, consistent with manual entry. Require the student to choose the rows and attest they are their results. Keep existing matric checks for the Keputusan Keseluruhan flow and reject any supplied mismatching identity.
++
++- Extend the parser, shared preview and confirmation contracts, API service and existing dialog. Add an optional confirmation flag for the curriculum path. Reuse programme grade rules, assigned courses, credit checks, record conflict checks, and atomic save.
++- Accept only recognisable curriculum reports and rows with explicit grades and results. Skip ungraded curriculum rows. Treat contradictory duplicate rows as conflicts because there is no chronological ordering.
++- Verify the supplied PDF locally against its extracted tables, run the project checks, and exercise the confirmation step. Keep the original student PDF out of the code and handoff.
++- No database migration or environment change. Roll back by reverting the change. Cloudflare access for live acceptance and peer review are outside local verification.
++
++## 2. Implementation
++
++- Added a dedicated curriculum layout path to the UC26 parser. It expects the curriculum summary and results columns and reads the actual grade separately from the passing-grade threshold. Ungraded subjects are excluded. Both Markdown table rows and extracted text are supported.
++- Curriculum records carry no academic year or semester. The preview requires the student to select results and confirm ownership. The confirmation endpoint checks this against the signed preview. The existing authenticated account binding, programme and credit validation, conflict checks, and transaction still apply.
++- Updated the Records dialog, the shared UC26 import contract and the parser/service/browser tests. There are no schema, secret, or environment changes.
++
++## 3. Review
++
++- Exact supplied PDF checked locally using two independent text extraction engines and Markdown tables built directly from the printed table cells. All three inputs produced the same eight graded results, with subject codes, credits and grades matching the table. All 47 ungraded rows were omitted. The PDF and extracted data stayed local.
++- The 20 targeted parser and service tests passed. The full Vitest suite passed 2,350 tests with 67 database-backed tests skipped due to unset test database connections.
++- Three UC26 Edge integration checks passed with mocked Clerk and API, including the curriculum confirmation and 375 px readability. TypeScript, lint and the Wrangler build dry run passed.
++- Existing dated results are protected. A recognized report with an explicit different matric number is rejected. Incomplete curriculum layouts and subject-level conflicts are covered by tests.
++- PASS — SELF-REVIEW. A live Workers AI test of this export and peer approval are pending.
++
++## 4. Changelog
++
++- Fixed UC26 rejection of the SMP curriculum report by accepting its graded rows as student-confirmed, undated records.
++- Affected routes are the existing UC26 preview and confirm endpoints. No database or deployment configuration changes.
++- Verified against main at 624c955. Production acceptance should repeat the upload on a preview Worker with an approved sample.
+diff --git a/packages/shared/src/profile/smp-import.ts b/packages/shared/src/profile/smp-import.ts
+index 159061b9dcf4fd5e3096fcf60291c029ebf88f7f..c6cd1553227ac111f22dd10635f89cf39cc958e4 100644
+--- a/packages/shared/src/profile/smp-import.ts
++++ b/packages/shared/src/profile/smp-import.ts
+@@ -13,8 +13,8 @@ export interface ImportSource {
+ export interface ImportPreviewRow {
+   id: number;
+   subjectCode: string;
+-  academicYear: string;
+-  semesterNo: number;
++  academicYear: string | null;
++  semesterNo: number | null;
+   creditsOnPdf: number;
+   gradeOnPdf: string;
+   source: ImportSource;
+@@ -32,6 +32,7 @@ export interface ImportPreview {
+   rows: ImportPreviewRow[];
+   issues: ImportIssue[];
+   allowedGrades: string[];
++  requiresOwnershipConfirmation?: true;
+ }
+ 
+ export interface ImportSelection {
+diff --git a/tools/integration/test-ui.mjs b/tools/integration/test-ui.mjs
+index 2e6ec863004de4a219aee8039fb46bf6d9b59a37..62e432f4c08e928740ec6129def1480ee88f1591 100644
+--- a/tools/integration/test-ui.mjs
++++ b/tools/integration/test-ui.mjs
+@@ -44,6 +44,10 @@ async function mock(page,state={}){
+      id,subjectCode:'DEMO101',academicYear:'2024/2025',semesterNo,creditsOnPdf:3,
+      gradeOnPdf:id?'B+':'E',source:{page:semesterNo,line:1},state:'READY',
+     }))};
++    if (state.curriculumPdf) {
++     data.requiresOwnershipConfirmation = true;
++     data.rows = [{ ...data.rows[1], academicYear: null, semesterNo: null }];
++    }
+    }
+    if(path.endsWith('/confirm')){
+     state.confirmed=route.request().postDataJSON();
+@@ -106,6 +110,24 @@ try{
+   await page.getByText('1 result imported').waitFor();
+   assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1, grade: 'A' }] });
+  }, 1100);
++ await check('UC26 curriculum PDF requires selection and confirmation of own results', async page => {
++  const state = await mock(page, { smpImport: true, curriculumPdf: true });
++  await page.goto(base + '/student/records');
++  await page.getByRole('button', { name: 'Import results' }).click();
++  await page.getByLabel('PDF file').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
++  await page.getByRole('button', { name: 'Upload' }).click();
++  await page.getByRole('cell', { name: 'Undated' }).waitFor();
++  await page.getByRole('checkbox', { name: 'Import DEMO101', exact: true }).check();
++  const submit = page.getByRole('button', { name: 'Import 1 result', exact: true });
++  assert.ok(await submit.isDisabled());
++  const ownership = page.getByRole('checkbox', { name: 'I confirm these are my own results.' });
++  assert.ok(await ownership.isVisible());
++  await ownership.check();
++  await assertReadable(page, 'UC26 curriculum review');
++  await submit.click();
++  await page.getByText('1 result imported').waitFor();
++  assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1 }], ownCurriculumResults: true });
++ }, 375);
+  await check('UC26 review stays readable on a phone with the grade and actions in reach', async page => {
+   await mock(page, { smpImport: true });
+   await page.goto(base + '/student/records');

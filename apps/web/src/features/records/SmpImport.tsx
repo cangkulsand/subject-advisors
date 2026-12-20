@@ -49,6 +49,7 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
   const [preview, setPreview] = useState<ImportPreview>();
   const [selected, setSelected] = useState(new Set<number>());
   const [grades, setGrades] = useState<Record<number, string>>({});
+  const [ownCurriculumResults, setOwnCurriculumResults] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,6 +70,7 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
     setPreview(undefined);
     setFile(undefined);
     setGrades({});
+    setOwnCurriculumResults(false);
     setSelected(new Set());
     setError('');
   }
@@ -93,7 +95,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
       form.set('file', file);
       const result = await api<ImportPreview>(SMP_IMPORT_ROOT + '/preview', { method: 'POST', body: form });
       setPreview(result);
-      setSelected(new Set(result.rows.filter(row => row.state === 'READY').map(row => row.id)));
+      setSelected(new Set(result.requiresOwnershipConfirmation
+        ? [] : result.rows.filter(row => row.state === 'READY').map(row => row.id)));
     } catch (reason) { setError(errorMessage(reason)); }
     finally { setBusy(false); }
   }
@@ -109,12 +112,16 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!preview || !selected.size || busy || disabled) return;
+    if (!preview || !selected.size || busy || disabled ||
+        (preview.requiresOwnershipConfirmation && !ownCurriculumResults)) return;
     const rows: ImportSelection[] = [...selected].map(id => ({ id, ...(grades[id] ? { grade: grades[id] } : {}) }));
     setBusy(true);
     setError('');
     try {
-      const result = await api<ImportResult>(SMP_IMPORT_ROOT + '/confirm', { method: 'POST', body: { token: preview.token, rows } });
+      const result = await api<ImportResult>(SMP_IMPORT_ROOT + '/confirm', {
+        method: 'POST',
+        body: { token: preview.token, rows, ...(preview.requiresOwnershipConfirmation ? { ownCurriculumResults } : {}) },
+      });
       dialog.current?.close();
       onSaved(result);
     } catch (reason) { setError(errorMessage(reason)); }
@@ -124,6 +131,7 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
   if (!available) return null;
   const selectable = preview?.rows.some(row => row.state === 'READY' || row.state === 'GRADE_UNRECOGNIZED') ?? false;
   const count = selected.size;
+  const needsOwnership = preview?.requiresOwnershipConfirmation === true;
   const submitLabel = preview
     ? (busy ? 'Importing…' : 'Import ' + count + ' result' + (count === 1 ? '' : 's'))
     : (busy ? 'Reading PDF…' : 'Upload');
@@ -149,7 +157,17 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
             {preview.rows.length === 0
               ? <p role="status">No results found in this PDF. Try another file.</p>
               : <>
-                <p>{selectable ? "Untick anything you don't want. Fix a grade if it's wrong." : 'Nothing new to import.'}</p>
+                <p>{selectable
+                  ? (needsOwnership ? 'Select your results and check each grade.' : "Untick anything you don't want. Fix a grade if it's wrong.")
+                  : 'Nothing new to import.'}</p>
+                {needsOwnership && <p className="p001-help">
+                  This curriculum PDF has no verified student identity or attempt dates. Selected results will be saved without a semester.
+                </p>}
+                {needsOwnership && selectable && <label className="uc26-ownership">
+                  <input type="checkbox" checked={ownCurriculumResults}
+                    onChange={event => setOwnCurriculumResults(event.currentTarget.checked)} />
+                  I confirm these are my own results.
+                </label>}
                 <p className="p001-help" role="status">{count} of {preview.rows.length} selected</p>
                 <div className="subject-records-table uc26-review-table">
                   <div className="subject-records-table__scroll" tabIndex={0} role="region" aria-label="Results found in your PDF">
@@ -165,7 +183,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
                         const grade = grades[row.id] ?? row.gradeOnPdf;
                         const allowed = preview.allowedGrades.includes(grade);
                         const fixed = row.state === 'GRADE_UNRECOGNIZED' && allowed;
-                        const label = row.subjectCode + ' ' + row.academicYear + ' Semester ' + row.semesterNo;
+                        const label = row.academicYear === null || row.semesterNo === null
+                          ? row.subjectCode : row.subjectCode + ' ' + row.academicYear + ' Semester ' + row.semesterNo;
                         const name = subjectNames?.get(row.subjectCode.toUpperCase());
                         const note = (fixed ? 'Grade fixed' : rowMessages[row.state]);
                         return <tr key={row.id}>
@@ -184,7 +203,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
                               {row.source.page !== null && <span className="uc26-page"> · page {row.source.page}</span>}
                             </small>
                           </th>
-                          <td className="uc26-nowrap">{row.academicYear} Sem {row.semesterNo}</td>
+                          <td className="uc26-nowrap">{row.academicYear === null || row.semesterNo === null
+                            ? 'Undated' : row.academicYear + ' Sem ' + row.semesterNo}</td>
                           <td className="subject-records-table__credits">{row.creditsOnPdf}</td>
                           <td>{editable ? <select aria-label={'Grade for ' + label} value={grade} onChange={event => {
                             const corrected = event.currentTarget.value;
@@ -204,11 +224,13 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
               <h3 id="uc26-issues">Rows we couldn't read</h3>
               <p className="p001-help">Add these by hand if needed.</p>
               <ul aria-labelledby="uc26-issues">{preview.issues.map((issue, index) =>
-                <li key={index}>{issueMessages[issue.code]}{issue.source.page === null ? '' : ' (page ' + issue.source.page + ')'}</li>,
+                <li key={index}>{needsOwnership && issue.code === 'CONFLICTING_ATTEMPT'
+                  ? 'Conflicting results listed for one subject' : issueMessages[issue.code]}
+                {issue.source.page === null ? '' : ' (page ' + issue.source.page + ')'}</li>,
               )}</ul>
             </div>}
           </> : <>
-            <p>Upload your Keputusan Keseluruhan PDF from SMP. Max 2 MB.</p>
+            <p>Upload your Keputusan Keseluruhan or curriculum PDF from SMP. Max 2 MB.</p>
             <label>PDF file<input ref={uploadInput} type="file" accept=".pdf,application/pdf"
               onChange={event => chooseFile(event.currentTarget.files?.[0])} /></label>
           </>}
@@ -217,7 +239,8 @@ export function SmpImport({ api, disabled, subjectNames, onSaved }: {
         <div className="p001-actions uc26-actions">
           <button className="p001-cancel" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
           {preview && <button className="p001-action" type="button" disabled={busy} onClick={() => { reset(); heading.current?.focus(); }}>Choose another file</button>}
-          <button className="p001-primary" type="submit" disabled={disabled || busy || (preview ? !count : !file)}>{submitLabel}</button>
+          <button className="p001-primary" type="submit"
+            disabled={disabled || busy || (preview ? !count || (needsOwnership && !ownCurriculumResults) : !file)}>{submitLabel}</button>
         </div>
       </form>
     </dialog>

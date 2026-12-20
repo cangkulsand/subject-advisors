@@ -44,6 +44,10 @@ async function mock(page,state={}){
      id,subjectCode:'DEMO101',academicYear:'2024/2025',semesterNo,creditsOnPdf:3,
      gradeOnPdf:id?'B+':'E',source:{page:semesterNo,line:1},state:'READY',
     }))};
+    if (state.curriculumPdf) {
+     data.requiresOwnershipConfirmation = true;
+     data.rows = [{ ...data.rows[1], academicYear: null, semesterNo: null }];
+    }
    }
    if(path.endsWith('/confirm')){
     state.confirmed=route.request().postDataJSON();
@@ -106,6 +110,24 @@ try{
   await page.getByText('1 result imported').waitFor();
   assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1, grade: 'A' }] });
  }, 1100);
+ await check('UC26 curriculum PDF requires selection and confirmation of own results', async page => {
+  const state = await mock(page, { smpImport: true, curriculumPdf: true });
+  await page.goto(base + '/student/records');
+  await page.getByRole('button', { name: 'Import results' }).click();
+  await page.getByLabel('PDF file').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await page.getByRole('cell', { name: 'Undated' }).waitFor();
+  await page.getByRole('checkbox', { name: 'Import DEMO101', exact: true }).check();
+  const submit = page.getByRole('button', { name: 'Import 1 result', exact: true });
+  assert.ok(await submit.isDisabled());
+  const ownership = page.getByRole('checkbox', { name: 'I confirm these are my own results.' });
+  assert.ok(await ownership.isVisible());
+  await ownership.check();
+  await assertReadable(page, 'UC26 curriculum review');
+  await submit.click();
+  await page.getByText('1 result imported').waitFor();
+  assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1 }], ownCurriculumResults: true });
+ }, 375);
  await check('UC26 review stays readable on a phone with the grade and actions in reach', async page => {
   await mock(page, { smpImport: true });
   await page.goto(base + '/student/records');

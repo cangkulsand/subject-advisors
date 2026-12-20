@@ -20,8 +20,8 @@ interface SourceLocation {
 
 export interface ResultCandidate {
   subjectCode: string;
-  academicYear: string;
-  semesterNo: number;
+  academicYear: string | null;
+  semesterNo: number | null;
   creditsOnPdf: number;
   gradeOnPdf: string;
   source: SourceLocation;
@@ -148,6 +148,76 @@ function joinCellLines(markdown: string): string[] {
   return out;
 }
 
+const curriculumHeader = /\bkursus kredit gred lulus gred keputusan\b/i;
+const curriculumFooter = /\bhttps:\/\/(?:www\.)?utmspace\.edu\.my\/smp\/subjects\/curriculum\b/i;
+const curriculumCourse = /^([A-Z][A-Z0-9]{2,14})\s+[-–—]\s+/i;
+const curriculumResult = /^(?:lulus|gagal)$/i;
+const curriculumFields = /(?:^|\s)(\d{1,3})\s+[A-Z][A-Z0-9+-]{0,4}\s+([A-Z][A-Z0-9+-]{0,4})\s+(lulus|gagal)$/i;
+
+function parseCurriculumPreview(
+  markdown: string, expected: string, matricValues: Set<string>, invalidMatricLabel: boolean,
+): SmpPreview | null {
+  const lines = markdown.split(/\r?\n/).map(line => line.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*|__/g, ''));
+  const flattened = lines.join(' ').replace(/\|/g, ' ').replace(/\s+/g, ' ');
+  const hasSections = /\bkursus wajib\b/i.test(flattened) && /\bkursus elektif\b/i.test(flattened);
+  if (!curriculumHeader.test(flattened) || !/\bjumlah kredit\b/i.test(flattened) ||
+      !(hasSections || curriculumFooter.test(flattened))) return null;
+
+  // A standard curriculum page has no matric field. If one appears, require the normal identity check.
+  if (invalidMatricLabel || matricValues.size > 1) {
+    throw new PreviewError('IDENTITY_UNVERIFIED', 422, "We couldn't verify the matric number in this PDF.");
+  }
+  if (matricValues.size && !matricValues.has(expected)) {
+    throw new PreviewError('STUDENT_MISMATCH', 403, "This PDF isn't yours. The matric number doesn't match your profile.");
+  }
+
+  const rows: ResultCandidate[] = [];
+  const issues: ReviewIssue[] = [];
+  const firstBySubject = new Map<string, ResultCandidate>();
+  let page: number | null = null;
+  for (const [index, line] of lines.entries()) {
+    const pageHeading = /^page\s+(\d+)$/i.exec(line);
+    if (pageHeading) {
+      page = Number(pageHeading[1]);
+      continue;
+    }
+    const cells = tableCells(line);
+    const course = curriculumCourse.exec(cells?.[0] ?? line);
+    if (!course) continue;
+    const following = lines.slice(index + 1, index + 5);
+    const splitFields = following.length === 4 && cellInteger.test(following[0]!) &&
+      cellGrade.test(following[1]!.toUpperCase()) && cellGrade.test(following[2]!.toUpperCase()) &&
+      curriculumResult.test(following[3]!);
+    const rowFields = cells ? null : curriculumFields.exec(line) ??
+      (splitFields ? curriculumFields.exec(following.join(' ')) : null);
+    const [credit = '', grade = '', outcome = ''] = cells?.length === 5
+      ? [cells[1], cells[3], cells[4]] : rowFields?.slice(1) ?? [];
+    const source = { page, line: index + 1 };
+    if (!outcome || /^[-–—]$/.test(outcome)) continue;
+    const subjectCode = course[1]!.toUpperCase();
+    if (!curriculumResult.test(outcome) || !subjectCodePattern.test(subjectCode) ||
+        !cellInteger.test(credit) || !cellGrade.test(grade.toUpperCase())) {
+      issues.push({ code: 'UNRECOGNIZED_ROW', source });
+      continue;
+    }
+    const row = { subjectCode, academicYear: null, semesterNo: null, creditsOnPdf: Number(credit),
+      gradeOnPdf: grade.toUpperCase(), source };
+    const first = firstBySubject.get(subjectCode);
+    if (first) {
+      const same = first.creditsOnPdf === row.creditsOnPdf && first.gradeOnPdf === row.gradeOnPdf;
+      issues.push({ code: same ? 'DUPLICATE_ROW' : 'CONFLICTING_ATTEMPT', source, related: first.source });
+      if (same) continue;
+    } else {
+      firstBySubject.set(subjectCode, row);
+    }
+    rows.push(row);
+  }
+  if (!rows.length) {
+    throw new PreviewError('NO_RESULT_ROWS', 422, 'This curriculum PDF has no results with a grade and an outcome.');
+  }
+  return { requiresReview: true, rows, issues };
+}
+
 export function parseSmpPreview(markdown: string, expectedMatricNo: string): SmpPreview {
   const expected = normalizeMatric(expectedMatricNo);
   if (!/^[A-Z0-9]{4,30}$/.test(expected)) {
@@ -249,8 +319,12 @@ export function parseSmpPreview(markdown: string, expectedMatricNo: string): Smp
     rows.push(row);
   }
 
+  if (!foundTitle) {
+    const curriculum = parseCurriculumPreview(markdown, expected, matricValues, invalidMatricLabel);
+    if (curriculum) return curriculum;
+  }
   if (!foundTitle || !foundHeader) {
-    throw new PreviewError('UNSUPPORTED_LAYOUT', 422, "This doesn't look like an SMP results PDF.");
+    throw new PreviewError('UNSUPPORTED_LAYOUT', 422, 'Upload Keputusan Keseluruhan or the curriculum page from SMP.');
   }
   if (invalidMatricLabel || matricValues.size !== 1) {
     throw new PreviewError('IDENTITY_UNVERIFIED', 422, "We couldn't find your matric number in this PDF.");
