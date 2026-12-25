@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import type { ForecastContext } from '../../../../../packages/shared/src/forecasting/contracts';
-import { overLimit, pickTotals, type StudentPicksList, type StudentPicksRow } from '../../../../../packages/shared/src/forecasting/student-picks';
+import { hasGroupClash, overLimit, pickTotals, type StudentPicksList, type StudentPicksRow } from '../../../../../packages/shared/src/forecasting/student-picks';
+import { clashingGroups, offeringGroupLabel, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
 import type { CoordinatorClient } from './client';
 import { CellLabel, PageHeading, Panel, ScopeFields, chooseScope, readScope, useRead, when, type ChosenScope } from './coordinator-ui';
 import { phaseText } from './ForecastsPage';
@@ -18,6 +19,13 @@ function compare(sort: string) {
     if (sort === 'subjects') return b.subjects - a.subjects || byName;
     return byName;
   };
+}
+
+function shortGroupTag(group: OfferingGroup | undefined): string | null {
+  if (group === undefined) return null;
+  if (typeof group === 'number') return `G${group}`;
+  if (group === 'NONE') return 'No class';
+  return 'Not set';
 }
 
 /** "n / max", red and labelled when over the limit (limits can be lowered after students picked). */
@@ -43,11 +51,24 @@ function StateRow({ list }: { list: StudentPicksList }) {
 
 function StudentRow({ row, limits, open, onToggle }: { row: StudentPicksRow; limits: StudentPicksList['limits']; open: boolean; onToggle: () => void }) {
   const totals = pickTotals(row), detailId = 'coordinator-picks-' + row.studentId, over = overLimit(row, limits);
+  const clashes = clashingGroups(row.picks), hasClash = clashes.size > 0;
   return <Fragment>
-    <tr data-student={row.studentId} className={over ? 'is-over' : undefined}>
-      <th scope="row"><strong>{row.studentName}</strong>{row.matricNo && <span className="coordinator-subject-code">{row.matricNo}</span>}</th>
+    <tr data-student={row.studentId} className={[over ? 'is-over' : '', hasClash ? 'is-clash' : ''].filter(Boolean).join(' ') || undefined}>
+      <th scope="row">
+        <span className="coordinator-clash-inline">
+          <strong>{row.studentName}</strong>
+          {hasClash && <span className="admin-pill coordinator-pill-danger">Clash</span>}
+        </span>
+        {row.matricNo && <span className="coordinator-subject-code">{row.matricNo}</span>}
+      </th>
       <td><CellLabel>Registered</CellLabel>{row.picks.length
-        ? <ul className="coordinator-pick-chips" aria-label={'Registered by ' + row.studentName}>{row.picks.map(pick => <li key={pick.subjectId} className="coordinator-pick-chip" title={pick.subjectName}>{pick.subjectCode}</li>)}</ul>
+        ? <ul className="coordinator-pick-chips" aria-label={'Registered by ' + row.studentName}>{row.picks.map(pick => {
+          const tag = shortGroupTag(pick.group);
+          const chipClash = typeof pick.group === 'number' && clashes.has(pick.group);
+          return <li key={pick.subjectId} className={'coordinator-pick-chip' + (chipClash ? ' is-clash' : '')} title={pick.subjectName}>
+            {pick.subjectCode}{tag ? ` · ${tag}` : ''}
+          </li>;
+        })}</ul>
         : <span className="admin-pill coordinator-pill-muted">Not registered</span>}</td>
       <td><CellLabel>Subjects</CellLabel><Count value={totals.subjects} max={limits?.maxSubjects} unit="subjects"/></td>
       <td><CellLabel>Credits</CellLabel><Count value={totals.credits} max={limits?.maxCredits} unit="credits"/></td>
@@ -57,7 +78,17 @@ function StudentRow({ row, limits, open, onToggle }: { row: StudentPicksRow; lim
     </tr>
     {open && <tr className="coordinator-picks-detail"><td colSpan={5}><div id={detailId}>
       {row.email && <p className="coordinator-picks-email">{row.email}</p>}
-      <ul>{row.picks.map(pick => <li key={pick.subjectId}><span><strong>{pick.subjectName}</strong><span className="coordinator-subject-code">{pick.subjectCode}</span></span><span>{pick.creditHours} credits</span></li>)}</ul>
+      <ul>{row.picks.map(pick => {
+        const chipClash = typeof pick.group === 'number' && clashes.has(pick.group);
+        return <li key={pick.subjectId}>
+          <span><strong>{pick.subjectName}</strong><span className="coordinator-subject-code">{pick.subjectCode}</span></span>
+          <span className="coordinator-clash-inline">
+            {pick.group !== undefined && <span className="admin-pill coordinator-pill-muted">{offeringGroupLabel(pick.group, 'student')}</span>}
+            {chipClash && <span className="admin-pill coordinator-pill-danger">Clash</span>}
+            <span>{pick.creditHours} credits</span>
+          </span>
+        </li>;
+      })}</ul>
     </div></td></tr>}
   </Fragment>;
 }
@@ -66,12 +97,13 @@ function StudentRow({ row, limits, open, onToggle }: { row: StudentPicksRow; lim
 function Picks({ client, scope, scopeFields }: { client: CoordinatorClient; scope: ChosenScope; scopeFields: ReactNode }) {
   const key = [scope.programmeId, scope.learningCentreId, scope.targetSemesterId].join('|');
   const list = useRead(signal => client.getStudentPicks(scope, signal), 'student-picks|' + key);
-  const [show, setShow] = useState(''), [sort, setSort] = useState('name'), [query, setQuery] = useState(''), [page, setPage] = useState(1);
+  const [show, setShow] = useState(''), [clash, setClash] = useState(''), [sort, setSort] = useState('name'), [query, setQuery] = useState(''), [page, setPage] = useState(1);
   const [open, setOpen] = useState<number | null>(null);
   const data = list.data, students = data?.students ?? [];
   const picked = students.filter(row => row.picks.length > 0).length;
-  const needle = query.trim().toLowerCase(), filtering = show !== '' || needle !== '';
+  const needle = query.trim().toLowerCase(), filtering = show !== '' || clash !== '' || needle !== '';
   const matching = students.filter(row => (show === '' || (show === 'PICKED') === (row.picks.length > 0))
+    && (clash !== 'CLASH' || hasGroupClash(row))
     && (!needle || row.studentName.toLowerCase().includes(needle) || (row.matricNo ?? '').toLowerCase().includes(needle)
       || row.picks.some(pick => pick.subjectCode.toLowerCase().includes(needle) || pick.subjectName.toLowerCase().includes(needle)))).sort(compare(sort));
   const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE)), current = Math.min(page, pages);
@@ -86,9 +118,10 @@ function Picks({ client, scope, scopeFields }: { client: CoordinatorClient; scop
       {students.length > 0 && <TableToolbar label="Filter student registrations">
         <SegmentedFilter label="Show" value={show} onChange={value => change(() => setShow(value))}
           options={[{ value: '', label: `All ${students.length}` }, { value: 'PICKED', label: `Registered ${picked}` }, { value: 'NOT_PICKED', label: `Not registered ${students.length - picked}` }]}/>
+        <FilterMenu groups={[{ id: 'clash', heading: 'Clash', value: clash, onChange: value => change(() => setClash(value)), options: [{ value: 'CLASH', label: 'Has a clash' }] }]}/>
         <FilterMenu label="Sort" icon="sort" showValue align="end" groups={[{ id: 'sort', heading: 'Sort by', noAll: true, value: sort, options: SORTS, onChange: value => change(() => setSort(value)) }]}/>
         <SearchField label="Search students" value={query} placeholder="Search name, matric or subject" maxLength={100} onChange={value => change(() => setQuery(value))}/>
-        {filtering && <ClearFilters onClear={() => change(() => { setShow(''); setQuery(''); })}/>}
+        {filtering && <ClearFilters onClear={() => change(() => { setShow(''); setClash(''); setQuery(''); })}/>}
       </TableToolbar>}
       {students.length === 0 ? <p className="admin-empty" role="status">No students in this programme and learning centre yet.</p>
         : matching.length === 0 ? <p className="admin-empty" role="status">No students match these filters.</p>

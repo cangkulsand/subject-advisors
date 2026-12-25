@@ -8,7 +8,7 @@ export function academicStore(state) {
     programmes: state.empty ? [] : [{ programmeId: 1, programmeCode: 'TEST', programmeName: 'Fictional programme', level: 'Degree', isActive: true, facultyId: 1, departmentId: 1 }, { programmeId: 2, programmeCode: 'LEGACY', programmeName: 'Fictional legacy programme', level: null, isActive: true, facultyId: null, departmentId: null }],
     // Students by intake (S3-P004-037): curriculum 1 has two intakes and students with no intake recorded; a new curriculum has none.
     curricula: state.empty ? [] : [{ curriculumId: 1, programmeId: 1, curriculumVersion: '2026', totalCreditRequired: 120, effectiveYear: 2026, isActive: true, subjectCount: 3, intakes: [{ intakeYear: 2027, students: 12 }, { intakeYear: 2026, students: 225 }, { intakeYear: null, students: 3 }] }],
-    semesters: state.empty ? [] : [1, 2, 3].map(n => ({ semesterId: n, academicYear: '2026/2027', semesterNo: n, semesterType: n === 3 ? 'SHORT' : 'NORMAL', maxSubjects: 4, maxCredits: 12, startDate: null, endDate: null, isCurrent: false, selectionOpensAt: null, selectionClosesAt: null })),
+    semesters: state.empty ? [] : [1, 2, 3].map(n => ({ semesterId: n, academicYear: '2026/2027', semesterNo: n, semesterType: n === 3 ? 'SHORT' : 'NORMAL', maxSubjects: 4, maxCredits: 12, startDate: null, endDate: null, isCurrent: false, selectionOpensAt: null, selectionClosesAt: null, highestApprovedGroup: n === 2 ? 3 : null })),
     assignments: state.empty ? [] : [{ assignmentId: 1, accountId: 2, facultyId: 1, programmeId: 1, learningCentreId: 1, startedAt: '2026-11-01T00:00:00Z', endedAt: null }],
   };
 }

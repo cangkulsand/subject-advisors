@@ -1,14 +1,21 @@
 import type { AnimationEvent } from 'react';
+import { AppLink } from '../../app/navigation';
 import '../../app/typography.css';
 import './toast-stack.css';
 
 export type ToastKind = 'success' | 'info' | 'warning' | 'danger';
+
+export type ToastAction = {
+  label: string;
+  href: string;
+};
 
 export type ToastNotification = {
   id: number;
   message: string;
   kind: ToastKind;
   closing: boolean;
+  action?: ToastAction;
 };
 
 type ToastStackProps = {
@@ -36,7 +43,10 @@ export function ToastStack({ toasts, onDismiss, onExitAnimationEnd }: ToastStack
       onAnimationEnd={event => onExitAnimationEnd(toast.id, event)}
     >
       <ToastIcon kind={toast.kind} />
-      <span className="p001-record-toast__message">{toast.message}</span>
+      <span className="p001-record-toast__body">
+        <span className="p001-record-toast__message">{toast.message}</span>
+        {toast.action && <AppLink className="p001-record-toast__link" href={toast.action.href} onClick={() => onDismiss(toast.id)}>{toast.action.label}</AppLink>}
+      </span>
       <button type="button" aria-label="Dismiss notification" onClick={() => onDismiss(toast.id)}>
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>

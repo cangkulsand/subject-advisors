@@ -1,9 +1,10 @@
 import type { ForecastScope, Int32Id, SemesterOption } from './contracts';
 import type { SelectionPhase, SelectionWindow } from './selection-window';
 import type { OfferingPickLimits } from '../offerings/offerings';
+import { clashingGroups, type OfferingGroup } from '../offerings/groups';
 
 /** One subject a student picked for the target semester (S4-P004-015). */
-export interface StudentPick { subjectId: Int32Id; subjectCode: string; subjectName: string; creditHours: number }
+export interface StudentPick { subjectId: Int32Id; subjectCode: string; subjectName: string; creditHours: number; group?: OfferingGroup }
 
 /** One student of the scope's roster and their picks; `picks` is empty when they have not picked. */
 export interface StudentPicksRow {
@@ -37,4 +38,9 @@ export function overLimit(row: StudentPicksRow, limits: OfferingPickLimits | nul
   if (!limits) return false;
   const totals = pickTotals(row);
   return totals.subjects > limits.maxSubjects || totals.credits > limits.maxCredits;
+}
+
+/** True when a student has two or more registered subjects in the same numbered group (S4-P004-027). */
+export function hasGroupClash(row: StudentPicksRow): boolean {
+  return clashingGroups(row.picks).size > 0;
 }

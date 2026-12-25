@@ -23,7 +23,8 @@ FOR t IN SELECT * FROM jsonb_array_elements(expected) LOOP
    + CASE t->>'table' WHEN 'academic_import_batch' THEN 6 WHEN 'imported_student' THEN 2 WHEN 'imported_subject_record' THEN 1
      WHEN 'forecast_run' THEN 4 WHEN 'forecast_subject_demand' THEN 3 ELSE 0 END
    + CASE WHEN t->>'table' IN ('programme','learning_centre','academic_semester') THEN 1 ELSE 0 END
-   + CASE WHEN t->>'table'='programme' THEN 1 ELSE 0 END) -- programme.department_id (0010)
+   + CASE WHEN t->>'table'='programme' THEN 1 ELSE 0 END -- programme.department_id (0010)
+   + CASE WHEN t->>'table'='subject' THEN 1 ELSE 0 END) -- subject.has_scheduled_class (0021)
    THEN RAISE EXCEPTION 'Unexpected columns in %',t->>'table'; END IF;
  FOR c IN SELECT * FROM jsonb_array_elements(t->'columns') LOOP
    SELECT a.attnum,a.attnotnull,format_type(a.atttypid,a.atttypmod) AS type,a.attidentity

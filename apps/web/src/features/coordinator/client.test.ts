@@ -193,14 +193,14 @@ it('rejects a decision set without a phase or without the lists', async () => {
 });
 
 it('decides with an Idempotency-Key, the exact body and no If-Match', async () => {
-  const fetcher = vi.fn<Fetch>(async () => reply({ subjectId: 7, beforeStatus: 'PENDING', afterStatus: 'APPROVED', affectedPicks: 0, phase: 'PLANNING' })); vi.stubGlobal('fetch', fetcher);
-  const result = await client().decide({ scope: { ...scope, programmeLabel: 'x' } as typeof scope, subjectId: 7, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: 9 });
-  expect(result).toMatchObject({ afterStatus: 'APPROVED', affectedPicks: 0 });
+  const fetcher = vi.fn<Fetch>(async () => reply({ subjectId: 7, beforeStatus: 'PENDING', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: 2, affectedPicks: 0, clashingStudents: 0, phase: 'PLANNING' })); vi.stubGlobal('fetch', fetcher);
+  const result = await client().decide({ scope: { ...scope, programmeLabel: 'x' } as typeof scope, subjectId: 7, status: 'APPROVED', expectedStatus: 'PENDING', group: 2, expectedGroup: null, importBatchId: 9 });
+  expect(result).toMatchObject({ afterStatus: 'APPROVED', afterGroup: 2, affectedPicks: 0, clashingStudents: 0 });
   expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/offering-decisions');
   expect((fetcher.mock.calls[0]![1] as RequestInit).method).toBe('POST');
   expect(headersOf(fetcher)).toMatchObject({ 'Content-Type': 'application/json', 'Idempotency-Key': expect.any(String) });
   expect(headersOf(fetcher)).not.toHaveProperty('If-Match');
-  expect(JSON.parse((fetcher.mock.calls[0]![1] as RequestInit).body as string)).toEqual({ scope, subjectId: 7, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: 9 });
+  expect(JSON.parse((fetcher.mock.calls[0]![1] as RequestInit).body as string)).toEqual({ scope, subjectId: 7, status: 'APPROVED', expectedStatus: 'PENDING', group: 2, expectedGroup: null, importBatchId: 9 });
 });
 
 it('keeps the DECISION_STALE code and reads the decision audit', async () => {
@@ -295,4 +295,19 @@ it('reads, declines and undoes subject requests (S4-P004-004)', async () => {
   expect(fetcher.mock.calls[2]![1]).toMatchObject({ method: 'DELETE' });
   fetcher.mockImplementationOnce(async () => reply({ ...list, requests: [{ requestId: 1 }] }));
   await expect(client().getRequests(scope, 7)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
+it('reads move impact and rejects malformed offering group values (S4-P004-027)', async () => {
+  const impact = { scope, subjectId: 7, subjectCode: 'SECJ1013', group: 1, pickedCount: 14, clashingStudents: 3 };
+  const fetcher = vi.fn<Fetch>(async () => reply(impact));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await client().getMoveImpact(scope, 7, 1)).toEqual(impact);
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/offering-decisions/7/move-impact?programmeId=5&learningCentreId=1&targetSemesterId=2&group=1');
+
+  for (const badGroup of [0, 10, 'GROUP_1']) {
+    vi.stubGlobal('fetch', vi.fn(async () => reply({ ...impact, group: badGroup })));
+    await expect(client().getMoveImpact(scope, 7, 1)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    vi.stubGlobal('fetch', vi.fn(async () => reply({ ...decisionSet, decisions: [{ ...decisionSet.decisions[0]!, group: badGroup }] })));
+    await expect(client().getDecisions(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  }
 });

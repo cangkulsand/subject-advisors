@@ -36,6 +36,8 @@ function curriculum(v: unknown): Contract.Curriculum {
 }
 function semester(v: unknown): Contract.AcademicSemester {
   const item = row<Contract.AcademicSemester>(v, ['semesterId'], ['academicYear', 'semesterType'], ['isCurrent']);
+  if (item.highestApprovedGroup !== undefined && item.highestApprovedGroup !== null &&
+      (typeof item.highestApprovedGroup !== 'number' || !Number.isInteger(item.highestApprovedGroup) || item.highestApprovedGroup < 1 || item.highestApprovedGroup > 9)) return invalid();
   const checked = Contract.validateCreateSemesterRequest({ academicYear: item.academicYear, semesterNo: item.semesterNo, semesterType: item.semesterType, maxSubjects: item.maxSubjects, maxCredits: item.maxCredits, startDate: item.startDate, endDate: item.endDate, selectionOpensAt: item.selectionOpensAt, selectionClosesAt: item.selectionClosesAt, reason: 'Response validation' });
   return checked.ok ? item : invalid();
 }

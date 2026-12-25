@@ -10,20 +10,20 @@ export const demoContext: OfferingContext = {
   currentSemesterId: '201',
   // The demo is always inside an open selection window with no limits.
   window: { status: 'OPEN', targetSemesterId: '201', selectionOpensAt: null, selectionClosesAt: null, learningCentreName: 'Demonstration centre' },
-  subjects: [
-    ['DEMO101', 'Programming foundations', 3],
-    ['DEMO102', 'Discrete structures', 3],
-    ['DEMO201', 'Data structures & algorithms', 3],
-    ['DEMO202', 'Database fundamentals', 3],
-    ['DEMO203', 'Computer networks', 3],
-    ['DEMO204', 'Human–computer interaction', 3],
-    ['DEMO301', 'Software design studio', 4],
-    ['DEMO302', 'Operating systems', 3],
-    ['DEMO303', 'Professional communication', 2],
-    ['DEMO304', 'Applied statistics', 3],
-  ].map(([code, name, creditHours], index) => ({
+  subjects: ([
+    ['DEMO101', 'Programming foundations', 3, 1],
+    ['DEMO102', 'Discrete structures', 3, 2],
+    ['DEMO201', 'Data structures & algorithms', 3, 2],
+    ['DEMO202', 'Database fundamentals', 3, 3],
+    ['DEMO203', 'Computer networks', 3, 1],
+    ['DEMO204', 'Human–computer interaction', 3, 3],
+    ['DEMO301', 'Software design studio', 4, 'NONE'],
+    ['DEMO302', 'Operating systems', 3, 1],
+    ['DEMO303', 'Professional communication', 2, 'NONE'],
+    ['DEMO304', 'Applied statistics', 3, 'NONE'],
+  ] as const).map(([code, name, creditHours, group], index) => ({
     curriculumSubjectId: String(101 + index),
-    code: String(code), name: String(name), creditHours: Number(creditHours),
+    code, name, creditHours, group,
   })),
   semesters: ['2026/2027', '2027/2028'].flatMap((academicYear, yearIndex) =>
     ([1, 2, 3] as const).map(semesterNo => ({

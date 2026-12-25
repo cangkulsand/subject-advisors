@@ -2,6 +2,8 @@
  * UC14–UC16 graduation planning contracts (M5). Shared by the API (which builds the input) and the
  * browser (which runs the engine for the baseline and for what-if scenarios). Pure data, no I/O.
  */
+import type { OfferingGroup } from '../offerings/groups';
+
 export type SemesterType = 'NORMAL' | 'SHORT';
 
 export interface PlanningSubject {
@@ -44,6 +46,8 @@ export interface PlanningInput {
   limits: SemesterLimit[];
   /** Subjects the coordinator approved for the first planned semester; null when none were decided. */
   approvedFirst: number[] | null;
+  /** Effective timetable groups for first-semester approved subjects, keyed by curriculumSubjectId (S4-P004-027; omitted from baselineVersion). */
+  offeringGroups?: Record<number, OfferingGroup>;
   /** Subjects the student saved in Semester Offerings for the first planned semester; the plan starts from them (S3-P004-047). */
   picked?: number[];
   /** True when the coordinator has approved at least one subject for the first planned semester (S3-P004-047). */

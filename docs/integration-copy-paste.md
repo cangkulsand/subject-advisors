@@ -72,8 +72,9 @@ their existing implementation. Missing pages show a truthful unavailable state.
 | --- | --- |
 | /api/me and /api/me/initialize | Existing P004 handler with installed ProfileReader |
 | /api/profile, /api/profile/options, /api/academic-records and record-ID updates | P001 handler |
-| /api/semester-offerings GET/PUT | P002 createOfferingHandler / handleOfferingRequest |
-| /api/semester-offerings/advice POST, /api/subject-requests GET/POST and /api/subject-requests/{id} DELETE | P002 createOfferingHandler / handleOfferingRequest (S4-P004-002, S4-P004-005) |
+| /api/semester-offerings GET/PUT | P002 createOfferingHandler / handleOfferingRequest (additive `OfferingSubject.group?: OfferingGroup`, `409 PICK_GROUP_CLASH` / `409 OFFERING_NO_GROUP`, S4-P004-027) |
+| /api/semester-offerings/advice POST, /api/subject-requests GET/POST and /api/subject-requests/{id} DELETE | P002 createOfferingHandler / handleOfferingRequest (S4-P004-002, S4-P004-005; additive `RecommendedSubject.group?: OfferingGroup`, S4-P004-027) |
+| /api/coordinator/offering-decisions/{subjectId}/move-impact GET | P004 coordinator decisions dry-run clash impact counts (`no-store`, `requireScope`, S4-P004-027) |
 
 The dispatcher forwards the original Request, including queries and body. Owners
 retain validation, role/profile checks and owner-scoped persistence. Missing owned

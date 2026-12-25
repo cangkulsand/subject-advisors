@@ -102,6 +102,16 @@
       "version": "0019",
       "file": "0019_subject_requests.sql",
       "description": "Student subject requests (offering_request) and the coordinator's per-subject decline (offering_request_reply); additive"
+    },
+    {
+      "version": "0020",
+      "file": "0020_offering_groups.sql",
+      "description": "Subject groups on offering_decision (group_no) and offering_decision_audit (before_group, after_group), allowing audited group moves"
+    },
+    {
+      "version": "0021",
+      "file": "0021_no_class_subjects.sql",
+      "description": "Flag subjects with no scheduled weekend class (subject.has_scheduled_class) so Project and Industrial Training subjects can only be approved as No group"
     }
   ],
   "historicalExcluded": [

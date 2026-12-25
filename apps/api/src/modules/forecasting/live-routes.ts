@@ -41,8 +41,32 @@ async function liveEngineRequest(deps: ForecastingDependencies, actor: string, u
 /** The live forecast subjects for an engine request (shared by the forecast and the advice). */
 function liveSubjectsOf(request: ForecastEngineInput): LiveSubject[] {
   const credits = new Map(request.curricula.flatMap((curriculum) => curriculum.subjects).map((subject) => [subject.subjectId, subject.creditHours]));
+  // Prefer the programme's latest active curriculum when resolving a subject's category (S4-P004-027).
+  const orderedCurricula = [...request.curricula].sort((left, right) => {
+    const leftActive = (left.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE' ? 1 : 0;
+    const rightActive = (right.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE' ? 1 : 0;
+    if (leftActive !== rightActive) return rightActive - leftActive;
+    const leftYear = left.effectiveYear ?? -1;
+    const rightYear = right.effectiveYear ?? -1;
+    if (leftYear !== rightYear) return rightYear - leftYear;
+    return right.curriculumId - left.curriculumId;
+  });
+  const categories = new Map<number, string | null>();
+  const scheduledClass = new Map<number, boolean>();
+  for (const curriculum of orderedCurricula) {
+    for (const subject of curriculum.subjects) {
+      if (subject.subjectCategory !== undefined && !categories.has(subject.subjectId)) {
+        categories.set(subject.subjectId, subject.subjectCategory);
+      }
+      if (subject.hasScheduledClass !== undefined && !scheduledClass.has(subject.subjectId)) {
+        scheduledClass.set(subject.subjectId, subject.hasScheduledClass);
+      }
+    }
+  }
   return runForecastEngine(request).demands.map((demand) => ({
     subjectId: demand.subjectId, subjectCode: demand.subjectCode, subjectName: demand.subjectName, creditHours: credits.get(demand.subjectId) ?? 0, classType: demand.classType,
+    ...(categories.has(demand.subjectId) ? { subjectCategory: categories.get(demand.subjectId) ?? null } : {}),
+    ...(scheduledClass.has(demand.subjectId) ? { hasScheduledClass: scheduledClass.get(demand.subjectId)! } : {}),
     excluded: demand.excluded, semesterTypeExcluded: demand.semesterTypeExcluded, supportedEligibleCount: demand.supportedDemand, uncertainStudentCount: demand.uncertainCount,
     nearGraduationCount: demand.nearGraduationCount, breakdown: demand.breakdown,
   }));

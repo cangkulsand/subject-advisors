@@ -3,9 +3,11 @@ export type LinkKind = 'MANDATORY' | 'COREQUISITE' | 'RECOMMENDED';
 export interface CurriculumSubject {
   mappingId: number; subjectId: number; code: string; name: string; credits: number;
   category: string; compulsory: boolean; semesterTypes: SemesterType[];
+  /** False for no-weekend-class subjects (e.g. Project I/II, Industrial Training; S4-P004-028). */
+  hasScheduledClass?: boolean;
   /** Other programmes whose curricula use the same shared subject (S3-P004-041); outside the revision. */
   sharedWith?: { programmeId: number; programmeCode: string }[];
-  /** For a coordinator: programmes outside their scope that also use the subject, so code, name and credits are locked. */
+  /** For a coordinator: programmes outside their scope that also use the subject, so code, name, credits and class schedule flag are locked. */
   lockedBy?: string[];
 }
 export interface Dependency { id: number; from: number; required: number; kind: LinkKind }
@@ -17,7 +19,7 @@ export interface CurriculumData {
 }
 export interface CurriculumSnapshot { revision: string; data: CurriculumData }
 export interface CurriculumOption { curriculumId: number; programme: string; version: string }
-export interface CatalogueSubject { subjectId: number; code: string; name: string; credits: number }
+export interface CatalogueSubject { subjectId: number; code: string; name: string; credits: number; hasScheduledClass?: boolean }
 export interface Catalogue { curricula: CurriculumOption[]; subjects: CatalogueSubject[] }
 export interface Attempt { subjectId: number; status: string; recognizedCredits: number | null; remarks?: string | null }
 export interface Requirement { type: string; credits: number | null; subjects: number | null }
@@ -34,6 +36,7 @@ export interface PrerequisiteSelection { mappingId: number; code: string }
 export interface SubjectInput {
   revision: string; existingSubjectId: number | null; code: string; name: string; credits: number;
   category: string; compulsory: boolean; semesterTypes: SemesterType[]; confirmSharedChanges: boolean;
+  hasScheduledClass?: boolean;
   prerequisites?: PrerequisiteSelection[];
   /** Recorded in the audit log (S3-P004-041). */
   reason: string;

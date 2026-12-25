@@ -9,7 +9,7 @@ import { creditCheck } from '../../../../../packages/shared/src/curriculum/credi
 import { ClearFilters, SearchField, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 type Removal = CurriculumSnapshot & { removed?: { scenarioRows: number; prerequisiteLinks: number } };
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const blankSubject={existingSubjectId:'',code:'',name:'',credits:'',category:'',compulsory:false,semesterTypes:[] as SemesterType[],confirmSharedChanges:false};
+const blankSubject={existingSubjectId:'',code:'',name:'',credits:'',category:'',compulsory:false,hasScheduledClass:true,semesterTypes:[] as SemesterType[],confirmSharedChanges:false};
 const blankLink={from:'',required:'',kind:'MANDATORY' as LinkKind};
 const labels:Record<LinkKind,string>={MANDATORY:'Prerequisite',COREQUISITE:'Co-requisite',RECOMMENDED:'Recommended'};
 const dependentKind:Record<LinkKind,string>={MANDATORY:'prerequisite',COREQUISITE:'co-requisite',RECOMMENDED:'recommended subject'};
@@ -71,7 +71,7 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
   // After the next paint, so a closing Discard dialog no longer makes the page inert (S4-P004-010 review).
   function focusWorkspace(){requestAnimationFrame(()=>{const el=workspaceHeading.current;if(!el)return;el.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});el.focus({preventScroll:true});});}
   function editSubject(s:CurriculumSubject){setHighlight(null);guard(()=>openSubject(s));}
-  function openSubject(s:CurriculumSubject){reset();setDraft({existingSubjectId:'',code:s.code,name:s.name,credits:String(s.credits),category:s.category,compulsory:s.compulsory,semesterTypes:[...s.semesterTypes],confirmSharedChanges:false});setEditing(s.mappingId);setAction('create');setError('');setSuccess('');focusWorkspace();}
+  function openSubject(s:CurriculumSubject){reset();setDraft({existingSubjectId:'',code:s.code,name:s.name,credits:String(s.credits),category:s.category,compulsory:s.compulsory,hasScheduledClass:s.hasScheduledClass!==false,semesterTypes:[...s.semesterTypes],confirmSharedChanges:false});setEditing(s.mappingId);setAction('create');setError('');setSuccess('');focusWorkspace();}
   function editLink(l:Dependency){setHighlight(null);guard(()=>{reset();setLink({from:String(l.from),required:String(l.required),kind:l.kind});setLinkId(l.id);setAction('prerequisites');setError('');focusWorkspace();});}
   function tabKeys(e:KeyboardEvent){const ids=ACTIONS.map(a=>'s2-tab-'+a.id);const focused=ids.indexOf((e.currentTarget as HTMLElement).id);if(focused<0)return;let next:number|undefined;
     if(e.key==='ArrowRight')next=(focused+1)%ids.length;else if(e.key==='ArrowLeft')next=(focused+ids.length-1)%ids.length;
@@ -92,13 +92,16 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
     if(!draft.category.trim())return fail('Choose a category.');
     if(!draft.semesterTypes.length)return fail('Choose at least one semester.');
     if(creating&&prerequisites.some(p=>!snapshot.data.subjects.some(s=>s.mappingId===p.mappingId&&s.code===p.code)))return fail('A selected prerequisite is no longer in this curriculum. Remove it and select it again.');
-    const body={...draft,existingSubjectId:draft.existingSubjectId?Number(draft.existingSubjectId):null,credits:attached?0:Number(draft.credits),revision:snapshot.revision,
+    const { hasScheduledClass, ...draftRest } = draft;
+    const body={...draftRest,existingSubjectId:draft.existingSubjectId?Number(draft.existingSubjectId):null,credits:attached?0:Number(draft.credits),revision:snapshot.revision,
+      ...(!attached?{hasScheduledClass}:{}),
       ...(creating?{prerequisites:prerequisites.map(s=>({mappingId:s.mappingId,code:s.code}))}:{})};
     const nameLabel=(attached?attached.name:draft.name.trim())||'—';
     const codeLabel=attached?attached.code:draft.code.trim(),creditsValue=attached?attached.credits:Number(draft.credits);
+    const scheduleText=!attached&&!hasScheduledClass?', no weekend class':'';
     const prerequisiteText=creating?(prerequisites.length?' Initial mandatory prerequisites: '+prerequisites.map(s=>s.name+' ('+s.code+')').join(', ')+'.':' No initial prerequisites.'):'';
     const after=creating?[...snapshot.data.subjects,{code:codeLabel,credits:creditsValue,category:draft.category,compulsory:draft.compulsory}]:snapshot.data.subjects.map(s=>s.mappingId===editing?{...s,code:codeLabel,credits:creditsValue,category:draft.category,compulsory:draft.compulsory}:s);
-    setReview({title:'Save subject',confirm:'Save',summary:`${creating?'Create':'Update'} ${nameLabel} (${codeLabel}): ${creditsValue} credits, ${categoryLabel(draft.category)}, ${draft.compulsory?'compulsory':'elective'}, ${draft.semesterTypes.map(semesterLabel).join(' and ')} semester, in ${snapshot.data.programme} · ${snapshot.data.version}.${prerequisiteText}${creditPreview(after)}`,
+    setReview({title:'Save subject',confirm:'Save',summary:`${creating?'Create':'Update'} ${nameLabel} (${codeLabel}): ${creditsValue} credits, ${categoryLabel(draft.category)}, ${draft.compulsory?'compulsory':'elective'}${scheduleText}, ${draft.semesterTypes.map(semesterLabel).join(' and ')} semester, in ${snapshot.data.programme} · ${snapshot.data.version}.${prerequisiteText}${creditPreview(after)}`,
       saved:{creating,code:codeLabel,mappingId:editing,previous:snapshot.data.subjects.map(s=>s.mappingId),prerequisiteText},
       run:reason=>api('/curricula/'+id+'/subjects'+(editing===null?'':'/'+editing),{method:creating?'POST':'PUT',body:{...body,reason}})});setError('');setSuccess('');
   }
@@ -171,7 +174,7 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
 </section>}
       <section><h2>Curriculum subjects</h2>{snapshot.data.subjects.length?<>
         <TableToolbar label="Search curriculum subjects"><SearchField label="Search subjects" value={subjectSearch} onChange={value=>{setHighlight(null);setSubjectSearch(value);}} placeholder="Search by code or name" maxLength={100}/>{subjectSearch&&<ClearFilters onClear={()=>setSubjectSearch('')}/>}</TableToolbar>
-        {!shownSubjects.length?<p className="admin-muted">No subjects match the search.</p>:<SetupTable numbered count={{ total: snapshot.data.subjects.length, one: 'subject', many: 'subjects' }} label="Curriculum subjects" headings={['Code','Name','Credits','Category','Type','Semesters','Actions']}>{shownSubjects.map(s=><tr key={s.mappingId} data-subject-mapping={s.mappingId} tabIndex={-1} className={highlight===s.mappingId?'admin-curriculum-subject-highlight':undefined}><td>{s.code}</td><td><strong>{s.name}</strong></td><td className="admin-number">{s.credits}</td><td>{categoryLabel(s.category)}</td><td>{s.compulsory?'Compulsory':'Elective'}</td><td>{s.semesterTypes.map(semesterLabel).join(', ')||'Not set'}</td><td><div className="admin-curriculum-actions"><button disabled={disabled} onClick={()=>editSubject(s)} aria-label={'Edit subject '+s.code}>Edit</button><button disabled={disabled} onClick={()=>removeSubject(s)} aria-label={'Remove subject '+s.code}>Remove</button></div></td></tr>)}</SetupTable>}</>:<p className="admin-muted">No subjects are mapped to this curriculum yet.</p>}</section>
+        {!shownSubjects.length?<p className="admin-muted">No subjects match the search.</p>:<SetupTable numbered count={{ total: snapshot.data.subjects.length, one: 'subject', many: 'subjects' }} label="Curriculum subjects" headings={['Code','Name','Credits','Category','Type','Semesters','Actions']}>{shownSubjects.map(s=><tr key={s.mappingId} data-subject-mapping={s.mappingId} tabIndex={-1} className={highlight===s.mappingId?'admin-curriculum-subject-highlight':undefined}><td>{s.code}</td><td><strong>{s.name}</strong>{s.hasScheduledClass===false&&<div className="admin-muted">No weekend class</div>}</td><td className="admin-number">{s.credits}</td><td>{categoryLabel(s.category)}</td><td>{s.compulsory?'Compulsory':'Elective'}</td><td>{s.semesterTypes.map(semesterLabel).join(', ')||'Not set'}</td><td><div className="admin-curriculum-actions"><button disabled={disabled} onClick={()=>editSubject(s)} aria-label={'Edit subject '+s.code}>Edit</button><button disabled={disabled} onClick={()=>removeSubject(s)} aria-label={'Remove subject '+s.code}>Remove</button></div></td></tr>)}</SetupTable>}</>:<p className="admin-muted">No subjects are mapped to this curriculum yet.</p>}</section>
       </div>
       <div role="tabpanel" id="s2-panel-create" aria-labelledby="s2-tab-create" hidden={action!=='create'}>
       <form onSubmit={saveSubject} noValidate className="admin-form"><h2>{editing===null?'Add subject':'Edit subject'}</h2><fieldset disabled={disabled} className="admin-setup-fields"><legend>Subject and classification</legend>
@@ -181,6 +184,7 @@ export function CurriculumPage({api,initialCurriculumId='',role='admin'}:{api:Sp
           {locked&&<p className="admin-muted" id="s2-locked">Also used by {lockedBy.join(', ')}. Ask its coordinator or the admin.</p>}
           <label className="admin-field">Category<select required aria-label="Category" value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value}))}><option value="">Choose…</option>{categoryOptions.map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
         </div><label className="admin-check"><input type="checkbox" checked={draft.compulsory} onChange={e=>setDraft(d=>({...d,compulsory:e.target.checked}))}/>Compulsory subject in this curriculum</label>
+        {!draft.existingSubjectId&&<label className="admin-check"><input type="checkbox" checked={!draft.hasScheduledClass} disabled={locked} aria-describedby={locked?'s2-locked':undefined} onChange={e=>setDraft(d=>({...d,hasScheduledClass:!e.target.checked}))}/>No weekend class (Project / Industrial Training)</label>}
         <fieldset className="admin-checks"><legend>Semesters</legend>{(['NORMAL','SHORT'] as const).map(type=><label className="admin-check" key={type}><input type="checkbox" checked={draft.semesterTypes.includes(type)} onChange={e=>setDraft(d=>({...d,semesterTypes:e.target.checked?[...d.semesterTypes,type]:d.semesterTypes.filter(t=>t!==type)}))}/>{type==='NORMAL'?'Normal (1 or 2)':'Short (3)'}</label>)}</fieldset>
         {editing===null&&<fieldset className="admin-setup-fields"><legend>Initial prerequisites (optional)</legend>
           {snapshot.data.subjects.length?<>

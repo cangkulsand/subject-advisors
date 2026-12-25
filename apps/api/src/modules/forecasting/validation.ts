@@ -11,9 +11,10 @@ import type { ImportFormatContext, ImportRow } from './coordinator-format';
 
 export interface CatalogueSubject {
   curriculumSubjectId: number; subjectId: number; subjectCode: string; subjectName: string;
-  creditHours: number; classType: ClassType; includeInOfferingForecast: boolean;
+  creditHours: number; classType: ClassType; subjectCategory?: string | null; includeInOfferingForecast: boolean;
+  hasScheduledClass?: boolean;
 }
-export interface CatalogueCurriculum { curriculumId: number; curriculumVersion: string; effectiveYear: number | null; subjects: CatalogueSubject[] }
+export interface CatalogueCurriculum { curriculumId: number; curriculumVersion: string; effectiveYear: number | null; status?: string | null; subjects: CatalogueSubject[] }
 /** Configured data one validation run needs. All lookups are exact (no fuzzy matching, no catalogue creation). */
 export interface ImportCatalogue {
   programmeId: number;

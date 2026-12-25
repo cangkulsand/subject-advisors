@@ -100,7 +100,8 @@ describe('authenticated UC08 offering routes', () => {
   it('PUT rejects picks over max_subjects or max_credits', async () => {
     const f = fixture();
     f.context.limits = { maxSubjects: 1, maxCredits: 18 };
-    const ids = f.context.subjects.slice(0, 2).map(subject => subject.curriculumSubjectId);
+    // Group 1 + No class ('NONE'): both are valid groups under maxSubjects=1, and No class counts toward the limit.
+    const ids = [f.context.subjects[0]!.curriculumSubjectId, f.context.subjects[6]!.curriculumSubjectId];
     const bySubjects = await f.get(f.request({ semesterId: f.semesterId, curriculumSubjectIds: ids }));
     expect(bySubjects.status).toBe(409);
     expect((await bySubjects.json()).error).toMatchObject({ code: 'PICK_LIMIT_EXCEEDED', message: 'You can pick at most 1 subjects and 18 credits for this semester.' });
@@ -345,5 +346,36 @@ describe('POST /api/semester-offerings/advice (S4-P004-002)', () => {
     const text = await response.text();
     expect(text).toContain('ADVICE_UNAVAILABLE');
     expect(text).not.toContain('secret');
+  });
+});
+
+describe('PUT /api/semester-offerings group rules (S4-P004-027)', () => {
+  it('enforces 409 PICK_GROUP_CLASH, 409 OFFERING_NO_GROUP, and keeps already-saved Not set picks', async () => {
+    const f = fixture();
+    f.context.limits = { maxSubjects: 3, maxCredits: 12 };
+    f.context.subjects = f.context.subjects.slice(0, 4).map((subject, index) => ({
+      ...subject,
+      prerequisites: { status: 'available' as const, items: [] },
+      group: index === 0 ? 1 : index === 1 ? 1 : index === 2 ? null : 'NONE',
+    }));
+    const [g1a, g1b, notSet, noClass] = f.context.subjects.map(s => s.curriculumSubjectId) as [string, string, string, string];
+
+    // Two subjects in Group 1 -> 409 PICK_GROUP_CLASH
+    const clash = await f.get(f.request({ semesterId: f.semesterId, curriculumSubjectIds: [g1a, g1b] }));
+    expect(clash.status).toBe(409);
+    expect((await clash.json()).error.code).toBe('PICK_GROUP_CLASH');
+    expect(f.deps.repository.replace).not.toHaveBeenCalled();
+
+    // Newly adding a Not set subject -> 409 OFFERING_NO_GROUP
+    const noGroup = await f.get(f.request({ semesterId: f.semesterId, curriculumSubjectIds: [g1a, notSet] }));
+    expect(noGroup.status).toBe(409);
+    expect((await noGroup.json()).error.code).toBe('OFFERING_NO_GROUP');
+    expect(f.deps.repository.replace).not.toHaveBeenCalled();
+
+    // Already-saved Not set pick can stay when adding Group 1 + No class
+    vi.mocked(f.deps.repository.read).mockResolvedValueOnce({ semesterId: f.semesterId, curriculumSubjectIds: [notSet] });
+    const ok = await f.get(f.request({ semesterId: f.semesterId, curriculumSubjectIds: [g1a, notSet, noClass] }));
+    expect(ok.status).toBe(200);
+    expect(f.deps.repository.replace).toHaveBeenCalledOnce();
   });
 });

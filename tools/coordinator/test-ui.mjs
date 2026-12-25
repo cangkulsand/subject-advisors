@@ -73,19 +73,32 @@ else {
     await page.getByLabel('CSV file', { exact: true }).setInputFiles(csv(marker));
     await page.getByRole('button', { name: 'Upload and validate' }).click();
   }
-  // S4-P004-009: each row has two toggle buttons, Approved and Not offered; pressing the pressed one again sets it back to Pending.
+  // S4-P004-027: each row has Approve (opens a portal group menu) and Not offered; Back to pending sits inside the group menu when approved.
   // S4-P004-013: the audit history is collapsed until opened.
   const openAudit = async page => { const toggle = page.getByRole('button', { name: 'Audit history', exact: true }); if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click(); };
   const decision = (page, code) => page.getByRole('region', { name: 'Subjects table', exact: true }).getByRole('group', { name: `Decision for ${code}`, exact: true });
-  async function pickAction(page, code, label) {
-    const group = decision(page, code);
-    if (label === 'Pending') await group.locator('button[aria-pressed="true"]').click();
-    else await group.getByRole('button', { name: label === 'Removed' ? 'Not offered' : label, exact: true }).click();
+  async function pickAction(page, code, label, group = 'Group 1') {
+    const toggle = decision(page, code);
+    if (label === 'Approved') {
+      await toggle.locator('button.is-approved').click();
+      await page.getByRole('menu', { name: `Choose group for ${code}`, exact: true }).getByRole('menuitemradio', { name: group, exact: true }).click();
+      return;
+    }
+    if (label === 'Pending') {
+      const removed = toggle.locator('button.is-removed[aria-pressed="true"]');
+      if (await removed.count()) { await removed.click(); return; }
+      await toggle.locator('button.is-approved').click();
+      await page.getByRole('menu', { name: `Choose group for ${code}`, exact: true }).getByRole('menuitem', { name: 'Back to pending', exact: true }).click();
+      return;
+    }
+    await toggle.getByRole('button', { name: label === 'Removed' ? 'Not offered' : label, exact: true }).click();
   }
-  /** The pressed button of a row's decision ('Approved', 'Not offered') or 'Pending' when neither is pressed. */
+  /** The chosen state of a row's decision ('Approved', 'Not offered') or 'Pending' when neither is chosen. */
   async function decisionOf(page, code) {
-    const pressed = await decision(page, code).locator('button[aria-pressed="true"]').allInnerTexts();
-    return pressed.length ? pressed[0].trim() : 'Pending';
+    const toggle = decision(page, code);
+    if (await toggle.locator('button.is-approved[data-approved="true"], button.is-approved.is-not-set').count()) return 'Approved';
+    if (await toggle.locator('button.is-removed[aria-pressed="true"]').count()) return 'Not offered';
+    return 'Pending';
   }
   async function waitDecision(page, code, expected) {
     for (let i = 0; i < 50 && await decisionOf(page, code) !== expected; i++) await page.waitForTimeout(100);
@@ -420,11 +433,11 @@ else {
       const table = page.getByRole('region', { name: 'Subjects table', exact: true });
       assert.deepEqual(await table.locator('thead th').allInnerTexts(), ['Subject', 'Not taken yet', 'Eligible to take', 'Decision', 'Requests'], 'no Uncertain column in the main table');
       assert.deepEqual(await table.locator('tr[data-subject="SCSJ1013"] .coordinator-number').allInnerTexts(), ['78', '71'], 'not taken yet = in curriculum minus passed; eligible to take');
-      assert.deepEqual(await page.locator('tr[data-subject="SECJ1013"] th > *').evaluateAll(items => items.map(item => item.textContent.trim())), ['Programming Technique I', 'SECJ1013', 'Lab · 3 credit hours'], 'name first, then code and class type');
+      assert.deepEqual(await page.locator('tr[data-subject="SECJ1013"] th > *').evaluateAll(items => items.map(item => item.textContent.trim())), ['Programming Technique I', 'SECJ1013', 'CoreLab · 3 credit hours'], 'name first, then code, Core/Elective pill and class type');
       assert.ok(!(await page.locator('body').innerText()).includes('Potential demand'), 'the potential demand label is gone');
       assert.equal(await decisionOf(page, 'SECJ1013'), 'Pending', 'neither button pressed');
       // S4-P004-012 (owner): the decision buttons have a clear border even when not chosen.
-      const option = decision(page, 'SECJ1013').getByRole('button', { name: 'Approved', exact: true });
+      const option = decision(page, 'SECJ1013').locator('button.is-approved');
       const border = await option.evaluate(element => { const style = getComputedStyle(element); return { width: parseFloat(style.borderTopWidth), colour: style.borderTopColor }; });
       assert.ok(border.width >= 1.5 && !/rgba\(0, 0, 0, 0\)|transparent/.test(border.colour), JSON.stringify(border));
       // S4-P004-012 (owner): programme and centre sit in the Subjects card; AI advice comes before it.
@@ -446,13 +459,13 @@ else {
       const banner = page.locator('.view-as-banner');
       assert.equal((await banner.innerText()).replace(/\s+/g, ' ').trim(), 'Viewing as coordinator — SECJ, UTMSPACE Kuala Lumpur Exit view');
       await pickAction(page, 'SECJ1013', 'Approved');
-      await page.getByText('SECJ1013 approved.').waitFor();
+      await page.getByText('SECJ1013 approved (Group 1).').waitFor();
       const post = state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions').at(-1);
       assert.equal(post.headers['x-view-as'], 'COORDINATOR;programme=5;centre=1');
       assert.ok(sent.length > 0 && sent.every(value => value === 'COORDINATOR;programme=5;centre=1'), 'every API call carries the view: ' + JSON.stringify(sent));
       await openAudit(page);
       const first = page.getByRole('region', { name: 'Audit history table' }).locator('tbody tr').first();
-      await first.getByText('Pending → Approved').waitFor();
+      await first.getByText('Pending → Approved (Group 1)').waitFor();
       assert.match(await first.innerText(), /user_test · Admin/);
       assert.deepEqual(await page.getByRole('region', { name: 'Audit history table' }).locator('thead th').allInnerTexts(), ['When', 'Change', 'Subject', 'By'], 'no Snapshot column (S4-P004-010)');
     });
@@ -467,38 +480,35 @@ else {
     await check('forecast: Approved, Not offered and back to Pending take effect at once with a toast and an audit row, no dialog, no reason', async page => {
       const state = await mock(page, { seed: 'import' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
-      const subjects = page.getByRole('region', { name: 'Subjects table', exact: true }), removed = page.getByRole('region', { name: 'Not offered table' });
+      const subjects = page.getByRole('region', { name: 'Subjects table', exact: true });
       const auditFirst = () => page.getByRole('region', { name: 'Audit history table' }).locator('tbody tr').first();
+      assert.equal(await page.getByRole('region', { name: 'Not offered table' }).count(), 0, 'no separate Not offered side table (S4-P004-028)');
       // S4-P004-013: the audit history starts collapsed; its heading opens it.
       assert.equal(await page.getByRole('button', { name: 'Audit history', exact: true }).getAttribute('aria-expanded'), 'false');
       assert.equal(await page.getByRole('region', { name: 'Audit history table' }).count(), 0, 'collapsed');
       await openAudit(page);
       await pickAction(page, 'SECJ1013', 'Approved');
-      await page.getByText('SECJ1013 approved.').waitFor();
-      assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 101, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: null });
+      await page.getByText('SECJ1013 approved (Group 1).').waitFor();
+      assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 101, status: 'APPROVED', expectedStatus: 'PENDING', group: 1, expectedGroup: null, importBatchId: null });
       assert.ok(posts().at(-1).headers['idempotency-key']);
       assert.equal(await page.getByRole('dialog').count(), 0, 'no dialog');
       await waitDecision(page, 'SECJ1013', 'Approved');
-      await auditFirst().getByText('Pending → Approved').waitFor();
+      await auditFirst().getByText('Pending → Approved (Group 1)').waitFor();
       assert.match(await auditFirst().innerText(), /Programming Technique I\s*SECJ1013[\s\S]*user_test/);
       await pickAction(page, 'SECD2523', 'Removed');
       await page.getByText('SECD2523 not offered.').waitFor();
-      // S4-P004-010 (owner): the subject animates into the Not offered list.
-      await removed.locator('tr[data-subject="SECD2523"].is-arriving').waitFor();
-      assert.match(await removed.locator('tr[data-subject="SECD2523"] > *').first().evaluate(cell => getComputedStyle(cell).animationName), /coordinator-arrive/);
-      assert.equal(await subjects.locator('tr[data-subject="SECD2523"]').count(), 0, 'a removed subject leaves the main table');
-      await removed.locator('tr[data-subject="SECD2523"]').waitFor();
+      // S4-P004-028: Not offered rows stay in the full-width Subjects table, muted and sorted at the bottom.
+      await subjects.locator('tr[data-subject="SECD2523"].is-not-offered.is-arriving').waitFor();
+      assert.match(await subjects.locator('tr[data-subject="SECD2523"] > *').first().evaluate(cell => getComputedStyle(cell).animationName), /coordinator-arrive/);
+      assert.equal((await subjectCodes(page)).at(-1), 'SECD2523', 'a Not offered subject moves to the bottom of the main table');
+      assert.equal(await decisionOf(page, 'SECD2523'), 'Not offered');
       await auditFirst().getByText('Pending → Not offered').waitFor();
       await page.screenshot({ path: shots + 'forecast-decisions-removed-desktop.png', fullPage: true });
-      await page.getByRole('button', { name: 'Add back SECD2523' }).click();
+      await pickAction(page, 'SECD2523', 'Pending');
       await page.getByText('SECD2523 added back.').waitFor();
       await subjects.locator('tr[data-subject="SECD2523"].is-arriving').waitFor();
-      assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 104, status: 'PENDING', expectedStatus: 'REMOVED', importBatchId: null });
-      await subjects.locator('tr[data-subject="SECD2523"]').waitFor(); assert.equal(await decisionOf(page, 'SECD2523'), 'Pending');
-      assert.equal(await removed.count(), 0, 'the Not offered table empties');
-      // S4-P004-010 (owner): the Not offered list stays, with a 0 count and an empty note.
-      assert.equal((await page.locator('#coordinator-removed-heading').innerText()).replace(/\s+/g, ' ').trim(), 'Not offered 0');
-      await page.locator('.coordinator-removed').getByText('No subjects', { exact: true }).waitFor();
+      assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 104, status: 'PENDING', expectedStatus: 'REMOVED', group: null, expectedGroup: null, importBatchId: null });
+      await subjects.locator('tr[data-subject="SECD2523"]:not(.is-not-offered)').waitFor(); assert.equal(await decisionOf(page, 'SECD2523'), 'Pending');
       await auditFirst().getByText('Not offered → Pending').waitFor();
       await pickAction(page, 'SECJ1013', 'Pending');
       await page.getByText('SECJ1013 set back to pending.').waitFor();
@@ -512,38 +522,17 @@ else {
       assert.equal(await stateText(page), 'Not scheduled 2 pending 2 approved 1 not offered');
       assert.equal(await page.getByText(/still pending/).count(), 0, 'no warning sentence');
       assert.equal(await page.getByText(/Choose an action|Eligible students are a forecast/).count(), 0, 'no explanation under Subjects');
-      await pickAction(page, 'SCSJ1013', 'Approved'); await page.getByText('SCSJ1013 approved.').waitFor();
+      await pickAction(page, 'SCSJ1013', 'Approved'); await page.getByText('SCSJ1013 approved (Group 1).').waitFor();
       await stateBar(page).getByText('1 pending', { exact: true }).waitFor();
       assert.equal(state.decisions.get(103).status, 'APPROVED');
-      await pickAction(page, 'SECD2523', 'Approved'); await page.getByText('SECD2523 approved.').waitFor();
+      await pickAction(page, 'SECD2523', 'Approved'); await page.getByText('SECD2523 approved (Group 1).').waitFor();
       await stateBar(page).getByText('4 approved', { exact: true }).waitFor();
       assert.equal(await stateText(page), 'Not scheduled 0 pending 4 approved 1 not offered');
     });
-    await check('forecast: Approve all approves the pending subjects shown, one request each (S4-P004-009)', async page => {
-      const state = await mock(page, { seed: 'decided' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
-      await page.getByRole('search', { name: 'Filter and sort subjects' }).getByLabel('Search subjects').fill('SCSJ');
-      await page.getByRole('button', { name: 'Approve 1 pending', exact: true }).click();
-      await page.getByText('SCSJ1013 approved.').waitFor();
-      assert.deepEqual(posts().map(item => item.body.subjectId), [103]);
-      await page.getByRole('search', { name: 'Filter and sort subjects' }).getByLabel('Search subjects').fill('');
-      await page.getByRole('button', { name: 'Approve 1 pending', exact: true }).click();
-      await page.getByText('SECD2523 approved.').waitFor();
-      assert.deepEqual(posts().map(item => item.body.subjectId), [103, 104]);
-      assert.equal(await page.getByRole('button', { name: /^Approve \d+ pending$/ }).count(), 0, 'gone when nothing is pending');
+    await check('forecast: bulk Approve N pending is removed because each subject requires a group (S4-P004-027)', async page => {
+      await mock(page, { seed: 'import' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      assert.equal(await page.getByRole('button', { name: /^Approve \d+ pending$/ }).count(), 0, 'no bulk approve button');
       await page.getByRole('button', { name: 'Refresh' }).waitFor();
-    });
-    await check('forecast: Approve all sends every pending subject and shows one toast (S4-P004-009)', async page => {
-      const state = await mock(page, { seed: 'import' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      const posts = () => state.bodies.filter(item => item.path === '/api/coordinator/offering-decisions');
-      await page.getByRole('button', { name: 'Approve 4 pending', exact: true }).click();
-      const confirm = page.getByRole('dialog', { name: 'Approve 4 subjects?' }); await confirm.waitFor();
-      assert.equal(posts().length, 0, 'nothing sent before confirming');
-      await confirm.getByRole('button', { name: 'Approve', exact: true }).click();
-      await page.getByText('4 subjects approved.').waitFor();
-      assert.equal(posts().length, 4);
-      assert.ok(posts().every(item => item.body.status === 'APPROVED' && item.body.expectedStatus === 'PENDING'));
-      assert.equal(await stateText(page), 'Not scheduled 0 pending 4 approved');
     });
 
     await check('AI advice: groups in order, AI and rules notes, unavailable notice, pick fills the table search, locked state (S4-P004-001)', async page => {
@@ -566,14 +555,15 @@ else {
       await panel.getByText('Approve: 4 students close to graduating need it.', { exact: true }).waitFor();
       await panel.locator('li[data-subject="SECD2523"]').getByText('6 short of the minimum', { exact: true }).waitFor();
       await panel.locator('li[data-subject="SECD2523"]').getByText('9/15', { exact: true }).waitFor();
-      // S4-P004-011: each advice item can be decided where it is, with the same buttons as the table.
+      // S4-P004-011 / S4-P004-027: each advice item can be decided where it is, using the group picker menu.
       const adviceDecision = panel.locator('li[data-subject="SECD2523"]').getByRole('group', { name: 'Decision for SECD2523', exact: true });
-      assert.equal(await adviceDecision.locator('button[aria-pressed="true"]').count(), 0, 'pending');
-      await adviceDecision.getByRole('button', { name: 'Approved', exact: true }).click();
-      await page.getByText('SECD2523 approved.').waitFor();
+      assert.equal(await adviceDecision.locator('button.is-approved[data-approved="true"]').count(), 0, 'pending');
+      await adviceDecision.locator('button.is-approved').click();
+      await page.getByRole('menu', { name: 'Choose group for SECD2523', exact: true }).getByRole('menuitemradio', { name: 'Group 1', exact: true }).click();
+      await page.getByText('SECD2523 approved (Group 1).').waitFor();
       await waitDecision(page, 'SECD2523', 'Approved');
-      for (let i = 0; i < 50 && await adviceDecision.getByRole('button', { name: 'Approved', exact: true }).getAttribute('aria-pressed') !== 'true'; i++) await page.waitForTimeout(100);
-      assert.equal(await adviceDecision.getByRole('button', { name: 'Approved', exact: true }).getAttribute('aria-pressed'), 'true', 'the advice shows the new decision');
+      for (let i = 0; i < 50 && await adviceDecision.locator('button.is-approved').getAttribute('data-approved') !== 'true'; i++) await page.waitForTimeout(100);
+      assert.equal(await adviceDecision.locator('button.is-approved').getAttribute('data-approved'), 'true', 'the advice shows the new decision');
       await page.screenshot({ path: shots + 'ai-advice-desktop.png', fullPage: true });
       await panel.getByRole('button', { name: 'SECD2523 Database', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECD2523');
@@ -587,7 +577,7 @@ else {
       assert.equal(await panel.locator('.coordinator-advice-mark svg[data-icon="hand"]').count(), 1, 'raised-hand mark (hotfix)');
       assert.equal(await panel.locator('.coordinator-advice-ai').count(), 0, 'no AI label on rules-based advice');
     });
-    await check('AI advice: picking a Removed subject highlights it in Removed subjects (review)', async page => {
+    await check('AI advice: picking a Not offered subject searches for it in the unified Subjects table (S4-P004-028)', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open' });
       const advice = adviceOf(true);
       advice.ranking.subjects.push({ ...advice.ranking.subjects[0], subjectId: 102, subjectCode: 'SECJ1023', subjectName: 'Programming Technique II', status: 'REMOVED' });
@@ -597,8 +587,9 @@ else {
       const panel = page.getByRole('region', { name: 'System advice', exact: true });
       await panel.getByRole('button', { name: 'Advise me', exact: true }).click();
       await panel.getByRole('button', { name: 'SECJ1023 Programming Technique II', exact: true }).click();
-      await page.locator('.coordinator-removed tr[data-subject="SECJ1023"][aria-current="true"]').waitFor();
-      assert.equal(await page.locator('.tt-search input').inputValue(), '', 'the main table search is left alone');
+      await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECJ1023');
+      await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SECJ1023"].is-not-offered').waitFor();
+      assert.deepEqual(await subjectCodes(page), ['SECJ1023']);
     });
     await check('AI advice: the panel collapses and expands, and the choice is remembered (S4-P004-001)', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
@@ -643,21 +634,23 @@ else {
     await check('forecast: while selection is open there is no planning warning and the dropdown stays enabled', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
       assert.match(await stateText(page), /^Open until .+ 2 pending 2 approved 1 not offered$/);
-      assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 4);
+      assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 5);
     });
     await check('forecast: after selection closes the decisions are read-only', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      // S4-P004-009: once closed, pending subjects were never shown to students, so they count and show as Not offered.
+      // S4-P004-009 / S4-P004-028: once closed, pending subjects show as Not offered at the bottom of the main table.
       assert.match(await stateText(page), /^Closed .+ 2 approved 3 not offered$/);
       assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 0, 'no decision buttons');
-      assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
+      assert.equal(await page.getByRole('region', { name: 'Not offered table' }).count(), 0, 'no separate Not offered side table');
       assert.equal(await page.getByRole('button', { name: /^Approve \d+ pending$/ }).count(), 0, 'no Approve all');
       assert.match(await page.locator('tr[data-subject="SECJ1013"]').innerText(), /Approved/);
-      const notOffered = page.getByRole('region', { name: 'Not offered table' });
-      await notOffered.locator('tr[data-subject="SCSJ1013"]').waitFor();
-      assert.equal(await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SCSJ1013"]').count(), 0, 'pending moves to Not offered once closed');
-      assert.equal((await page.locator('#coordinator-removed-heading').innerText()).replace(/\s+/g, ' ').trim(), 'Not offered 3', 'the list count matches the chip');
-      assert.equal(await page.getByRole('search', { name: 'Filter and sort subjects' }).getByRole('button', { name: 'Pending', exact: true }).count(), 0, 'no Pending tab once closed');
+      const table = page.getByRole('region', { name: 'Subjects table', exact: true });
+      await table.locator('tr[data-subject="SCSJ1013"].is-not-offered').waitFor();
+      assert.deepEqual(await subjectCodes(page), ['SECJ1013', 'SECJ2203', 'SCSJ1013', 'SECD2523', 'SECJ1023'], 'Approved first, Not offered (including closed Pending) at the bottom');
+      const statusGroup = page.getByRole('search', { name: 'Filter and sort subjects' }).getByRole('group', { name: 'Status' });
+      assert.deepEqual(await statusGroup.getByRole('button').allInnerTexts(), ['All', 'Approved', 'Not offered'], 'no Pending tab once closed; Not offered tab available');
+      await statusGroup.getByRole('button', { name: 'Not offered', exact: true }).click();
+      assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523', 'SECJ1023']);
       assert.equal(state.bodies.filter(item => item.method === 'POST' && item.path.includes('offering-decisions')).length, 0);
     });
 
@@ -677,7 +670,7 @@ else {
       assert.equal(await page.getByText('SECJ1013 removed.').count(), 0, 'one toast: the withdrawn one');
       assert.equal(state.picks.has(101), false, 'the picks were withdrawn on the server');
       assert.equal(state.decisions.get(101).status, 'REMOVED');
-      await pickAction(page, 'SCSJ1013', 'Approved'); await page.getByText('SCSJ1013 approved.').waitFor();
+      await pickAction(page, 'SCSJ1013', 'Approved'); await page.getByText('SCSJ1013 approved (Group 1).').waitFor();
       await pickAction(page, 'SCSJ1013', 'Removed'); await page.getByText('SCSJ1013 withdrawn.', { exact: true }).waitFor();
       await page.screenshot({ path: shots + 'forecast-open-withdrawn-desktop.png' });
     });
@@ -766,7 +759,8 @@ else {
       assert.equal(await page.getByRole('button', { name: /^Add back / }).count(), 0, 'no add back');
       await page.getByRole('columnheader', { name: /^Registered/ }).waitFor();
       assert.equal((await page.locator('tr[data-subject="SECJ1013"] td').nth(4).innerText()).replace(/\s+/g, ' ').trim().startsWith('3'), true, 'approved subject shows its count');
-      assert.equal(await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SCSJ1013"]').count(), 0, 'a pending subject is listed as Not offered');
+      await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SCSJ1013"].is-not-offered').waitFor();
+      assert.equal((await page.locator('tr[data-subject="SCSJ1013"] td').nth(4).innerText()).replace(/\s+/g, ' ').trim().endsWith('—'), true, 'not offered subject shows a dash under Registered');
       await page.screenshot({ path: shots + 'forecast-closed-picked-desktop.png' });
       const pickerRequests = () => state.requests.filter(item => /offering-decisions\/101\/pickers/.test(JSON.stringify(item))).length;
       await page.getByRole('button', { name: 'View registered students for SECJ1013' }).click();
@@ -810,39 +804,41 @@ else {
       assert.ok((await missing.innerText()).includes('not in the forecast'));
       assert.deepEqual(await missing.locator('.coordinator-number').allInnerTexts(), ['—', '—'], 'not taken yet and eligible show dashes');
       assert.equal(await missing.getByRole('button', { name: /View students/ }).count(), 0, 'no student list without a snapshot count');
-      await page.getByRole('region', { name: 'Not offered table' }).locator('tr[data-subject="SECJ1023"]').waitFor();
+      await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SECJ1023"].is-not-offered').waitFor();
+      assert.equal((await subjectCodes(page)).at(-1), 'SECJ1023', 'Not offered row sits at the bottom');
       await page.screenshot({ path: shots + 'forecast-decisions-carry-over-desktop.png', fullPage: true });
     });
 
-    await check('forecast: tabs, class type, sort and search use the shared toolbar; no uncertain filter (S3-P004-030)', async page => {
+    await check('forecast: tabs, class type, sort and search use the shared toolbar; no uncertain filter (S3-P004-030, S4-P004-028)', async page => {
       await mock(page, { seed: 'decided' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const bar = page.getByRole('search', { name: 'Filter and sort subjects' }), menu = index => bar.locator('button[aria-haspopup="menu"]').nth(index);
       const choose = async (index, group, option) => { await menu(index).click(); await page.getByRole('group', { name: group, exact: true }).getByRole('menuitemradio', { name: option, exact: true }).click(); };
       const tab = name => bar.getByRole('group', { name: 'Status' }).getByRole('button', { name, exact: true });
-      assert.deepEqual(await tab('All').evaluate(item => [...item.parentElement.querySelectorAll('button')].map(button => button.textContent)), ['All', 'Pending', 'Approved']);
+      assert.deepEqual(await tab('All').evaluate(item => [...item.parentElement.querySelectorAll('button')].map(button => button.textContent)), ['All', 'Pending', 'Approved', 'Not offered']);
       assert.equal(await tab('All').getAttribute('aria-pressed'), 'true');
       assert.equal(await menu(1).innerText(), 'Sort: Eligible to take', 'eligible students is the default sort');
       assert.equal(await menu(1).evaluate(element => element.classList.contains('is-active')), false, 'the default sort is not highlighted (S4-P004-013)');
       assert.equal(await bar.getByRole('button', { name: 'Clear filters' }).count(), 0);
-      assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECJ1013', 'SECD2523', 'SECJ2203'], 'subjects outside the snapshot come last');
+      assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECJ1013', 'SECD2523', 'SECJ2203', 'SECJ1023'], 'Not offered subjects sit at the bottom');
       await tab('Pending').click(); assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523']);
       await tab('Approved').click(); assert.deepEqual(await subjectCodes(page), ['SECJ1013', 'SECJ2203']);
+      await tab('Not offered').click(); assert.deepEqual(await subjectCodes(page), ['SECJ1023']);
       await tab('All').click();
       await menu(0).click(); await page.getByRole('menu', { name: 'Filter' }).waitFor();
       await page.screenshot({ path: shots + 'forecast-decisions-menu-open-desktop.png' });
       await page.keyboard.press('Escape'); await page.getByRole('menu').waitFor({ state: 'detached' });
-      await choose(0, 'Class type', 'Lab'); assert.deepEqual(await subjectCodes(page), ['SECJ1013']);
+      await choose(0, 'Class type', 'Lab'); assert.deepEqual(await subjectCodes(page), ['SECJ1013', 'SECJ1023']);
       await choose(0, 'Class type', 'Not set'); assert.deepEqual(await subjectCodes(page), ['SECD2523']);
       await choose(0, 'Class type', 'All');
       await menu(0).click(); assert.equal(await page.getByRole('group', { name: 'Flags', exact: true }).count(), 0, 'no uncertain flag filter'); await page.keyboard.press('Escape');
-      await choose(1, 'Sort by', 'Subject name'); assert.deepEqual(await subjectCodes(page), ['SECD2523', 'SCSJ1013', 'SECJ1013', 'SECJ2203']);
-      await choose(1, 'Sort by', 'Subject code'); assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523', 'SECJ1013', 'SECJ2203']);
+      await choose(1, 'Sort by', 'Subject name'); assert.deepEqual(await subjectCodes(page), ['SECD2523', 'SCSJ1013', 'SECJ1013', 'SECJ2203', 'SECJ1023']);
+      await choose(1, 'Sort by', 'Subject code'); assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523', 'SECJ1013', 'SECJ2203', 'SECJ1023']);
       assert.equal(await menu(1).evaluate(element => element.classList.contains('is-active')), true, 'a chosen sort is highlighted');
       await bar.getByLabel('Search subjects').fill('SECD'); assert.deepEqual(await subjectCodes(page), ['SECD2523']);
       await bar.getByLabel('Search subjects').fill('zzz-no-match');
       await page.getByText('No subjects match these filters.').waitFor();
       await page.getByRole('status').getByRole('button', { name: 'Clear filters' }).click();
-      assert.equal((await subjectCodes(page)).length, 4, 'clearing the filters restores every subject');
+      assert.equal((await subjectCodes(page)).length, 5, 'clearing the filters restores every subject');
       assert.equal(await menu(1).innerText(), 'Sort: Subject code', 'clearing keeps the chosen sort');
     });
 
@@ -852,7 +848,7 @@ else {
       state.staleDecision = true;
       await pickAction(page, 'SECJ1013', 'Approved');
       await page.getByText('This subject was changed by someone else; reloaded.').waitFor();
-      await page.getByRole('region', { name: 'Not offered table' }).locator('tr[data-subject="SECJ1013"]').waitFor();
+      await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SECJ1013"].is-not-offered').waitFor();
       assert.equal(reads(), before + 1, 'the decisions were read again');
       assert.equal(state.decisions.get(101).status, 'REMOVED', 'the other session\'s decision is what is shown');
     });
@@ -1213,6 +1209,7 @@ else {
       const code = page.getByLabel('Subject code', { exact: true });
       assert.equal(await code.evaluate(el => el.readOnly), true);
       assert.equal(await page.getByLabel('Credit hours', { exact: true }).evaluate(el => el.readOnly), true);
+      assert.equal(await page.getByLabel('No weekend class (Project / Industrial Training)', { exact: true }).isDisabled(), true, 'no-class toggle locks on shared subject outside scope (S4-P004-028)');
       await page.getByText('Also used by OTHER. Ask its coordinator or the admin.', { exact: true }).waitFor();
       // S4-P004-010: plain labels, no use-case codes; the review is a dialog.
       await page.getByRole('heading', { name: 'Edit subject', exact: true }).waitFor();
@@ -1236,6 +1233,17 @@ else {
       assert.ok(!(await subjects.innerText()).includes('CORE') && !(await subjects.innerText()).includes('NORMAL'), 'no raw codes in the table');
       await page.getByRole('button', { name: 'Edit subject DEMO102', exact: true }).click();
       assert.equal(await page.getByLabel('Subject code', { exact: true }).evaluate(el => el.readOnly), false, 'a subject only this programme uses stays editable');
+      const noClassCheckbox = page.getByLabel('No weekend class (Project / Industrial Training)', { exact: true });
+      assert.equal(await noClassCheckbox.isDisabled(), false, 'no-class toggle is editable on own subject (S4-P004-028)');
+      await noClassCheckbox.check();
+      await page.getByLabel('I understand that code, name and credit changes affect every curriculum using this subject.').check();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      const review2 = page.getByRole('dialog', { name: 'Save subject' });
+      await review2.getByText('no weekend class', { exact: false }).waitFor();
+      await review2.getByLabel('Reason (recorded in the audit log)', { exact: true }).fill('Project subject.');
+      await review2.getByRole('button', { name: 'Save', exact: true }).click();
+      await review2.waitFor({ state: 'detached' });
+      assert.equal(state.curriculumBodies.at(-1).hasScheduledClass, false, 'Curriculum save sends hasScheduledClass: false');
     });
     await check('curriculum & subjects: leaving unsaved changes asks in the page, not a browser popup (S4-P004-010)', async page => {
       await mock(page); await page.goto(base + '/coordinator/curriculum');
@@ -1395,14 +1403,16 @@ else {
       assert.deepEqual(await page.getByLabel('Semester', { exact: true }).locator('option').allInnerTexts(), ['2026/2027 · Semester 1', '2025/2026 · Semester 3']);
       assert.deepEqual(await historyCodes(page), ['SECJ1013', 'SECJ1023', 'SECJ2203']);
       const rows = page.locator('[aria-label="Offering history table"] tbody tr');
-      assert.match(await rows.nth(0).innerText(), /Approved\s+3/);
+      assert.match(await rows.nth(0).innerText(), /Approved · Group 1\s+3/);
       assert.equal((await rows.nth(0).getByRole('button', { name: 'View students for SECJ1013' }).innerText()).trim(), '3', 'the count is the button (S4-P004-010)');
       assert.match(await rows.nth(1).innerText(), /Not offered\s+—/);
       assert.equal(await page.getByText(/^Read only/).count(), 0, 'no explanation line');
       assert.equal(await rows.nth(1).getByRole('button').count(), 0, 'no View students for a removed subject');
-      assert.match(await rows.nth(2).innerText(), /Approved\s+0/);
+      assert.match(await rows.nth(2).innerText(), /Approved · No group\s+0/);
       assert.equal(await rows.nth(2).getByRole('button').count(), 0);
       assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 0, 'read only');
+      await openAudit(page);
+      await page.getByRole('region', { name: 'Audit history table' }).getByText('Group 2 → Group 1', { exact: true }).waitFor();
       // S4-P004-011: the shared toolbar filters by decision and searches.
       const bar = page.getByRole('search', { name: 'Filter offering history' });
       await bar.getByRole('group', { name: 'Decision' }).getByRole('button', { name: 'Not offered', exact: true }).click();
@@ -1476,7 +1486,7 @@ else {
       await pickRows(page).first().waitFor();
       assert.equal(await pickRows(page).count(), 12);
       const alya = pickRows(page).filter({ hasText: 'DEMO Alya Rahim' });
-      assert.deepEqual(await alya.locator('.coordinator-pick-chip').allInnerTexts(), ['SECJ1013', 'SECJ2203']);
+      assert.deepEqual(await alya.locator('.coordinator-pick-chip').allInnerTexts(), ['SECJ1013 · G1', 'SECJ2203 · G2']);
       assert.match((await alya.innerText()).replace(/\s+/g, ' '), /DEMO0001.*2 \/ 5.*6 \/ 15/);
       await pickRows(page).filter({ hasText: 'DEMO Ben Osei' }).getByText('Not registered', { exact: true }).waitFor();
       const state2 = page.locator('.coordinator-forecast-state');
@@ -1501,7 +1511,7 @@ else {
       await bar.getByLabel('Search students').fill('demo0011');
       assert.deepEqual(await pickNames(page), ['DEMO Kofi Mensah']);
       await bar.getByLabel('Search students').fill('');
-      await bar.locator('button[aria-haspopup="menu"]').click();
+      await bar.getByRole('button', { name: /^Sort:/ }).click();
       await page.getByRole('menuitemradio', { name: 'Credits', exact: true }).click();
       assert.equal((await pickNames(page))[0], 'DEMO Chen Lia', 'most credits first');
       await bar.getByLabel('Search students').fill('zzz');
@@ -1524,7 +1534,7 @@ else {
       await mock(page, { seed: 'decided', phase: 'open', emailsUnavailable: true, noLimits: true }); await page.goto(base + picksUrl); await pickRows(page).first().waitFor();
       await page.getByRole('button', { name: 'Show subjects for DEMO Alya Rahim', exact: true }).click();
       assert.equal(await page.getByText('demo1@student.example').count(), 0);
-      assert.match((await pickRows(page).filter({ hasText: 'DEMO Alya Rahim' }).innerText()).replace(/\s+/g, ' '), /DEMO0001 SECJ1013 SECJ2203 2 6 ?$/);
+      assert.match((await pickRows(page).filter({ hasText: 'DEMO Alya Rahim' }).innerText()).replace(/\s+/g, ' '), /DEMO0001 SECJ1013 · G1 SECJ2203 · G2 2 6 ?$/);
       assert.equal(await page.getByText(/Max \d+ subjects/).count(), 0);
       assert.equal(await page.locator('.coordinator-picks-count.is-over').count(), 0);
     });
@@ -1558,6 +1568,163 @@ else {
       assert.ok(list.width >= card.width * 0.8, 'detail list width ' + list.width + ' of ' + card.width);
       if (width === 375) await page.screenshot({ path: shots + 'student-picks-mobile.png', fullPage: true });
     }, width);
+    await check('offering groups: portal menu keyboard nav, group summary tiles, Core/Elective pills, Sort: Group, and Not set banner (S4-P004-027)', async page => {
+      const state = await mock(page, { seed: 'import' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const summary = page.getByRole('region', { name: 'Group summary', exact: true });
+      await summary.waitFor();
+      // Before any subject is grouped, numbered tiles are muted and empty.
+      assert.equal(await summary.locator('[data-group-tile="1"].is-muted').count(), 1);
+      assert.equal(await summary.locator('[data-group-tile="2"].is-muted').count(), 1);
+      assert.equal(await summary.locator('[data-group-tile="3"].is-muted').count(), 1);
+      assert.equal(await summary.locator('[data-group-tile="NONE"]').count(), 1);
+      assert.equal(await page.locator('.coordinator-not-set-banner').count(), 0, 'no Not set banner when none are approved without a group');
+
+      // Core / Elective pills on rows.
+      assert.equal((await page.locator('tr[data-subject="SECJ1013"] .coordinator-subject-meta .admin-pill').first().innerText()).trim(), 'Core');
+      assert.equal((await page.locator('tr[data-subject="SECD2523"] .coordinator-subject-meta .admin-pill').first().innerText()).trim(), 'Elective');
+
+      // Portal menu opens outside .admin-table-scroll, supports ArrowDown / Escape / Enter keyboard nav.
+      const trigger = decision(page, 'SECJ1013').locator('button.is-approved');
+      await trigger.click();
+      const menu = page.getByRole('menu', { name: 'Choose group for SECJ1013', exact: true });
+      await menu.waitFor();
+      assert.equal(await menu.evaluate(el => el.closest('.admin-table-scroll') === null), true, 'menu is portalled outside the scroll container');
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+      assert.equal(await trigger.evaluate(el => el === document.activeElement), true, 'Escape returns focus to trigger');
+
+      // Open again and choose Group 1 with keyboard (first item is Group 1, Enter selects it).
+      await trigger.click();
+      await menu.waitFor();
+      await page.keyboard.press('Enter');
+      await page.getByText('SECJ1013 approved (Group 1).').waitFor();
+      // Group 1 has 1 core, 0 elective -> Needs an elective.
+      await summary.locator('[data-group-tile="1"].is-warning').getByText('Needs an elective', { exact: true }).waitFor();
+
+      // Approve SECD2523 (Elective) into Group 1 -> Group 1 becomes healthy (2 subjects, 1 core, 1 elective).
+      await pickAction(page, 'SECD2523', 'Approved', 'Group 1');
+      await page.getByText('SECD2523 approved (Group 1).').waitFor();
+      assert.equal(await summary.locator('[data-group-tile="1"].is-ok').count(), 1);
+
+      // Approve SCSJ1013 (Core) into No group (no class).
+      await pickAction(page, 'SCSJ1013', 'Approved', 'No group (no class)');
+      await page.getByText('SCSJ1013 approved (No group).').waitFor();
+      await summary.locator('[data-group-tile="NONE"]').getByText('1 subject', { exact: true }).waitFor();
+
+      // Approve SECJ1023 (Core) into Group 2 via keyboard ArrowDown -> Group 2.
+      await decision(page, 'SECJ1023').locator('button.is-approved').click();
+      await page.getByRole('menu', { name: 'Choose group for SECJ1023', exact: true }).waitFor();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.getByText('SECJ1023 approved (Group 2).').waitFor();
+
+      // Sort by Group orders Group 1, Group 2, No group.
+      const bar = page.getByRole('search', { name: 'Filter and sort subjects' });
+      await bar.getByRole('button', { name: /^Sort:/ }).click();
+      await page.getByRole('menuitemradio', { name: 'Group', exact: true }).click();
+      assert.deepEqual(await subjectCodes(page), ['SECD2523', 'SECJ1013', 'SECJ1023', 'SCSJ1013']);
+      await page.screenshot({ path: shots + 'forecast-groups-desktop.png', fullPage: true });
+
+      // Seed a legacy Not set approved subject (group: null) and verify the banner + Set group button + Overview badge.
+      state.decisions.set(107, { status: 'APPROVED', group: null, decidedAt: '2026-10-01T00:00:00.000Z' });
+      await page.getByRole('button', { name: 'Refresh' }).click();
+      await page.locator('.coordinator-not-set-banner').getByText("1 subject needs a group. Students can't pick it yet.", { exact: true }).waitFor();
+      await decision(page, 'SECJ2203').locator('button.is-approved.is-not-set').getByText('Set group', { exact: true }).waitFor();
+      await page.goto(base + '/coordinator');
+      await page.getByRole('list', { name: 'Your programmes' }).locator(':scope > li').first().getByText("1 subject needs a group. Students can't pick it yet.", { exact: true }).waitFor();
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      await pickAction(page, 'SECJ2203', 'Approved', 'Group 2');
+      await page.getByText('SECJ2203 moved to Group 2.').waitFor();
+      assert.equal(await page.locator('.coordinator-not-set-banner').count(), 0, 'banner clears once grouped');
+    });
+
+    await check('offering groups: moving a registered subject confirms clash impact, shows toast with link, and flags Clash in Student Registrations and Pickers when OPEN and CLOSED (S4-P004-027)', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'open' });
+      // Aisyah (31) registered both SECJ1013 (Group 1) and SECJ2203 (Group 2).
+      state.picks.set(101, pickers);
+      state.picks.set(107, [pickers[0]]);
+      await page.goto(base + forecastUrl); await forecastReady(page);
+
+      // Attempt to move SECJ1013 from Group 1 -> Group 2: dry-run confirmation dialog appears.
+      await pickAction(page, 'SECJ1013', 'Approved', 'Group 2');
+      const dialog = page.getByRole('dialog', { name: 'Move SECJ1013 to Group 2?' });
+      await dialog.waitFor();
+      await dialog.getByText('3 students registered it. 1 will have a clash.', { exact: true }).waitFor();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      assert.equal(state.decisions.get(101).group, 1, 'Cancel keeps Group 1');
+
+      // Confirm the move: toast reports 1 clash with Student Registrations link, audit logs Group 1 -> Group 2.
+      await pickAction(page, 'SECJ1013', 'Approved', 'Group 2');
+      await dialog.waitFor();
+      await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+      await dialog.waitFor({ state: 'detached' });
+      const toast = page.locator('.p001-record-toast', { hasText: 'SECJ1013 moved to Group 2. 1 student now has a clash.' });
+      await toast.waitFor();
+      const link = toast.getByRole('link', { name: 'Student Registrations', exact: true });
+      assert.match(await link.getAttribute('href'), /\/coordinator\/student-picks\?programmeId=5&learningCentreId=1/);
+      await openAudit(page);
+      await page.getByRole('region', { name: 'Audit history table' }).getByText('Group 1 → Group 2', { exact: true }).waitFor();
+
+      // Navigate via toast link to Student Registrations: Alya (picks 101 & 107, both now Group 2) has a Clash badge.
+      await link.click();
+      await pickRows(page).first().waitFor();
+      const alya = pickRows(page).filter({ hasText: 'DEMO Alya Rahim' });
+      await alya.locator('.coordinator-pill-danger', { hasText: 'Clash' }).waitFor();
+      assert.deepEqual(await alya.locator('.coordinator-pick-chip').allInnerTexts(), ['SECJ1013 · G2', 'SECJ2203 · G2']);
+      // Has a clash filter narrows to clashing students only.
+      const bar = page.getByRole('search', { name: 'Filter student registrations' });
+      await bar.getByRole('button', { name: 'Filter', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Has a clash', exact: true }).click();
+      assert.deepEqual(await pickNames(page), ['DEMO Alya Rahim', 'DEMO Chen Lia']);
+      await page.screenshot({ path: shots + 'student-picks-clash-desktop.png', fullPage: true });
+
+      // Option 1: when selection closes, both clashing picks remain and Clash still shows on Student Registrations & Pickers dialog.
+      state.phase = 'closed';
+      await page.goto(base + picksUrl); await pickRows(page).first().waitFor();
+      await pickRows(page).filter({ hasText: 'DEMO Alya Rahim' }).locator('.coordinator-pill-danger', { hasText: 'Clash' }).waitFor();
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      await page.getByRole('button', { name: 'View registered students for SECJ1013' }).click();
+      const pickersDialog = page.getByRole('dialog', { name: 'Registered · SECJ1013' });
+      await pickersDialog.getByRole('region', { name: 'Registered students table' }).waitFor();
+      await pickersDialog.locator('tbody tr', { hasText: 'Aisyah binti Ahmad' }).locator('.coordinator-pill-danger', { hasText: 'Clash' }).waitFor();
+      assert.equal(await pickersDialog.locator('tbody tr', { hasText: 'Bakri bin Hassan' }).locator('.coordinator-pill-danger').count(), 0);
+    });
+
+    await check('offering groups: no-class subject locks menu to No group (no class) only (S4-P004-028)', async page => {
+      const state = await mock(page, { seed: 'decided', noClassSubject: true });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const trigger = decision(page, 'SECJ3032').locator('button.is-approved');
+      await trigger.click();
+      const menu = page.getByRole('menu', { name: 'Choose group for SECJ3032', exact: true });
+      await menu.waitFor();
+      await menu.getByText('No weekend class', { exact: true }).waitFor();
+      assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['No group (no class)'], 'numbered groups 1..3 are not offered for no-class subjects');
+      await page.screenshot({ path: shots + 'forecast-no-class-menu-desktop.png', fullPage: true });
+      await menu.getByRole('menuitemradio', { name: 'No group (no class)', exact: true }).click();
+      await page.getByText('SECJ3032 approved (No group).').waitFor();
+      assert.equal(state.decisions.get(108).group, 'NONE');
+      // Re-open menu when approved: still only No group (no class) + Back to pending.
+      await trigger.click();
+      await menu.waitFor();
+      await menu.getByText('No weekend class', { exact: true }).waitFor();
+      assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['No group (no class)']);
+      assert.equal(await menu.getByRole('menuitemradio', { name: 'No group (no class)', exact: true }).getAttribute('aria-checked'), 'true');
+      await menu.getByRole('menuitem', { name: 'Back to pending', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      // Sort by Group keeps Not offered at the bottom while placing No group after numbered groups.
+      const bar = page.getByRole('search', { name: 'Filter and sort subjects' });
+      await bar.getByRole('button', { name: /^Sort:/ }).click();
+      await page.getByRole('menuitemradio', { name: 'Group', exact: true }).click();
+      assert.equal((await subjectCodes(page)).at(-1), 'SECJ1023', 'Not offered stays at the bottom under Sort: Group');
+      await page.screenshot({ path: shots + 'forecast-unified-desktop.png', fullPage: true });
+      // Verify mobile 375px unified table with Not offered card styling and no horizontal overflow.
+      await page.setViewportSize({ width: 375, height: 800 });
+      assert.ok(await noOverflow(page), 'no horizontal overflow at 375px');
+      await page.screenshot({ path: shots + 'forecast-unified-375.png', fullPage: true });
+    });
+
     await check('the removed review, versions, comparison, offering decisions, Data Quality and Decision Audit pages no longer exist', async page => {
       await mock(page, { seed: 'run' });
       for (const path of ['/coordinator/decisions', '/coordinator/versions', '/coordinator/comparison', '/coordinator/data-quality', '/coordinator/audit']) {

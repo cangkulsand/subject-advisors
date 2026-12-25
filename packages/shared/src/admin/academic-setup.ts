@@ -35,8 +35,10 @@ export interface AcademicSemester {
   semesterId: number; academicYear: string; semesterNo: 1 | 2 | 3;
   semesterType: SemesterType; maxSubjects: number; maxCredits: number;
   startDate: string | null; endDate: string | null; isCurrent: boolean;
-  /** Admin-set picking window (ISO date-time, UTC). Both null means selection is not scheduled. */
+  /** Admin-set picking window (UTC ISO). Both null means selection is not scheduled. */
   selectionOpensAt: string | null; selectionClosesAt: string | null;
+  /** Highest numbered offering group (1..9) currently assigned on an APPROVED decision for this semester, if any (S4-P004-027). */
+  highestApprovedGroup?: number | null;
 }
 /** programmeId null: the row covers every active programme of the faculty (S3-P004-040). */
 export interface AdminCoordinatorAssignment extends Omit<CoordinatorAssignment, 'programmeId'> {

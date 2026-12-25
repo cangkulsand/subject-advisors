@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createPlanningRepository, startSemester, toPlanningInput, type PlanningRows } from './repository';
 import { handlePlanningRequest, type PlanningDependencies } from './routes';
+import { planningBaselineVersion } from '../../../../../packages/shared/src/planning/baseline-version';
 import type { Database } from '../p001-sprint2/repository';
 
 const semesters: PlanningRows['semesters'] = [
@@ -88,6 +89,18 @@ describe('toPlanningInput', () => {
     const noCurrent = toPlanningInput(rows({ semesters: semesters.map(s => ({ ...s, isCurrent: false })) }));
     expect(noCurrent).toMatchObject({ start: null, approvedFirst: null });
   });
+  it('maps offeringGroups normalised against next semester maxSubjects without changing planningBaselineVersion (S4-P004-027)', async () => {
+    const base = toPlanningInput(rows());
+    const withGroups = toPlanningInput(rows({
+      offeringGroups: [
+        { subjectId: 101, groupNo: 1 },
+        { subjectId: 102, groupNo: 0 },
+        { subjectId: 103, groupNo: 5 }, // above next semester maxSubjects (4) -> null
+      ],
+    }));
+    expect(withGroups.offeringGroups).toEqual({ 11: 1, 12: 'NONE', 13: null });
+    expect(await planningBaselineVersion(withGroups)).toBe(await planningBaselineVersion(base));
+  });
 });
 
 describe('createPlanningRepository', () => {
@@ -106,18 +119,18 @@ describe('createPlanningRepository', () => {
     expect(input).toMatchObject({ start: { academicYear: '2026/2027', semesterNo: 2 }, approvedFirst: null, subjects: [{ subjectCode: 'SECJ1013', compulsory: true }, { subjectCode: 'SECJ4118' }] });
     expect(query).not.toHaveBeenCalledWith(expect.stringContaining('SELECT subject_id, status FROM public.offering_decision'), expect.anything()); // only the approved count is read now (S3-P004-047)
   });
-  it("reads the student's picks for the next semester and whether offerings are out (S3-P004-047)", async () => {
+  it("reads the student's picks for the next semester and whether offerings are out (S3-P004-047, S4-P004-027)", async () => {
     const query = vi.fn(async (text: string, _values?: unknown[]) => {
       void _values;
       if (text.includes('FROM public.student_profile sp')) return [{ student_id: 77, curriculum_id: 1, learning_centre_id: 2, programme_id: 5, curriculum_version: '2024', total_credit_required: 120, programme_name: 'SE' }];
       if (text.includes('FROM public.academic_semester')) return [{ semester_id: 3, academic_year: '2026/2027', semester_no: 1, max_subjects: 3, max_credits: 10, is_current: true }, { semester_id: 4, academic_year: '2026/2027', semester_no: 2, max_subjects: 3, max_credits: 10, is_current: false }];
       if (text.includes('FROM public.semester_offering')) return [{ curriculum_subject_id: 11 }];
-      if (text.includes('AS "approved"')) return [{ approved: 3 }];
+      if (text.includes('SELECT subject_id, group_no FROM public.offering_decision')) return [{ subject_id: 101, group_no: 2 }];
       if (text.includes('FROM public.curriculum_subject cs JOIN public.subject')) return [{ curriculum_subject_id: 11, subject_id: 101, subject_code: 'SECJ1013', subject_name: 'PT1', credit_hours: 3, subject_category: 'Core', is_compulsory: 1, include_in_offering_forecast: true }];
       return [];
     });
     const input = await createPlanningRepository({ query, transaction: vi.fn() }).load('student_a');
-    expect(input).toMatchObject({ picked: [11], offeringsReady: true });
+    expect(input).toMatchObject({ picked: [11], offeringsReady: true, offeringGroups: { 11: 2 } });
     expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM public.semester_offering'), [77, 4]);
   });
   it('reads mandatory and co-requisite links with one parameterized query', async () => {

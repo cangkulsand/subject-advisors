@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type AnimationEvent } from 'react';
-import type { ToastKind, ToastNotification } from './ToastStack';
+import type { ToastAction, ToastKind, ToastNotification } from './ToastStack';
 
 const toastDuration = 5000;
 const toastExitDuration = 300;
@@ -42,10 +42,10 @@ export function useToastNotifications() {
     updateToasts(current => current.map(item => item.id === id ? { ...item, closing: true } : item));
   }
 
-  function notify(message: string, kind: ToastKind = 'success') {
+  function notify(message: string, kind: ToastKind = 'success', action?: ToastAction) {
     if (!mounted.current) return;
     const id = nextToastId.current++;
-    const item: ToastNotification = { id, message, kind, closing: false };
+    const item: ToastNotification = { id, message, kind, closing: false, ...(action ? { action } : {}) };
     const current = toastsRef.current;
     const next = [...current, item].slice(-maxVisibleToasts);
     const retained = new Set(next.map(toast => toast.id));

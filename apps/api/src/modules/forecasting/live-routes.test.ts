@@ -14,13 +14,13 @@ const BASE = 'https://test.invalid/api/coordinator/';
 const QUERY = '?programmeId=5&learningCentreId=1';
 const A = 101; const B = 102;
 
-const engineSubject = (id: number, code: string) => ({
-  curriculumSubjectId: 1000 + id, curriculumId: 10, subjectId: id, subjectCode: code, subjectName: 'Subject ' + code, creditHours: 3, classType: 'LECTURE' as const,
+const engineSubject = (id: number, code: string, subjectCategory: string | null = 'Core') => ({
+  curriculumSubjectId: 1000 + id, curriculumId: 10, subjectId: id, subjectCode: code, subjectName: 'Subject ' + code, creditHours: 3, classType: 'LECTURE' as const, subjectCategory,
   includeInOfferingForecast: true, exclusionReason: null, prerequisiteLinks: [], conditionalPrerequisites: { status: 'UNAVAILABLE' as const, reason: 'none' },
 });
 const curriculum: EngineCurriculum = {
-  curriculumId: 10, curriculumVersion: '2024-DEMO', totalCreditsRequired: 30, catalogueFingerprint: 'fp', requirements: [], subjectSemesterRules: [],
-  subjects: [engineSubject(A, 'LEC101'), engineSubject(B, 'LEC102')],
+  curriculumId: 10, curriculumVersion: '2024-DEMO', totalCreditsRequired: 30, effectiveYear: 2024, status: 'ACTIVE', catalogueFingerprint: 'fp', requirements: [], subjectSemesterRules: [],
+  subjects: [engineSubject(A, 'LEC101', 'Core'), engineSubject(B, 'LEC102', 'Elective E1')],
 };
 const capacityRules: EngineCapacityRule[] = [
   { capacityRuleId: 1, scopeKind: 'GLOBAL', classType: 'LECTURE', minimumEnrollment: 15, breakEvenTarget: 25, normalMaximum: 45, exceptionMaximum: 50, isActive: true },
@@ -79,7 +79,8 @@ describe('live forecast (S3-P004-032)', () => {
     const data = await dataOf<LiveForecast>(response);
     expect(data).toMatchObject({ programmeId: 5, learningCentreId: 1, targetSemesterId: 2, calculatedAt: '2026-11-21T10:00:00.000Z', studentsInScope: 3 });
     const a = data.subjects.find((subject) => subject.subjectId === A)!;
-    expect(a).toMatchObject({ subjectCode: 'LEC101', supportedEligibleCount: 1, uncertainStudentCount: 1, excluded: false, semesterTypeExcluded: false });
+    expect(a).toMatchObject({ subjectCode: 'LEC101', subjectCategory: 'Core', supportedEligibleCount: 1, uncertainStudentCount: 1, excluded: false, semesterTypeExcluded: false });
+    expect(data.subjects.find((subject) => subject.subjectId === B)!.subjectCategory).toBe('Elective E1');
     expect(a.breakdown).toMatchObject({ inCurriculum: 3, alreadyPassed: 1, supported: 1, uncertain: 1 });
     expect(storeImport).not.toHaveBeenCalled();
     expect(createRun).not.toHaveBeenCalled();

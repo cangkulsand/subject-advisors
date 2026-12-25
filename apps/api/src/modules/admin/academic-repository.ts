@@ -13,7 +13,8 @@ const semesterColumns = `semester_id AS "semesterId", academic_year AS "academic
   semester_type AS "semesterType", max_subjects AS "maxSubjects", max_credits AS "maxCredits",
   start_date::text AS "startDate", end_date::text AS "endDate", is_current AS "isCurrent",
   to_char(selection_opens_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "selectionOpensAt",
-  to_char(selection_closes_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "selectionClosesAt"`;
+  to_char(selection_closes_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "selectionClosesAt",
+  (SELECT max(d.group_no)::int FROM public.offering_decision d WHERE d.semester_id = academic_semester.semester_id AND d.status = 'APPROVED' AND d.group_no >= 1) AS "highestApprovedGroup"`;
 const programmeSelect = `SELECT p.programme_id AS "programmeId", p.programme_code AS "programmeCode", p.programme_name AS "programmeName", p.level AS "level",
   coalesce(upper(p.status),'ACTIVE')='ACTIVE' AS "programmeIsActive",
   p.faculty_id AS "facultyId", f.faculty_code AS "facultyCode", f.faculty_name AS "facultyName", f.is_active AS "isActive",
@@ -49,7 +50,8 @@ const centre = (r: Row): C.LearningCentre => ({ learningCentreId: Number(r.learn
 const faculty = (r: Row): C.Faculty => ({ facultyId: Number(r.facultyId), facultyCode: String(r.facultyCode), facultyName: String(r.facultyName), isActive: r.isActive === true });
 const semester = (r: Row): C.AcademicSemester => ({ semesterId: Number(r.semesterId), academicYear: String(r.academicYear), semesterNo: Number(r.semesterNo) as 1 | 2 | 3,
   semesterType: r.semesterType as C.SemesterType, maxSubjects: Number(r.maxSubjects), maxCredits: Number(r.maxCredits), startDate: r.startDate == null ? null : String(r.startDate), endDate: r.endDate == null ? null : String(r.endDate), isCurrent: r.isCurrent === true,
-  selectionOpensAt: r.selectionOpensAt == null ? null : String(r.selectionOpensAt), selectionClosesAt: r.selectionClosesAt == null ? null : String(r.selectionClosesAt) });
+  selectionOpensAt: r.selectionOpensAt == null ? null : String(r.selectionOpensAt), selectionClosesAt: r.selectionClosesAt == null ? null : String(r.selectionClosesAt),
+  ...(r.highestApprovedGroup !== undefined ? { highestApprovedGroup: r.highestApprovedGroup == null ? null : Number(r.highestApprovedGroup) } : {}) });
 const department = (r: Row): C.Department => ({ departmentId: Number(r.departmentId), departmentCode: String(r.departmentCode), departmentName: String(r.departmentName), facultyId: Number(r.facultyId), isActive: r.isActive === true });
 const programme = (r: Row): C.ProgrammeFaculty => ({ programmeId: Number(r.programmeId), programmeCode: String(r.programmeCode), programmeName: String(r.programmeName), level: r.level == null ? null : String(r.level), isActive: r.programmeIsActive === true, facultyId: r.facultyId == null ? null : Number(r.facultyId), faculty: r.facultyId == null ? null : faculty(r),
   departmentId: r.departmentId == null ? null : Number(r.departmentId),

@@ -65,6 +65,9 @@ it.each([
   [(c: Client) => c.programmes(), [{ ...programme, isActive: 'yes' }]],
   [(c: Client) => c.departments(), [{ ...department, facultyId: 0 }]],
   [(c: Client) => c.semesters(), [{ ...semester, semesterNo: 3 }]],
+  [(c: Client) => c.semesters(), [{ ...semester, highestApprovedGroup: 0 }]],
+  [(c: Client) => c.semesters(), [{ ...semester, highestApprovedGroup: 10 }]],
+  [(c: Client) => c.semesters(), [{ ...semester, highestApprovedGroup: '3' }]],
   [(c: Client) => c.currentSemester(), {}],
   [(c: Client) => c.assignments(), [{ ...assignment, endedAt: false }]],
 ])('rejects malformed academic response %s as a stable inline error', async (call, data) => {

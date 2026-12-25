@@ -50,10 +50,11 @@ export async function handleSprint2Request(request: Request, deps: Sprint2Depend
       const saved = item===null ? undefined : snapshot.data.subjects.find(s=>s.mappingId===item);
       if (item!==null && !saved) throw new P001Error(404,'SUBJECT_NOT_FOUND','The mapped subject is unavailable.');
       if (item===null && input.existingSubjectId!==null && snapshot.data.subjects.some(subject=>subject.subjectId===input.existingSubjectId)) throw new P001Error(409,'SUBJECT_ALREADY_IN_CURRICULUM','That subject is already in this curriculum. Edit it from the subject list.');
-      // Option 1 (owner, 2026-11-28): code, name and credits are shared; a coordinator changes them only when every programme using the subject is in scope.
-      if (scope && saved && (input.code!==saved.code || input.name!==saved.name || input.credits!==saved.credits)) {
+      // Option 1 (owner, 2026-11-28) & S4-P004-028: code, name, credits and class-schedule flag are shared; a coordinator changes them only when every programme using the subject is in scope.
+      const scheduledChanged = input.hasScheduledClass !== undefined && input.hasScheduledClass !== (saved?.hasScheduledClass ?? true);
+      if (scope && saved && (input.code!==saved.code || input.name!==saved.name || input.credits!==saved.credits || scheduledChanged)) {
         const outside = (saved.sharedWith ?? []).filter(other=>!scope.includes(other.programmeId)).map(other=>other.programmeCode);
-        if (outside.length) throw new P001Error(403,'SUBJECT_SHARED_OUTSIDE_SCOPE',`This subject is also used by ${outside.join(', ')}. Ask its coordinator or the admin to change its code, name or credits.`);
+        if (outside.length) throw new P001Error(403,'SUBJECT_SHARED_OUTSIDE_SCOPE',`This subject is also used by ${outside.join(', ')}. Ask its coordinator or the admin to change its code, name, credits or class schedule.`);
       }
       if (item===null && input.prerequisites) validatePrerequisites(snapshot.data,input.prerequisites);
       return authJson({data:locked(await deps.repository.subject(id,item,input,me.clerkUserId))},item===null?201:200);

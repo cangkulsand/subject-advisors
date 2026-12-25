@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { OfferingsClient } from '../../../../../packages/shared/src/offerings/offerings';
+import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
 import type { OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
 import { OfferingApiError } from './client';
 
@@ -58,6 +59,12 @@ const sameSet = (left: readonly string[], right: readonly string[]) => left.leng
 export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { client: Required<Pick<OfferingsClient, 'advise'>>; draft: readonly string[]; unsaved: boolean; onSelect: (curriculumSubjectIds: string[]) => void }) {
   const [advice, setAdvice] = useState<OfferingsAdvice | null>(null);
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
   const [error, setError] = useState<string | null>(null);
   const [previous, setPrevious] = useState<string[] | null>(null);
   const [open, setOpenState] = useState(storedOpen);
@@ -71,7 +78,7 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
   const run = async () => {
     if (controller.current) return;
     const current = new AbortController(); controller.current = current;
-    setLoading(true); setError(null); setOpen(true);
+    setSlow(false); setLoading(true); setError(null); setOpen(true);
     focusNext.current = document.activeElement === runRef.current ? 'run' : null;
     // A failed Refresh keeps the old advice and its Undo; a new result starts fresh (review).
     try { const data = await client.advise(current.signal); if (!current.signal.aborted) { setAdvice(data); setPrevious(null); } }
@@ -89,20 +96,23 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
   useEffect(() => { if (previous !== null && !applied) setPrevious(null); }, [previous, applied]);
   useEffect(() => {
     const target = focusNext.current === 'undo' ? undoRef.current : focusNext.current === 'use' ? pickRef.current : focusNext.current === 'run' && !loading ? runRef.current : null;
-    if (target) { target.focus(); focusNext.current = null; }
+    if (target) {
+      if (focusNext.current !== 'run' || document.activeElement === document.body) target.focus();
+      focusNext.current = null;
+    }
   });
   const apply = () => { focusNext.current = 'undo'; setPrevious([...draft]); onSelect(bestIds); };
   const undo = () => { focusNext.current = 'use'; if (previous) onSelect(previous); setPrevious(null); };
-  return <section className="offerings-card offerings-advice" aria-labelledby="offerings-advice-heading" aria-busy={loading}>
-    <div className="offerings-advice-head">
+  return <section className="offerings-card offerings-advice" aria-labelledby="offerings-advice-heading">
+    <div className="offerings-advice-head" aria-busy={loading}>
       <span className="offerings-advice-mark"><HandIcon/></span>
       <h2 id="offerings-advice-heading">System advice</h2>
       <button type="button" className="offerings-advice-info" aria-label="How the advice works" title="How the advice works" aria-expanded={howOpen}
         aria-controls="offerings-advice-how" onClick={() => setHowOpen(value => !value)}><AboutIcon/></button>
-      {advice && !loading
+      {advice && !loading && !error
         ? <button ref={runRef} type="button" className="offerings-advice-ghost offerings-advice-run offerings-advice-refresh" aria-label="Refresh advice" onClick={() => void run()}><RefreshIcon/><span>Refresh</span></button>
         : <button ref={runRef} type="button" className="offerings-primary offerings-advice-run" disabled={loading} onClick={() => void run()}>
-          <span className={loading ? 'offerings-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Thinking…' : 'Advise me'}</button>}
+          <span className={loading ? 'offerings-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Analyzing…' : error ? 'Retry' : 'Advise me'}</button>}
       <button type="button" className="offerings-advice-ghost offerings-advice-toggle" aria-expanded={open} aria-controls="offerings-advice-body"
         aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
@@ -114,7 +124,14 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
     <div id="offerings-advice-body" className="offerings-advice-body" data-open={open} inert={!open}><div className="offerings-advice-inner">
       {!advice && !loading && !error && <p className="offerings-advice-intro">See the fastest way to graduate.</p>}
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}
-      {loading && !advice && <div className="offerings-advice-layout" aria-hidden="true"><div className="offerings-advice-skeleton is-tile"/><div className="offerings-advice-skeleton-lines"><span className="offerings-advice-skeleton"/><span className="offerings-advice-skeleton"/><span className="offerings-advice-skeleton"/></div></div>}
+      <div role="status" aria-atomic="true">
+        {loading && <div className="offerings-advice-wait">
+          <strong>{slow ? 'Still working…' : 'Finding your best subject combination…'}</strong>
+          <div className="offerings-advice-track" aria-hidden="true" />
+          <span>Your picks won’t change.</span>
+        </div>}
+      </div>
+      {advice && (loading || error) && <strong>Previous advice</strong>}
       {advice && <div className="offerings-advice-result" role="status">
         {!best && <p className="offerings-advice-intro">{advice.summary}</p>}
         {best && <div className="offerings-advice-layout">
@@ -122,15 +139,14 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
             <div><p className="offerings-advice-eyebrow">Best for next semester</p><p className="offerings-advice-count">{plural(best.subjects.length, 'subject')}</p></div>
             <dl className="offerings-advice-stats"><div><dt>Credits</dt><dd>{best.credits}</dd></div>{best.completion && <div><dt>Finish</dt><dd>{best.completion.label}</dd></div>}</dl>
             {applied
-              ? <><div className="offerings-advice-applied"><span className="offerings-advice-badge is-ok"><CheckIcon/>Added to your picks</span><button ref={undoRef} type="button" className="offerings-advice-ghost offerings-advice-undo" onClick={undo}>Undo</button></div>
-                <p className="offerings-advice-hint">Not saved yet.</p></>
+              ? <div className="offerings-advice-applied"><span className="offerings-advice-badge is-ok"><CheckIcon/>Added to draft</span><button ref={undoRef} type="button" className="offerings-advice-ghost offerings-advice-undo" onClick={undo}>Undo</button></div>
               : <button ref={pickRef} type="button" className="offerings-primary offerings-advice-select" onClick={apply}>Use these picks</button>}
           </div>
           <div className="offerings-advice-main">
             <ul className="offerings-advice-list" aria-label="Suggested subjects">{best.subjects.map(s => {
               const note = advice.notes[s.subjectCode], warning = warnings.get(s.subjectCode);
               return <li key={s.subjectCode}>
-                <span className="offerings-advice-name">{s.subjectName}{warning && <span className="offerings-advice-badge is-warn">Don&apos;t postpone</span>}</span>
+                <span className="offerings-advice-name">{s.subjectName}{s.group !== undefined && s.group !== null && <span className="offerings-group-pill">{offeringGroupLabel(s.group, 'student')}</span>}{warning && <span className="offerings-advice-badge is-warn">Don&apos;t postpone</span>}</span>
                 <span className="offerings-advice-credits">{plural(s.creditHours, 'credit')}</span>
                 <p className="offerings-advice-why"><span className="offerings-advice-code">{s.subjectCode}</span>{note && <> · {note.text}</>}</p>
                 {warning && <p className="offerings-advice-delay">{delayText(warning.laterFinish)}</p>}

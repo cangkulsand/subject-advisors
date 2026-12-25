@@ -44,7 +44,18 @@
   stroke-linejoin: round;
 }
 
+.p001-record-toast__body { display: grid; gap: 4px; min-width: 0; }
 .p001-record-toast__message { overflow-wrap: anywhere; }
+.p001-record-toast-stack .p001-record-toast a.p001-record-toast__link {
+  justify-self: start;
+  color: #fff;
+  font-size: var(--font-size-small, 0.8125rem);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.p001-record-toast-stack .p001-record-toast a.p001-record-toast__link:hover { color: #fff; opacity: 0.9; text-decoration: underline; }
+.p001-record-toast-stack .p001-record-toast a.p001-record-toast__link:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 3px; }
 
 .p001-record-toast-stack .p001-record-toast button {
   display: grid;

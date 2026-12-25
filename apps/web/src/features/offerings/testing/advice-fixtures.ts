@@ -1,8 +1,8 @@
 /** Fictional AI advice answers for the offerings tests (S4-P004-002). Subject ids match tools/offerings/demo/fixtures. */
 import type { OfferingsAdvice } from '../../../../../../packages/shared/src/recommendations/offerings-advice';
 
-const subject = (id: number, code: string, name: string, reasons: string[]) =>
-  ({ curriculumSubjectId: id, subjectCode: code, subjectName: name, creditHours: 3, compulsory: true, reasons });
+const subject = (id: number, code: string, name: string, reasons: string[], group?: number | 'NONE') =>
+  ({ curriculumSubjectId: id, subjectCode: code, subjectName: name, creditHours: 3, compulsory: true, reasons, ...(group === undefined ? {} : { group }) });
 const completion = (label: string, index: number) => ({ academicYear: '2027/2028', semesterNo: 2, index, label });
 
 export const readyAdvice: OfferingsAdvice = {
@@ -10,14 +10,14 @@ export const readyAdvice: OfferingsAdvice = {
   semester: { label: '2026/2027 – Semester 1', semesterType: 'NORMAL', maxSubjects: 3, maxCredits: 9 },
   best: {
     subjects: [
-      subject(101, 'DEMO101', 'Programming foundations', ['Unlocks 2 later subjects', 'Compulsory']),
-      subject(102, 'DEMO102', 'Discrete structures', ['Compulsory']),
-      subject(104, 'DEMO202', 'Database fundamentals', ['Compulsory']),
+      subject(101, 'DEMO101', 'Programming foundations', ['Unlocks 2 later subjects', 'Compulsory'], 1),
+      subject(102, 'DEMO102', 'Discrete structures', ['Compulsory'], 2),
+      subject(104, 'DEMO202', 'Database fundamentals', ['Compulsory'], 3),
     ],
     credits: 9, completion: completion('2027/2028 – Semester 2', 4), differenceFromBest: 0,
   },
   alternatives: [
-    { subjects: [subject(101, 'DEMO101', 'Programming foundations', ['Compulsory']), subject(102, 'DEMO102', 'Discrete structures', ['Compulsory'])],
+    { subjects: [subject(101, 'DEMO101', 'Programming foundations', ['Compulsory'], 1), subject(102, 'DEMO102', 'Discrete structures', ['Compulsory'], 2)],
       credits: 6, completion: completion('2028/2029 – Semester 1', 5), differenceFromBest: 1 },
   ],
   warnings: [{ curriculumSubjectId: 101, subjectCode: 'DEMO101', subjectName: 'Programming foundations',

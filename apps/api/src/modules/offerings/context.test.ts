@@ -89,7 +89,7 @@ describe('read-only offering context adapter', () => {
     const result = await f.reader('verified-user-a');
     expect(result?.subjects.map(subject => subject.code)).toEqual(['FIX101']);
     expect(result?.prerequisiteCatalogue?.map(subject => subject.code)).toEqual(['FIX101', 'FIX102']);
-    const decisionCall = f.query.mock.calls.find(([sql]) => sql.includes('SELECT d.subject_id FROM offering_decision'))!;
+    const decisionCall = f.query.mock.calls.find(([sql]) => sql.includes('SELECT d.subject_id, d.group_no FROM offering_decision'))!;
     expect(decisionCall[1]).toEqual(['501', '601', '202']);
   });
   it('keeps prerequisites of an offered subject resolvable when the required subject is not offered', async () => {
@@ -349,7 +349,7 @@ describe('coordinator target for subject requests (S4-P004-005)', () => {
     const f = fixture(); const base = f.query.getMockImplementation()!;
     f.query.mockImplementation(async (sql, parameters) => {
       if (sql.includes('FROM academic_semester')) return typed;
-      if (sql.includes('SELECT d.subject_id FROM offering_decision')) return [{ subject_id: 501 }];
+      if (sql.includes('SELECT d.subject_id, d.group_no FROM offering_decision')) return [{ subject_id: 501, group_no: 1 }];
       if (sql.includes('JOIN subject') && !sql.includes('offering_pick_withdrawal')) return curriculumRows;
       return base(sql, parameters);
     });
@@ -360,7 +360,7 @@ describe('coordinator target for subject requests (S4-P004-005)', () => {
     const f = typedFixture();
     const result = await f.reader('verified-user-a', { includePrerequisites: true, target: 'coordinator' });
     expect(result?.window).toMatchObject({ status: 'NOT_OPEN', targetSemesterId: '204', selectionOpensAt: '2026-12-01T00:00:00.000Z' });
-    const decisionCall = f.query.mock.calls.find(([sql]) => sql.includes('SELECT d.subject_id FROM offering_decision'))!;
+    const decisionCall = f.query.mock.calls.find(([sql]) => sql.includes('SELECT d.subject_id, d.group_no FROM offering_decision'))!;
     expect(decisionCall[1]).toEqual(['501', '601', '204']);
   });
 
@@ -384,4 +384,42 @@ it('reads the offering flag only for the coordinator target (S4-P004-005)', asyn
   expect(f.query.mock.calls.some(([sql]) => sql.includes('include_in_offering_forecast'))).toBe(false);
   // The real-database acceptance fixture has no semester_type column (review).
   expect(f.query.mock.calls.some(([sql]) => sql.includes('semester_type'))).toBe(false);
+});
+
+it('attaches effective offering groups and normalises groups above max_subjects to null (S4-P004-027)', async () => {
+  const f = fixture();
+  const base = f.query.getMockImplementation()!;
+  f.query.mockImplementation(async (sql, parameters) => {
+    if (sql.includes('FROM academic_semester')) {
+      return [
+        { semester_id: 201, academic_year: '2026/2027', semester_no: 1, is_current: true, max_subjects: 3, max_credits: 10, selection_opens_at: null, selection_closes_at: null },
+        { semester_id: 202, academic_year: '2026/2027', semester_no: 2, is_current: false, max_subjects: 3, max_credits: 10, selection_opens_at: '2026-11-01T00:00:00.000Z', selection_closes_at: null },
+      ];
+    }
+    if (sql.includes('SELECT d.subject_id, d.group_no FROM offering_decision')) {
+      return [
+        { subject_id: 501, group_no: 1 },
+        { subject_id: 502, group_no: 0 },
+        { subject_id: 503, group_no: null },
+        { subject_id: 504, group_no: 4 },
+      ];
+    }
+    if (sql.includes('JOIN subject') && !sql.includes('offering_pick_withdrawal')) {
+      return [
+        { curriculum_subject_id: 101, subject_id: 501, subject_code: 'FIX101', subject_name: 'Group 1', credit_hours: 3 },
+        { curriculum_subject_id: 102, subject_id: 502, subject_code: 'FIX102', subject_name: 'No class', credit_hours: 3 },
+        { curriculum_subject_id: 103, subject_id: 503, subject_code: 'FIX103', subject_name: 'Not set', credit_hours: 3 },
+        { curriculum_subject_id: 104, subject_id: 504, subject_code: 'FIX104', subject_name: 'Above limit', credit_hours: 3 },
+      ];
+    }
+    return base(sql, parameters);
+  });
+  const result = await f.reader('verified-user-a', { includePrerequisites: true });
+  expect(result?.subjects.map(s => [s.code, s.group])).toEqual([
+    ['FIX101', 1],
+    ['FIX102', 'NONE'],
+    ['FIX103', null],
+    ['FIX104', null],
+  ]);
+  expect(result?.prerequisiteCatalogue?.every(s => s.group === undefined)).toBe(true);
 });

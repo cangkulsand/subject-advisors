@@ -1,4 +1,5 @@
 import type { CurriculumPrerequisiteSummary } from '../curriculum-reference';
+import type { OfferingGroup } from './groups';
 
 /**
  * UC08 contract. IDs are positive INTEGER decimal strings, never a Clerk identity.
@@ -16,6 +17,8 @@ export interface OfferingSubject {
   /** Curriculum-specific classification. Missing means unknown, not another category. */
   subjectCategory?: string | null;
   isCompulsory?: 0 | 1;
+  /** Coordinator-assigned timetable group for this offering (S4-P004-027); undefined in legacy fixtures. */
+  group?: OfferingGroup;
   /** Optional direct catalogue metadata. Available with [] is known-empty; unavailable is unknown. */
   prerequisites?: OfferingPrerequisites;
 }

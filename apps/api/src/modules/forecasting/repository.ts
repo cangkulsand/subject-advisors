@@ -46,19 +46,21 @@ export function createForecastingRepository(query: ForecastingQuery, transaction
     try { return await operation(); } catch (error) { throw mapForecastingDatabaseError(error); }
   };
   return {
-    semesters: () => read(async () => (await query(`SELECT semester_id, academic_year, semester_no, semester_type, ${isoSql('selection_opens_at')} AS selection_opens_at,
+    semesters: () => read(async () => (await query(`SELECT semester_id, academic_year, semester_no, semester_type, max_subjects, max_credits, ${isoSql('selection_opens_at')} AS selection_opens_at,
         ${isoSql('selection_closes_at')} AS selection_closes_at FROM public.academic_semester ORDER BY academic_year, semester_no`, []))
       .map((row) => ({
         semesterId: integer(row.semester_id), academicYear: text(row.academic_year), semesterNumber: integer(row.semester_no) as 1 | 2 | 3,
         ...(row.semester_type === 'SHORT' || row.semester_type === 'NORMAL' ? { semesterType: row.semester_type as 'NORMAL' | 'SHORT' } : {}),
+        ...(row.max_subjects != null ? { maxSubjects: integer(row.max_subjects) } : {}),
+        ...(row.max_credits != null ? { maxCredits: integer(row.max_credits) } : {}),
         selectionOpensAt: row.selection_opens_at == null ? null : text(row.selection_opens_at), selectionClosesAt: row.selection_closes_at == null ? null : text(row.selection_closes_at),
       }))),
 
     catalogue: (programmeId) => read(async (): Promise<ProgrammeCatalogue | null> => {
       const [programme, curricula, subjects, prerequisites, codes, semesters] = await Promise.all([
         query('SELECT programme_id FROM public.programme WHERE programme_id=$1', [programmeId]),
-        query('SELECT curriculum_id, curriculum_version, effective_year FROM public.curriculum WHERE programme_id=$1 ORDER BY curriculum_id', [programmeId]),
-        query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast
+        query('SELECT curriculum_id, curriculum_version, effective_year, status FROM public.curriculum WHERE programme_id=$1 ORDER BY curriculum_id', [programmeId]),
+        query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, cs.subject_category, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast, s.has_scheduled_class
           FROM public.curriculum_subject cs JOIN public.curriculum c ON c.curriculum_id=cs.curriculum_id JOIN public.subject s ON s.subject_id=cs.subject_id
           WHERE c.programme_id=$1 ORDER BY cs.curriculum_id, s.subject_code`, [programmeId]),
         query(`SELECT p.prerequisite_id, p.curriculum_subject_id, p.required_curriculum_subject_id, p.requirement_type
@@ -74,7 +76,9 @@ export function createForecastingRepository(query: ForecastingQuery, transaction
         list.push({
           curriculumSubjectId: integer(row.curriculum_subject_id), subjectId: integer(row.subject_id), subjectCode: text(row.subject_code),
           subjectName: text(row.subject_name), creditHours: integer(row.credit_hours), classType: (row.class_type == null ? null : text(row.class_type)) as ClassType,
+          subjectCategory: row.subject_category == null ? null : text(row.subject_category),
           includeInOfferingForecast: row.include_in_offering_forecast === true,
+          hasScheduledClass: row.has_scheduled_class !== false,
         });
         byCurriculum.set(integer(row.curriculum_id), list);
       }
@@ -82,7 +86,9 @@ export function createForecastingRepository(query: ForecastingQuery, transaction
         programmeId,
         curricula: curricula.map((row): CatalogueCurriculum => ({
           curriculumId: integer(row.curriculum_id), curriculumVersion: text(row.curriculum_version),
-          effectiveYear: row.effective_year == null ? null : integer(row.effective_year), subjects: byCurriculum.get(integer(row.curriculum_id)) ?? [],
+          effectiveYear: row.effective_year == null ? null : integer(row.effective_year),
+          status: row.status == null ? null : text(row.status),
+          subjects: byCurriculum.get(integer(row.curriculum_id)) ?? [],
         })),
         prerequisites: prerequisites.map((row) => ({
           prerequisiteId: integer(row.prerequisite_id), curriculumSubjectId: integer(row.curriculum_subject_id),

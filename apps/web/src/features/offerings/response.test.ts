@@ -119,11 +119,41 @@ describe('UC08 offering response compatibility', () => {
     expect(readPageData({ ...demoContext, subjects: [offered], selection: null }).subjects[0]?.prerequisites).toEqual({ status: 'unavailable' });
     expect(() => readPageData({ ...demoContext, subjects: [offered], prerequisiteCatalogue: [hidden], selection: null })).toThrow('Invalid offerings response');
   });
-  it('readOfferingsAdvice accepts a READY answer and rejects a bad ai field (S4-P004-002)', () => {
+  it('readOfferingsAdvice accepts a READY answer with optional group and rejects bad fields (S4-P004-002, S4-P004-027)', () => {
     expect(readOfferingsAdvice(JSON.parse(JSON.stringify(readyAdvice)))).toEqual(readyAdvice);
     expect(readOfferingsAdvice(JSON.parse(JSON.stringify(noneAdvice)))).toEqual(noneAdvice);
+    const withGroup = {
+      ...readyAdvice,
+      best: {
+        ...readyAdvice.best!,
+        subjects: readyAdvice.best!.subjects.map((s, index) => ({ ...s, group: index === 0 ? 1 : 'NONE' as const })),
+      },
+    };
+    expect(readOfferingsAdvice(JSON.parse(JSON.stringify(withGroup))).best?.subjects.map(s => s.group)).toEqual([1, 'NONE', 'NONE']);
     expect(() => readOfferingsAdvice({ ...readyAdvice, ai: { status: 'MAYBE' } })).toThrow('Invalid offerings response');
     expect(() => readOfferingsAdvice({ ...readyAdvice, notes: { DEMO101: { text: 1, ai: true } } })).toThrow('Invalid offerings response');
     expect(() => readOfferingsAdvice({ ...readyAdvice, best: { ...readyAdvice.best, subjects: 'x' } })).toThrow('Invalid offerings response');
+    expect(() => readOfferingsAdvice({ ...readyAdvice, best: { ...readyAdvice.best!, subjects: [{ ...readyAdvice.best!.subjects[0], group: 0 }] } })).toThrow('Invalid offerings response');
+  });
+  it('decodes valid subject groups and rejects invalid group values (S4-P004-027)', () => {
+    const withoutGroup = { ...demoContext.subjects[3]! };
+    delete withoutGroup.group;
+    const page = readPageData({
+      ...demoContext,
+      subjects: [
+        { ...demoContext.subjects[0]!, group: 1 },
+        { ...demoContext.subjects[1]!, group: 'NONE' },
+        { ...demoContext.subjects[2]!, group: null },
+        withoutGroup,
+      ],
+      selection: null,
+    });
+    expect(page.subjects[0]?.group).toBe(1);
+    expect(page.subjects[1]?.group).toBe('NONE');
+    expect(page.subjects[2]?.group).toBeNull();
+    expect(page.subjects[3]).not.toHaveProperty('group');
+    for (const badGroup of [0, 10, 1.5, '1', 'INVALID', true]) {
+      expect(() => readPageData({ ...demoContext, subjects: [{ ...demoContext.subjects[0]!, group: badGroup }], selection: null })).toThrow('Invalid offerings response');
+    }
   });
 });

@@ -11,33 +11,38 @@ const COORDINATOR = 'user_coord';
 const BASE = 'https://test.invalid/api/coordinator/';
 const scope = { programmeId: 5, learningCentreId: 1, targetSemesterId: 2 };
 const QUERY = 'programmeId=5&learningCentreId=1&targetSemesterId=2';
-const A = 101; const B = 102; const C = 103; const X = 104;
+const A = 101; const B = 102; const C = 103; const X = 104; const P = 105;
 
-const subject = (subjectId: number, subjectCode: string, includeInOfferingForecast = true) => ({
-  curriculumSubjectId: 1000 + subjectId, subjectId, subjectCode, subjectName: 'Subject ' + subjectCode, creditHours: 3, classType: 'LECTURE' as const, includeInOfferingForecast,
+const subject = (subjectId: number, subjectCode: string, includeInOfferingForecast = true, subjectCategory: string | null = 'Core', hasScheduledClass = true) => ({
+  curriculumSubjectId: 1000 + subjectId, subjectId, subjectCode, subjectName: 'Subject ' + subjectCode, creditHours: 3, classType: 'LECTURE' as const, subjectCategory, includeInOfferingForecast, hasScheduledClass,
 });
-const subjects = [subject(A, 'LEC101'), subject(B, 'LAB102'), subject(C, 'NOT103'), subject(X, 'FYP104', false)];
-const catalogue = { programmeId: 5, curricula: [{ curriculumId: 10, curriculumVersion: '2024-DEMO', effectiveYear: 2024, subjects }], prerequisites: [] } as unknown as ProgrammeCatalogue;
+const subjects = [subject(A, 'LEC101', true, 'Core'), subject(B, 'LAB102', true, 'Elective E1'), subject(C, 'NOT103', true, 'Core'), subject(X, 'FYP104', false, 'Core')];
+const noClassSubject = subject(P, 'SECJ3032', true, 'Core', false);
+const makeCatalogue = (list: typeof subjects) => ({ programmeId: 5, curricula: [{ curriculumId: 10, curriculumVersion: '2024-DEMO', effectiveYear: 2024, subjects: list }], prerequisites: [] } as unknown as ProgrammeCatalogue);
+const catalogue = makeCatalogue(subjects);
 const baseSemesters = [
-  { semesterId: 1, academicYear: '2026/2027', semesterNumber: 1 as const }, { semesterId: 2, academicYear: '2026/2027', semesterNumber: 2 as const },
-  { semesterId: 3, academicYear: '2026/2027', semesterNumber: 3 as const },
+  { semesterId: 1, academicYear: '2026/2027', semesterNumber: 1 as const, maxSubjects: 3, maxCredits: 10 },
+  { semesterId: 2, academicYear: '2026/2027', semesterNumber: 2 as const, maxSubjects: 3, maxCredits: 10 },
+  { semesterId: 3, academicYear: '2026/2027', semesterNumber: 3 as const, maxSubjects: 3, maxCredits: 10 },
 ];
 const batch = (importBatchId: number, overrides: Partial<ImportBatchRow> = {}): ImportBatchRow => ({
   importBatchId, ...scope, status: 'ACCEPTED', sourceDate: '2026-10-30', sourceLabel: 'Registry export', providedBy: COORDINATOR, sourceFingerprint: 'f'.repeat(64),
   acceptedAt: '2026-11-01T09:00:00.000Z', acceptedBy: COORDINATOR, summary: {} as never, removedAt: null, ...overrides,
 });
 
-function fixture(options: { window?: { selectionOpensAt: string | null; selectionClosesAt: string | null }; scopes?: ScopeProvider; portalContacts?: ForecastingDependencies['portalContacts'] } = {}) {
+function fixture(options: { window?: { selectionOpensAt: string | null; selectionClosesAt: string | null }; scopes?: ScopeProvider; portalContacts?: ForecastingDependencies['portalContacts']; includeNoClass?: boolean } = {}) {
   const batches = [batch(1), batch(2, { status: 'VALIDATED' }), batch(3, { learningCentreId: 2 }), batch(4, { removedAt: '2026-11-20T04:00:00.000Z' })];
   const semesters = baseSemesters.map((semester) => semester.semesterId === 2 && options.window ? { ...semester, ...options.window } : semester);
-  const fake = fakeDecisionsRepository(new Map(subjects.map((s) => [s.subjectId, { subjectCode: s.subjectCode, subjectName: s.subjectName, creditHours: s.creditHours, classType: s.classType }])));
+  const list = options.includeNoClass ? [...subjects, noClassSubject] : subjects;
+  const activeCatalogue = options.includeNoClass ? makeCatalogue(list) : catalogue;
+  const fake = fakeDecisionsRepository(new Map(list.map((s) => [s.subjectId, { subjectCode: s.subjectCode, subjectName: s.subjectName, creditHours: s.creditHours, classType: s.classType, subjectCategory: s.subjectCategory }])));
   const deps: ForecastingDependencies = {
     auth: {
       verify: vi.fn(async () => ({ clerkUserId: COORDINATOR, sessionId: 'session_test', primaryEmail: { address: 'coord@utm.my', verified: true } })),
       access: { find: vi.fn(async (id: string) => ({ clerkUserId: id, appRole: 'COORDINATOR' as const, roles: ['COORDINATOR' as const], accessStatus: 'ACTIVE' as const })), initializeStudent: vi.fn() },
     },
     repository: {
-      semesters: vi.fn(async () => semesters), catalogue: vi.fn(async () => catalogue), getBatch: vi.fn(async (id: number) => batches.find((entry) => entry.importBatchId === id) ?? null),
+      semesters: vi.fn(async () => semesters), catalogue: vi.fn(async () => activeCatalogue), getBatch: vi.fn(async (id: number) => batches.find((entry) => entry.importBatchId === id) ?? null),
     } as unknown as ForecastingRepository,
     runs: {} as ForecastingDependencies['runs'],
     decisions: fake.repository,
@@ -56,7 +61,13 @@ const post = (deps: Deps, body: unknown, headers: Record<string, string> = {}) =
 const readData = async <T>(response: Response) => (await response.json() as { data: T }).data;
 const errorCode = async (response: Response) => (await response.json() as { error: { code: string } }).error.code;
 const decide = (deps: Deps, subjectId: number, status: string, expectedStatus: string, overrides: Record<string, unknown> = {}) =>
-  post(deps, { scope, subjectId, status, expectedStatus, importBatchId: 1, ...overrides });
+  post(deps, {
+    scope, subjectId, status, expectedStatus,
+    group: status === 'APPROVED' ? 1 : null,
+    expectedGroup: expectedStatus === 'APPROVED' ? 1 : null,
+    importBatchId: 1,
+    ...overrides,
+  });
 const readSet = async (deps: Deps) => readData<OfferingDecisionSet>(await get(deps, 'offering-decisions?' + QUERY));
 
 describe('offering decisions', () => {
@@ -71,18 +82,20 @@ describe('offering decisions', () => {
     });
   });
 
-  it('POST approve writes a decision and an audit row; same status again is a no-op', async () => {
+  it('POST approve writes a decision and an audit row; same status and group again is a no-op', async () => {
     const { deps, fake } = fixture();
-    const approved = await decide(deps, A, 'APPROVED', 'PENDING');
+    const approved = await decide(deps, A, 'APPROVED', 'PENDING', { group: 2 });
     expect(approved.status).toBe(200);
-    expect(await readData<DecideOfferingResult>(approved)).toEqual({ subjectId: A, beforeStatus: 'PENDING', afterStatus: 'APPROVED', affectedPicks: 0, phase: 'PLANNING' });
-    expect((await readSet(deps)).decisions).toMatchObject([{ subjectId: A, subjectCode: 'LEC101', status: 'APPROVED', decidedBy: COORDINATOR }]);
+    expect(await readData<DecideOfferingResult>(approved)).toEqual({
+      subjectId: A, beforeStatus: 'PENDING', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: 2, affectedPicks: 0, clashingStudents: 0, phase: 'PLANNING',
+    });
+    expect((await readSet(deps)).decisions).toMatchObject([{ subjectId: A, subjectCode: 'LEC101', status: 'APPROVED', group: 2, subjectCategory: 'Core', decidedBy: COORDINATOR }]);
     const audit = await readData<{ items: OfferingDecisionAuditEntry[] }>(await get(deps, 'offering-decisions/audit?' + QUERY));
-    expect(audit.items).toMatchObject([{ subjectCode: 'LEC101', beforeStatus: 'PENDING', afterStatus: 'APPROVED', importBatchId: 1, recordedBy: COORDINATOR, affectedPicks: 0 }]);
+    expect(audit.items).toMatchObject([{ subjectCode: 'LEC101', beforeStatus: 'PENDING', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: 2, importBatchId: 1, recordedBy: COORDINATOR, affectedPicks: 0 }]);
 
-    const again = await decide(deps, A, 'APPROVED', 'APPROVED');
+    const again = await decide(deps, A, 'APPROVED', 'APPROVED', { group: 2, expectedGroup: 2 });
     expect(again.status).toBe(200);
-    expect(await readData<DecideOfferingResult>(again)).toMatchObject({ beforeStatus: 'APPROVED', afterStatus: 'APPROVED', affectedPicks: 0 });
+    expect(await readData<DecideOfferingResult>(again)).toMatchObject({ beforeStatus: 'APPROVED', afterStatus: 'APPROVED', beforeGroup: 2, afterGroup: 2, affectedPicks: 0, clashingStudents: 0 });
     expect(fake.audit).toHaveLength(1);
   });
 
@@ -115,13 +128,13 @@ describe('offering decisions', () => {
 
   it('an excluded subject cannot be approved but an earlier approval can be removed', async () => {
     const { deps, fake } = fixture();
-    await fake.repository.decide({ scope, subjectId: X, expectedStatus: 'PENDING', status: 'APPROVED', actor: COORDINATOR, importBatchId: null });
-    const approve = await decide(deps, X, 'APPROVED', 'PENDING');
+    await fake.repository.decide({ scope, subjectId: X, expectedStatus: 'PENDING', status: 'APPROVED', group: 'NONE', expectedGroup: null, maxSubjects: 3, actor: COORDINATOR, importBatchId: null });
+    const approve = await decide(deps, X, 'APPROVED', 'PENDING', { group: 'NONE' });
     expect(approve.status).toBe(422);
     expect(await errorCode(approve)).toBe('SUBJECT_EXCLUDED');
-    const removed = await decide(deps, X, 'REMOVED', 'APPROVED');
+    const removed = await decide(deps, X, 'REMOVED', 'APPROVED', { expectedGroup: 'NONE' });
     expect(removed.status).toBe(200);
-    expect(await readData<DecideOfferingResult>(removed)).toMatchObject({ beforeStatus: 'APPROVED', afterStatus: 'REMOVED' });
+    expect(await readData<DecideOfferingResult>(removed)).toMatchObject({ beforeStatus: 'APPROVED', afterStatus: 'REMOVED', beforeGroup: 'NONE', afterGroup: null });
     expect((await decide(deps, X, 'PENDING', 'REMOVED')).status).toBe(200);
   });
 
@@ -139,13 +152,17 @@ describe('offering decisions', () => {
     const { deps, fake } = fixture();
     const bodies = [
       { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING' },
+      { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: 1 }, // missing group
+      { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', group: null, importBatchId: 1 }, // null group on APPROVED
+      { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', group: 4, importBatchId: 1 }, // group > maxSubjects (3)
+      { scope, subjectId: A, status: 'REMOVED', expectedStatus: 'PENDING', group: 1, importBatchId: 1 }, // group on REMOVED
       { scope, subjectId: A, status: 'DONE', expectedStatus: 'PENDING', importBatchId: 1 },
-      { scope, subjectId: 'A', status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: 1 },
-      { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: 1, reason: 'x' },
-      { scope: { ...scope, extra: 1 }, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: 1 },
+      { scope, subjectId: 'A', status: 'APPROVED', expectedStatus: 'PENDING', group: 1, importBatchId: 1 },
+      { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', group: 1, importBatchId: 1, reason: 'x' },
+      { scope: { ...scope, extra: 1 }, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', group: 1, importBatchId: 1 },
     ];
     for (const body of bodies) expect((await post(deps, body)).status).toBe(400);
-    expect((await post(deps, { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', importBatchId: 1 }, { 'Idempotency-Key': '' })).status).toBe(400);
+    expect((await post(deps, { scope, subjectId: A, status: 'APPROVED', expectedStatus: 'PENDING', group: 1, importBatchId: 1 }, { 'Idempotency-Key': '' })).status).toBe(400);
     expect(fake.audit).toEqual([]);
   });
 
@@ -246,9 +263,9 @@ describe('offering picks', () => {
     const data = await readData<DecisionPickers>(response);
     expect(data).toMatchObject({ scope, subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', pickCount: 3, emailsAvailable: true });
     expect(data.pickers).toEqual([
-      { studentId: 3, studentName: 'Ali Hassan', matricNo: 'A22EC0003', email: 'ali@graduate.utm.my' },
-      { studentId: 9, studentName: 'Ali Hassan', matricNo: 'A22EC0009', email: null },
-      { studentId: 7, studentName: 'Siti Aminah', matricNo: 'A22EC0007', email: null },
+      { studentId: 3, studentName: 'Ali Hassan', matricNo: 'A22EC0003', email: 'ali@graduate.utm.my', clash: false },
+      { studentId: 9, studentName: 'Ali Hassan', matricNo: 'A22EC0009', email: null, clash: false },
+      { studentId: 7, studentName: 'Siti Aminah', matricNo: 'A22EC0007', email: null, clash: false },
     ]);
   });
 
@@ -353,7 +370,7 @@ describe('student picks (S4-P004-015)', () => {
       ['Bala Kumar', 'A22EC0009', null, []],
       ['Siti Aminah', 'A22EC0007', null, ['LAB102', 'LEC101']],
     ]);
-    expect(data.students[0]!.picks[0]).toEqual({ subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', creditHours: 3 });
+    expect(data.students[0]!.picks[0]).toEqual({ subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', creditHours: 3, group: null });
   });
 
   it('keeps working when the email lookup fails', async () => {
@@ -394,8 +411,8 @@ describe('subject requests (S4-P004-004, FR-H18)', () => {
   it('GET set includes request counts for the scope only, with subject details', async () => {
     const { deps, fake } = fixture({ window: openWindow }); seed(fake);
     expect((await readSet(deps)).requestCounts).toEqual([
-      { subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', creditHours: 3, classType: 'LECTURE', requestCount: 3 },
-      { subjectId: C, subjectCode: 'NOT103', subjectName: 'Subject NOT103', creditHours: 3, classType: 'LECTURE', requestCount: 1 },
+      { subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', creditHours: 3, classType: 'LECTURE', subjectCategory: 'Core', requestCount: 3 },
+      { subjectId: C, subjectCode: 'NOT103', subjectName: 'Subject NOT103', creditHours: 3, classType: 'LECTURE', subjectCategory: 'Core', requestCount: 1 },
     ]);
   });
 
@@ -460,5 +477,119 @@ describe('subject requests (S4-P004-004, FR-H18)', () => {
     expect((await call(open, requestsPath(A), { method: 'POST' })).status).toBe(405);
     expect((await call(open, replyPath(A), { method: 'GET' })).status).toBe(405);
     expect((await get(open, requestsPath(A, QUERY + '&extra=1'))).status).toBe(400);
+  });
+});
+
+describe('offering groups, move impact, clash flags and stale moves (S4-P004-027)', () => {
+  const openWindow = { selectionOpensAt: '2026-10-01T00:00:00.000Z', selectionClosesAt: null };
+  const roster = [
+    { studentId: 7, studentName: 'Siti Aminah', matricNo: 'A22EC0007' },
+    { studentId: 3, studentName: 'Ali Hassan', matricNo: 'A22EC0003' },
+  ];
+
+  it('moves an approved subject between groups keeping picks intact, audits the move, and reports clashing students', async () => {
+    const { deps, fake } = fixture({ window: openWindow });
+    fake.seedRoster(scope, roster, { maxSubjects: 3, maxCredits: 10 });
+    expect((await decide(deps, A, 'APPROVED', 'PENDING', { group: 1 })).status).toBe(200);
+    expect((await decide(deps, B, 'APPROVED', 'PENDING', { group: 2 })).status).toBe(200);
+    expect((await decide(deps, C, 'APPROVED', 'PENDING', { group: 'NONE' })).status).toBe(200);
+    fake.seedPicks(scope, A, [roster[0]!]);
+    fake.seedPicks(scope, B, [roster[0]!, roster[1]!]);
+
+    // Dry-run move impact for moving B -> Group 1: 2 picked B, 1 (Siti) also picked A in Group 1.
+    const impact = await get(deps, `offering-decisions/${B}/move-impact?${QUERY}&group=1`);
+    expect(impact.status).toBe(200);
+    expect(impact.headers.get('cache-control')).toBe('no-store');
+    expect(await readData(impact)).toEqual({ scope, subjectId: B, subjectCode: 'LAB102', group: 1, pickedCount: 2, clashingStudents: 1 });
+
+    // Dry-run move impact for moving B -> NONE never clashes.
+    const noneImpact = await get(deps, `offering-decisions/${B}/move-impact?${QUERY}&group=NONE`);
+    expect(await readData(noneImpact)).toMatchObject({ group: 'NONE', pickedCount: 2, clashingStudents: 0 });
+
+    // Execute the move B: Group 2 -> Group 1. Picks stay intact; Siti now has a clash.
+    const moved = await decide(deps, B, 'APPROVED', 'APPROVED', { expectedGroup: 2, group: 1 });
+    expect(moved.status).toBe(200);
+    expect(await readData<DecideOfferingResult>(moved)).toMatchObject({
+      subjectId: B, beforeStatus: 'APPROVED', afterStatus: 'APPROVED', beforeGroup: 2, afterGroup: 1, affectedPicks: 0, clashingStudents: 1,
+    });
+    expect(fake.withdrawals).toEqual([]);
+    expect((await readSet(deps)).pickCounts).toEqual([{ subjectId: A, pickCount: 1 }, { subjectId: B, pickCount: 2 }]);
+
+    // Pickers & Student Registrations expose group and clash flags.
+    const bPickers = await readData<DecisionPickers>(await get(deps, `offering-decisions/${B}/pickers?${QUERY}`));
+    expect(bPickers.pickers).toEqual([
+      { studentId: 3, studentName: 'Ali Hassan', matricNo: 'A22EC0003', email: null, clash: false },
+      { studentId: 7, studentName: 'Siti Aminah', matricNo: 'A22EC0007', email: null, clash: true },
+    ]);
+    const studentList = await readData<StudentPicksList>(await get(deps, `offering-decisions/students?${QUERY}`));
+    expect(studentList.students.find((s) => s.studentId === 7)!.picks.map((p) => [p.subjectCode, p.group])).toEqual([['LAB102', 1], ['LEC101', 1]]);
+
+    // Stale concurrent move returns 409 DECISION_STALE.
+    const staleMove = await decide(deps, B, 'APPROVED', 'APPROVED', { expectedGroup: 2, group: 3 });
+    expect(staleMove.status).toBe(409);
+    expect(await errorCode(staleMove)).toBe('DECISION_STALE');
+  });
+
+  it('re-groups a subject whose stored group exceeds a lowered maxSubjects from expectedGroup null', async () => {
+    const { deps, fake } = fixture({ window: openWindow });
+    // Simulate a legacy row stored with group 4 before maxSubjects was lowered to 3.
+    fake.decisions.set('5:1:2|' + A, {
+      subjectId: A, subjectCode: 'LEC101', subjectName: 'Subject LEC101', creditHours: 3, classType: 'LECTURE', subjectCategory: 'Core',
+      status: 'APPROVED', group: 4, decidedBy: COORDINATOR, decidedAt: '2026-11-01T10:00:00.000Z',
+    });
+    const regrouped = await decide(deps, A, 'APPROVED', 'APPROVED', { expectedGroup: null, group: 2 });
+    expect(regrouped.status).toBe(200);
+    expect(await readData<DecideOfferingResult>(regrouped)).toMatchObject({ beforeGroup: null, afterGroup: 2 });
+  });
+
+  it('move-impact enforces scope, GET only, and valid group query parameter', async () => {
+    const forbidden = await get(fixture({ scopes: assignedTo([5, 2]) }).deps, `offering-decisions/${A}/move-impact?${QUERY}&group=1`);
+    expect(forbidden.status).toBe(403);
+    const { deps } = fixture({ window: openWindow });
+    expect((await call(deps, `offering-decisions/${A}/move-impact?${QUERY}&group=1`, { method: 'POST' })).status).toBe(405);
+    expect((await get(deps, `offering-decisions/${A}/move-impact?${QUERY}&group=4`)).status).toBe(400);
+    expect((await get(deps, `offering-decisions/${A}/move-impact?${QUERY}&group=0`)).status).toBe(400);
+  });
+});
+
+describe('no-class subject group lock (S4-P004-028)', () => {
+  it('rejects numbered groups for a subject with hasScheduledClass=false while allowing NONE, REMOVED, and PENDING', async () => {
+    const { deps, fake } = fixture({ includeNoClass: true });
+    for (const group of [1, 2, 3]) {
+      const rejected = await decide(deps, P, 'APPROVED', 'PENDING', { group });
+      expect(rejected.status).toBe(400);
+      expect(await errorCode(rejected)).toBe('INVALID_REQUEST');
+    }
+    expect(fake.audit).toEqual([]);
+
+    const approved = await decide(deps, P, 'APPROVED', 'PENDING', { group: 'NONE' });
+    expect(approved.status).toBe(200);
+    expect(await readData<DecideOfferingResult>(approved)).toMatchObject({ subjectId: P, afterStatus: 'APPROVED', afterGroup: 'NONE' });
+
+    const removed = await decide(deps, P, 'REMOVED', 'APPROVED', { expectedGroup: 'NONE' });
+    expect(removed.status).toBe(200);
+    expect((await decide(deps, P, 'PENDING', 'REMOVED')).status).toBe(200);
+  });
+
+  it('allows moving a legacy numbered no-class approval to NONE, but rejects moving it to another numbered group', async () => {
+    const { deps, fake } = fixture({ includeNoClass: true });
+    fake.decisions.set('5:1:2|' + P, {
+      subjectId: P, subjectCode: 'SECJ3032', subjectName: 'Subject SECJ3032', creditHours: 3, classType: 'LECTURE', subjectCategory: 'Core',
+      hasScheduledClass: false, status: 'APPROVED', group: 1, decidedBy: COORDINATOR, decidedAt: '2026-11-01T10:00:00.000Z',
+    });
+    const blocked = await decide(deps, P, 'APPROVED', 'APPROVED', { expectedGroup: 1, group: 2 });
+    expect(blocked.status).toBe(400);
+    expect(await errorCode(blocked)).toBe('INVALID_REQUEST');
+
+    const blockedImpact = await get(deps, `offering-decisions/${P}/move-impact?${QUERY}&group=2`);
+    expect(blockedImpact.status).toBe(400);
+    expect(await errorCode(blockedImpact)).toBe('INVALID_REQUEST');
+
+    const allowedImpact = await get(deps, `offering-decisions/${P}/move-impact?${QUERY}&group=NONE`);
+    expect(allowedImpact.status).toBe(200);
+
+    const fixed = await decide(deps, P, 'APPROVED', 'APPROVED', { expectedGroup: 1, group: 'NONE' });
+    expect(fixed.status).toBe(200);
+    expect(await readData<DecideOfferingResult>(fixed)).toMatchObject({ beforeGroup: 1, afterGroup: 'NONE' });
   });
 });

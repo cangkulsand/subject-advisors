@@ -7,7 +7,10 @@ import type { RunSubject, RunSubjectStudents } from './runs';
 
 export type LiveSubject = Pick<RunSubject,
   'subjectId' | 'subjectCode' | 'subjectName' | 'creditHours' | 'classType' | 'excluded' | 'semesterTypeExcluded'
-  | 'supportedEligibleCount' | 'uncertainStudentCount' | 'nearGraduationCount' | 'breakdown'>;
+  | 'supportedEligibleCount' | 'uncertainStudentCount' | 'nearGraduationCount' | 'breakdown'> & {
+  subjectCategory?: string | null;
+  hasScheduledClass?: boolean;
+};
 
 export interface LiveForecast {
   programmeId: Int32Id;

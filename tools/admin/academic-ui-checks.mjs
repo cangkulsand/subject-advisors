@@ -284,8 +284,12 @@ export async function academicUiChecks({ check, mock, base }) {
     await page.getByRole('button', { name: 'Edit 2026/2027 · Semester 2', exact: true }).click(); const second = page.getByRole('dialog', { name: 'Edit semester', exact: true });
     await second.getByLabel('Start date', { exact: true }).fill('2027-03-01'); await second.getByLabel('End date', { exact: true }).fill('2027-08-01');
     await second.getByText('22 weeks · longer than usual', { exact: true }).waitFor();
+    // S4-P004-027: lowering maxSubjects below highestApprovedGroup (3) warns without blocking save.
+    await second.getByLabel('Maximum subjects', { exact: true }).fill('2');
+    await second.getByText('Subjects are already approved up to Group 3. Higher groups will become Not set.', { exact: true }).waitFor();
     await save(second); await second.waitFor({ state: 'hidden' });
     assert.equal(state.bodies.at(-1).body.endDate, '2027-08-01', 'a warning does not block saving');
+    assert.equal(state.bodies.at(-1).body.maxSubjects, 2, 'lowering maxSubjects warning does not block saving');
     const sent = state.bodies.length;
     await page.getByRole('button', { name: 'Edit 2026/2027 · Semester 3', exact: true }).click(); const third = page.getByRole('dialog', { name: 'Edit semester', exact: true });
     await third.getByLabel('Start date', { exact: true }).fill('2027-07-15'); await third.getByLabel('End date', { exact: true }).fill('2027-08-30');

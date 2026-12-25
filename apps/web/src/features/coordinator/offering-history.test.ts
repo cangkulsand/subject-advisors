@@ -22,19 +22,20 @@ describe('closedSemesters', () => {
   });
 });
 
-const decision = (subjectId: number, subjectCode: string, status: 'APPROVED' | 'REMOVED') => ({ subjectId, subjectCode, subjectName: 'Name ' + subjectCode, creditHours: 3, classType: null, status, decidedBy: 'user_test', decidedAt: '2026-01-01T00:00:00.000Z' });
-const setOf = (decisions: OfferingDecisionSet['decisions'], pickCounts: OfferingDecisionSet['pickCounts']): OfferingDecisionSet => ({
-  scope: { programmeId: 5, learningCentreId: 1, targetSemesterId: 1 }, semester: { ...semester(1, '2026-01-01T00:00:00.000Z'), selectionOpensAt: null, selectionClosesAt: '2026-01-01T00:00:00.000Z' }, phase: 'CLOSED', asOf: now.toISOString(), editable: false, decisions, pickCounts, requestCounts: [],
+const decision = (subjectId: number, subjectCode: string, status: 'APPROVED' | 'REMOVED', group?: number | 'NONE' | null) => ({ subjectId, subjectCode, subjectName: 'Name ' + subjectCode, creditHours: 3, classType: null, status, ...(group !== undefined ? { group } : {}), decidedBy: 'user_test', decidedAt: '2026-01-01T00:00:00.000Z' });
+const setOf = (decisions: OfferingDecisionSet['decisions'], pickCounts: OfferingDecisionSet['pickCounts'], maxSubjects?: number): OfferingDecisionSet => ({
+  scope: { programmeId: 5, learningCentreId: 1, targetSemesterId: 1 }, semester: { ...semester(1, '2026-01-01T00:00:00.000Z'), ...(maxSubjects !== undefined ? { maxSubjects } : {}), selectionOpensAt: null, selectionClosesAt: '2026-01-01T00:00:00.000Z' }, phase: 'CLOSED', asOf: now.toISOString(), editable: false, decisions, pickCounts, requestCounts: [],
 });
 
 describe('historyRows', () => {
   it('shows the pick count for approved subjects, 0 when nobody picked, and null for removed subjects', () => {
-    const rows = historyRows(setOf([decision(1, 'SECJ1013', 'APPROVED'), decision(2, 'SECJ1023', 'REMOVED'), decision(3, 'SECJ2203', 'APPROVED')], [{ subjectId: 1, pickCount: 4 }, { subjectId: 2, pickCount: 9 }]));
-    expect(rows.map(row => [row.code, row.decision, row.picks])).toEqual([['SECJ1013', 'Approved', 4], ['SECJ1023', 'Removed', null], ['SECJ2203', 'Approved', 0]]);
+    const rows = historyRows(setOf([decision(1, 'SECJ1013', 'APPROVED', 1), decision(2, 'SECJ1023', 'REMOVED', null), decision(3, 'SECJ2203', 'APPROVED', 'NONE')], [{ subjectId: 1, pickCount: 4 }, { subjectId: 2, pickCount: 9 }], 3));
+    expect(rows.map(row => [row.code, row.decision, row.group, row.picks])).toEqual([['SECJ1013', 'Approved', 1, 4], ['SECJ1023', 'Removed', null, null], ['SECJ2203', 'Approved', 'NONE', 0]]);
   });
-  it('sorts by subject code and carries name and credits', () => {
-    const rows = historyRows(setOf([decision(9, 'SECJ2203', 'APPROVED'), decision(8, 'SCSJ1013', 'APPROVED')], []));
+  it('sorts by subject code, carries name and credits, and normalises groups above maxSubjects to null', () => {
+    const rows = historyRows(setOf([decision(9, 'SECJ2203', 'APPROVED', 4), decision(8, 'SCSJ1013', 'APPROVED')], [], 3));
     expect(rows.map(row => row.code)).toEqual(['SCSJ1013', 'SECJ2203']);
-    expect(rows[0]).toEqual({ subjectId: 8, code: 'SCSJ1013', name: 'Name SCSJ1013', credits: 3, decision: 'Approved', picks: 0 });
+    expect(rows[0]).toEqual({ subjectId: 8, code: 'SCSJ1013', name: 'Name SCSJ1013', credits: 3, decision: 'Approved', group: null, picks: 0 });
+    expect(rows[1]!.group).toBeNull();
   });
 });

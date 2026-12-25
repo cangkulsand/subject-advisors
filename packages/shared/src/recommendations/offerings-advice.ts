@@ -1,5 +1,6 @@
 import type { PlanningInput } from '../planning/contracts';
 import type { OfferingSubject } from '../offerings/offerings';
+import type { OfferingGroup } from '../offerings/groups';
 import { evaluateOfferingEligibility, type EligibilityHistory } from '../offerings/eligibility';
 import { shownAsTakenOrExempted, shownInOfferingSemester } from '../offerings/display';
 import { recommend, type BottleneckWarning, type RecommendationOption, type RecommendedSubject, type Recommendations } from './recommend';
@@ -49,8 +50,15 @@ export function offeringsAdviceRules(input: OfferingsAdviceRulesInput): Offering
   const advisable: string[] = [];
   const alsoPossible: AlsoPossibleSubject[] = [];
   // Only subjects the page shows in select mode can be advised: hidden by the semester display policy, or listed as taken /
-  // exempted (exactly one COMPLETED or EXEMPTED record), they could be ticked by Select these but never seen (review).
+  // exempted (exactly one COMPLETED or EXEMPTED record), or Not set (group === null) cannot be selected yet.
+  const offeringGroups: Record<number, OfferingGroup> = {};
+  let hasGroups = false;
   for (const subject of subjects) {
+    if (subject.group !== undefined) {
+      offeringGroups[Number(subject.curriculumSubjectId)] = subject.group;
+      hasGroups = true;
+    }
+    if (subject.group === null) continue;
     if (!shownInOfferingSemester(subject, input.target.semesterNo) || shownAsTakenOrExempted(subject, history)) continue;
     const status = evaluateOfferingEligibility({ subject, catalogue, history, pickedCurriculumSubjectIds: everyId }).status;
     if (status === 'ELIGIBLE') advisable.push(subject.curriculumSubjectId);
@@ -65,6 +73,7 @@ export function offeringsAdviceRules(input: OfferingsAdviceRulesInput): Offering
   const recommendations = recommend({
     ...input.planning, start: { academicYear: input.target.academicYear, semesterNo: input.target.semesterNo },
     approvedFirst: advisable.map(Number), picked: [],
+    ...(hasGroups ? { offeringGroups } : {}),
   }, { accept });
   const status: OfferingsAdviceStatus = recommendations.status === 'DONE' ? 'DONE'
     : advisable.length === 0 ? 'NO_ELIGIBLE' : recommendations.status;

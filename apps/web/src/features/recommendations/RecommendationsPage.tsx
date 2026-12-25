@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PlanningInput } from '../../../../../packages/shared/src/planning/contracts';
+import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
 import { recommend, type RecommendationOption } from '../../../../../packages/shared/src/recommendations/recommend';
 import { AppLink } from '../../app/navigation';
 import { errorMessage } from '../profile/client';
@@ -19,7 +20,7 @@ function OptionTable({ option, label }: { option: RecommendationOption; label: s
   return <div className="planning-table-scroll" role="region" aria-label={label} tabIndex={0}><table className="planning-table planning-table--semester">
     <thead><tr><th scope="col">Subject</th><th scope="col" className="planning-number">Credits</th><th scope="col">Why</th></tr></thead>
     <tbody>{option.subjects.map(s => <tr key={s.curriculumSubjectId} data-subject={s.subjectCode}>
-      <th scope="row"><span className="planning-subject-name">{s.subjectName}</span><span className="planning-subject-code">{s.subjectCode}</span></th>
+      <th scope="row"><span className="planning-subject-name">{s.subjectName}</span><span className="recommend-subject-meta"><span className="planning-subject-code">{s.subjectCode}</span>{s.group !== undefined && s.group !== null && <span className="recommend-group-pill">{offeringGroupLabel(s.group, 'student')}</span>}</span></th>
       <td className="planning-number">{s.creditHours}</td>
       <td><ul className="recommend-reasons">{s.reasons.map(r => <li key={r}>{r}</li>)}</ul></td>
     </tr>)}</tbody></table></div>;

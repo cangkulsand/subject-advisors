@@ -1,6 +1,7 @@
 import type { PlanCompletion, PlanningInput } from '../planning/contracts';
 import { planBaseline, planningAnalysis } from '../planning/engine';
 import { limitsFor, semesterAt, semesterLabel, semesterTypeOf } from '../planning/semesters';
+import { clashingGroups, type OfferingGroup } from '../offerings/groups';
 
 /**
  * UC11/UC12 recommendations (M4). Ranks every valid combination for the next semester by planning the rest of the
@@ -10,6 +11,8 @@ import { limitsFor, semesterAt, semesterLabel, semesterTypeOf } from '../plannin
 
 export interface RecommendedSubject {
   curriculumSubjectId: number; subjectCode: string; subjectName: string; creditHours: number; compulsory: boolean;
+  /** Offering timetable group when offering groups are present (S4-P004-027). */
+  group?: OfferingGroup;
   /** Why the subject matters, in words (UC12 BR5). */
   reasons: string[];
 }
@@ -79,11 +82,13 @@ export function recommend(input: PlanningInput, options: RecommendOptions = {}):
 
   const byId = new Map(input.subjects.map(s => [s.curriculumSubjectId, s]));
   const passed = new Set(input.passed);
+  const groups = input.offeringGroups;
   const depth = (id: number) => analysis.depth.get(id) ?? 1;
   const candidates = analysis.needed.map(id => byId.get(id)!)
     .filter(s => s.prerequisites.every(required => passed.has(required)))
     .filter(s => s.semesterTypes.length === 0 || s.semesterTypes.includes(type))
     .filter(s => input.approvedFirst === null || input.approvedFirst.includes(s.curriculumSubjectId))
+    .filter(s => !(groups && input.approvedFirst !== null && groups[s.curriculumSubjectId] === null))
     .filter(s => s.creditHours <= limits.maxCredits)
     .sort((left, right) => left.subjectCode.localeCompare(right.subjectCode));
   if (candidates.length === 0) {
@@ -104,6 +109,7 @@ export function recommend(input: PlanningInput, options: RecommendOptions = {}):
   };
   const accept = options.accept;
   const sets = combinations(candidates, limits.maxSubjects, limits.maxCredits)
+    .filter(set => !groups || clashingGroups(set.map(s => ({ group: groups[s.curriculumSubjectId] }))).size === 0)
     .filter(set => !accept || accept(set.map(s => s.curriculumSubjectId)));
   if (sets.length === 0) return { status: 'NO_CANDIDATES', semester, best: null, alternatives: [], warnings: [], assumptions };
   const ranked = sets.map(evaluate).sort((left, right) =>
@@ -128,7 +134,15 @@ export function recommend(input: PlanningInput, options: RecommendOptions = {}):
     return reasons;
   };
   const option = (entry: typeof best): RecommendationOption => ({
-    subjects: entry.set.map(s => ({ curriculumSubjectId: s.curriculumSubjectId, subjectCode: s.subjectCode, subjectName: s.subjectName, creditHours: s.creditHours, compulsory: s.compulsory, reasons: reasonsFor(s.curriculumSubjectId) })),
+    subjects: entry.set.map(s => ({
+      curriculumSubjectId: s.curriculumSubjectId,
+      subjectCode: s.subjectCode,
+      subjectName: s.subjectName,
+      creditHours: s.creditHours,
+      compulsory: s.compulsory,
+      ...(groups && s.curriculumSubjectId in groups ? { group: groups[s.curriculumSubjectId] } : {}),
+      reasons: reasonsFor(s.curriculumSubjectId),
+    })),
     credits: entry.credits,
     completion: entry.completion,
     differenceFromBest: entry.completion && best.completion ? entry.completion.index - best.completion.index : null,

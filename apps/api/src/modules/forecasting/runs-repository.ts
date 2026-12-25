@@ -53,10 +53,10 @@ export function createForecastRunsRepository(query: ForecastingQuery, transactio
   /** Curriculum catalogue, target semester and capacity rules for these curricula of the scope's programme (shared by stored and live forecasts). */
   const catalogueInputs = async (scope: ForecastScope, curriculumIds: number[]): Promise<Omit<EngineInputRows, 'snapshot'>> => {
     const [curriculumRows, subjectRows, linkRows, ruleRows, requirementRows, semesterRows, capacityRows] = await Promise.all([
-      query(`SELECT c.curriculum_id, c.curriculum_version, c.total_credit_required FROM public.curriculum c
+      query(`SELECT c.curriculum_id, c.curriculum_version, c.total_credit_required, c.effective_year, c.status FROM public.curriculum c
         WHERE c.programme_id = $1 AND c.curriculum_id = ANY($2::int[]) ORDER BY c.curriculum_id`,
       [scope.programmeId, curriculumIds]),
-      query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast,
+      query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, cs.subject_category, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast, s.has_scheduled_class,
           to_jsonb(cs)->'prerequisite_details' AS prerequisite_details
         FROM public.curriculum_subject cs JOIN public.subject s ON s.subject_id = cs.subject_id
         WHERE cs.curriculum_id = ANY($1::int[]) ORDER BY cs.curriculum_id, s.subject_code`, [curriculumIds]),
@@ -95,7 +95,10 @@ export function createForecastRunsRepository(query: ForecastingQuery, transactio
         }
         return {
           curriculumSubjectId, curriculumId, subjectId: integer(subject.subject_id), subjectCode: text(subject.subject_code), subjectName: text(subject.subject_name),
-          creditHours: integer(subject.credit_hours), classType: (subject.class_type == null ? null : text(subject.class_type)) as ClassType, includeInOfferingForecast: included,
+          creditHours: integer(subject.credit_hours), classType: (subject.class_type == null ? null : text(subject.class_type)) as ClassType,
+          ...(subject.subject_category !== undefined ? { subjectCategory: nullableText(subject.subject_category) } : {}),
+          includeInOfferingForecast: included,
+          hasScheduledClass: subject.has_scheduled_class !== false,
           exclusionReason: included ? null : 'Excluded from the offering forecast in the subject catalogue.',
           prerequisiteLinks: links.filter((link) => link.curriculumSubjectId === curriculumSubjectId), conditionalPrerequisites,
         };
@@ -108,6 +111,8 @@ export function createForecastRunsRepository(query: ForecastingQuery, transactio
       }));
       return {
         curriculumId, curriculumVersion: text(row.curriculum_version), totalCreditsRequired: nullableInteger(row.total_credit_required),
+        ...(row.effective_year !== undefined ? { effectiveYear: nullableInteger(row.effective_year) } : {}),
+        ...(row.status !== undefined ? { status: nullableText(row.status) } : {}),
         catalogueFingerprint: fingerprint({ subjects, subjectSemesterRules, requirements }), requirements, subjectSemesterRules, subjects,
       };
     });

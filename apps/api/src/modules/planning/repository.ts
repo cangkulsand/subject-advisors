@@ -1,4 +1,5 @@
 import type { PlanningInput, PlanningSubject, SemesterRef, SemesterType } from '../../../../../packages/shared/src/planning/contracts';
+import { effectiveOfferingGroup, offeringGroupFromDb, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
 import { semesterAt } from '../../../../../packages/shared/src/planning/semesters';
 import type { Database } from '../p001-sprint2/repository';
 
@@ -6,7 +7,7 @@ import type { Database } from '../p001-sprint2/repository';
 export interface PlanningRows {
   profile: { curriculumId: number; programmeId: number; learningCentreId: number; programmeName: string; curriculumVersion: string; totalCredits: number | null };
   subjects: { curriculumSubjectId: number; subjectId: number; subjectCode: string; subjectName: string; creditHours: number; category: string; compulsory: boolean;
-    /** `subject.include_in_offering_forecast`: false for subjects a coordinator never decides on (projects, industrial training). */
+    /** `subject.include_in_offering_forecast`: false only for catalogue-excluded subjects (e.g. UKQT3001); since S3-P004-042 Project I/II and Industrial Training have this true and are approved with No group. */
     inOfferingForecast: boolean }[];
   rules: { curriculumSubjectId: number; semesterType: string }[];
   prerequisites: { curriculumSubjectId: number; requiredCurriculumSubjectId: number; requirementType?: string }[];
@@ -15,6 +16,8 @@ export interface PlanningRows {
   semesters: { semesterId: number; academicYear: string; semesterNo: number; maxSubjects: number; maxCredits: number; isCurrent: boolean }[];
   /** Coordinator decisions for the student's programme and centre in the first planned semester. */
   decisions: { subjectId: number; status: string }[];
+  /** Approved decisions with group numbers for the first planned semester (S4-P004-027). */
+  offeringGroups?: { subjectId: number; groupNo: number | null }[];
   /** The student's saved Semester Offerings picks for the first planned semester (S3-P004-047). */
   picked?: number[];
   /** Whether the coordinator approved any subject for that semester yet (S3-P004-047). */
@@ -84,13 +87,24 @@ export function toPlanningInput(rows: PlanningRows): PlanningInput {
     };
   });
   const start = startSemester(rows.semesters);
+  const nextSemesterRow = start?.semesterId != null ? rows.semesters.find(s => s.semesterId === start.semesterId) : undefined;
   const curriculumBySubject = new Map(rows.subjects.map(s => [s.subjectId, s.curriculumSubjectId]));
-  // Subjects outside the offering forecast (projects, industrial training) cannot be approved by a coordinator and need
-  // no approval, so they are always allowed in the first semester.
+  // Subjects excluded from the offering forecast (include_in_offering_forecast = false, e.g. UKQT3001) need no coordinator
+  // approval and remain allowed in the first semester. Project I/II and Industrial Training use include_in_offering_forecast = true
+  // since S3-P004-042 and are approved normally with No group (S4-P004-027).
   const approvedFirst = start?.semesterId != null && rows.decisions.length
     ? [...rows.decisions.filter(d => d.status === 'APPROVED').map(d => curriculumBySubject.get(d.subjectId)).filter((id): id is number => id !== undefined),
       ...rows.subjects.filter(s => !s.inOfferingForecast).map(s => s.curriculumSubjectId)]
     : null;
+  let offeringGroups: Record<number, OfferingGroup> | undefined;
+  if (rows.offeringGroups && rows.offeringGroups.length > 0) {
+    offeringGroups = {};
+    for (const row of rows.offeringGroups) {
+      const curriculumSubjectId = curriculumBySubject.get(row.subjectId);
+      if (curriculumSubjectId === undefined) continue;
+      offeringGroups[curriculumSubjectId] = effectiveOfferingGroup(offeringGroupFromDb(row.groupNo), nextSemesterRow?.maxSubjects);
+    }
+  }
   return {
     programmeName: rows.profile.programmeName,
     curriculumVersion: rows.profile.curriculumVersion,
@@ -104,6 +118,7 @@ export function toPlanningInput(rows: PlanningRows): PlanningInput {
     start: start ? { academicYear: start.academicYear, semesterNo: start.semesterNo } : null,
     limits: rows.semesters.map(s => ({ semesterId: s.semesterId, academicYear: s.academicYear, semesterNo: s.semesterNo, maxSubjects: s.maxSubjects, maxCredits: s.maxCredits })),
     approvedFirst,
+    ...(offeringGroups ? { offeringGroups } : {}),
     picked: rows.picked ?? [],
     offeringsReady: rows.offeringsReady ?? false,
   };
@@ -153,14 +168,18 @@ export function createPlanningRepository(db: Database): PlanningRepository {
       // Hotfix 2026-11-28 (owner): for now the plan does not depend on the coordinator's offering decisions, so students may plan
       // any subject in their next semester. With no decisions approvedFirst is null; the planner's approval support stays for later.
       const decisions: Record<string, unknown>[] = [];
-      // S3-P004-047: the plan starts from the student's saved picks for the next semester, and dims that semester until
-      // the coordinator has approved any subject for it.
+      // S3-P004-047 / S4-P004-027: the plan starts from the student's saved picks for the next semester, dims that semester
+      // until the coordinator has approved any subject for it, and carries offering groups for UC11/UC12 recommendations.
       const next = startSemester(semesterRows);
-      const [pickRows, readyRows] = next?.semesterId != null ? await Promise.all([
+      const [pickRows, approvedGroupRows] = next?.semesterId != null ? await Promise.all([
         db.query(`SELECT curriculum_subject_id FROM public.semester_offering WHERE student_id = $1 AND semester_id = $2`, [Number(profileRow.student_id), next.semesterId]),
-        db.query(`SELECT count(*)::integer AS "approved" FROM public.offering_decision WHERE programme_id = $1 AND learning_centre_id = $2 AND semester_id = $3 AND status = 'APPROVED'`,
+        db.query(`SELECT subject_id, group_no FROM public.offering_decision WHERE programme_id = $1 AND learning_centre_id = $2 AND semester_id = $3 AND status = 'APPROVED'`,
           [Number(profileRow.programme_id), Number(profileRow.learning_centre_id), next.semesterId]),
       ]) : [[], []];
+      const offeringGroups = approvedGroupRows
+        .filter(r => r.subject_id != null)
+        .map(r => ({ subjectId: Number(r.subject_id), groupNo: r.group_no == null ? null : Number(r.group_no) }));
+      const offeringsReady = approvedGroupRows.length > 0 && (offeringGroups.length > 0 || Number(approvedGroupRows[0]?.approved ?? 0) > 0);
       return toPlanningInput({
         profile: {
           curriculumId, programmeId: Number(profileRow.programme_id), learningCentreId: Number(profileRow.learning_centre_id),
@@ -178,8 +197,9 @@ export function createPlanningRepository(db: Database): PlanningRepository {
         requirements: requirements.map(r => ({ requirementType: String(r.requirement_type), requiredSubjects: num(r.required_subjects), requiredCredits: num(r.required_credits) })),
         semesters: semesterRows,
         decisions: decisions.map(r => ({ subjectId: Number(r.subject_id), status: String(r.status) })),
+        ...(offeringGroups.length > 0 ? { offeringGroups } : {}),
         picked: pickRows.map(r => Number(r.curriculum_subject_id)),
-        offeringsReady: Number(readyRows[0]?.approved ?? 0) > 0,
+        offeringsReady,
       });
     },
   };

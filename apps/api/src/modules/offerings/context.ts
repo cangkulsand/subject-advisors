@@ -1,5 +1,6 @@
 import { AuthError } from '../auth/errors';
 import type { OfferingContext, OfferingRequirementType, OfferingSemester, OfferingSubject, OfferingWindow, WithdrawnOffering } from '../../../../../packages/shared/src/offerings/offerings';
+import { effectiveOfferingGroup, offeringGroupFromDb, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
 import { nextSemesterAfter } from '../../../../../packages/shared/src/offerings/confirmed-offerings';
 import { selectionPhase } from '../../../../../packages/shared/src/forecasting/selection-window';
 import { coordinatorTargetSemester } from '../../../../../packages/shared/src/forecasting/target-semester';
@@ -95,7 +96,7 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
           to_jsonb(cs)->'prerequisite_details' AS prerequisite_details
         FROM curriculum_subject cs JOIN subject s ON s.subject_id = cs.subject_id
         WHERE cs.curriculum_id = $1 ORDER BY s.subject_code`, [curriculumId]) : Promise.resolve([]),
-      target && showSubjects ? query(`SELECT d.subject_id FROM offering_decision d
+      target && showSubjects ? query(`SELECT d.subject_id, d.group_no FROM offering_decision d
         WHERE d.status = 'APPROVED' AND d.programme_id = $1 AND d.learning_centre_id = $2 AND d.semester_id = $3`,
       [programmeId, learningCentreId, target.semesterId]) : Promise.resolve([]),
       target ? query(`SELECT DISTINCT ON (w.subject_id) w.subject_id, s.subject_code, s.subject_name,
@@ -111,6 +112,14 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
       subjectId: offeringId(row.subject_id), code: text(row.subject_code), name: text(row.subject_name), withdrawnAt: text(optionalIso(row.withdrawn_at)),
     })).sort((a, b) => b.withdrawnAt.localeCompare(a.withdrawnAt));
     const limits = targetRow ? { maxSubjects: limit(targetRow.max_subjects), maxCredits: limit(targetRow.max_credits) } : undefined;
+    const approvedGroups = new Map<string, OfferingGroup | undefined>(
+      approvedRows.map(row => [
+        offeringId(row.subject_id),
+        row.group_no === undefined
+          ? undefined
+          : effectiveOfferingGroup(offeringGroupFromDb(row.group_no === null ? null : Number(row.group_no)), limits?.maxSubjects),
+      ]),
+    );
     const rawDetailsById = new Map<string, unknown>(), offerable = new Map<string, boolean>();
     let subjects: OfferingContext['subjects'] = subjectRows.map(row => {
       const creditHours = typeof row.credit_hours === 'number' ? row.credit_hours :
@@ -204,7 +213,12 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
     }
     const curriculumSubjects = forCoordinator ? subjects.map(subject => ({ ...subject, includeInOfferingForecast: offerable.get(subject.curriculumSubjectId) ?? true })) : undefined;
     const prerequisiteCatalogue = subjects.map(({ prerequisites: _prerequisites, ...subject }) => { void _prerequisites; return subject; });
-    subjects = subjects.filter(subject => subject.subjectId !== undefined && approvedSubjectIds.has(subject.subjectId));
+    subjects = subjects
+      .filter(subject => subject.subjectId !== undefined && approvedSubjectIds.has(subject.subjectId))
+      .map(subject => {
+        const group = subject.subjectId !== undefined ? approvedGroups.get(subject.subjectId) : undefined;
+        return group === undefined ? subject : { ...subject, group };
+      });
     // Reject a concurrent curriculum or learning centre change instead of returning a stale mixed context.
     const current = await query('SELECT curriculum_id, learning_centre_id FROM student_profile WHERE student_id = $1 AND clerk_user_id = $2', [studentId, clerkUserId]);
     if (!current[0] || offeringId(current[0].curriculum_id) !== curriculumId) throw new AuthError(409, 'CURRICULUM_CHANGED', 'Your academic profile changed. Reload offerings.');

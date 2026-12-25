@@ -3,8 +3,9 @@ import { AuthError, authErrorResponse, authJson } from '../auth/errors';
 import type { OfferingDependencies, OfferingScope } from './contracts';
 import { readSave, requireId } from './validation';
 import { pickLimitMessage } from '../../../../../packages/shared/src/offerings/offerings';
+import { effectiveOfferingGroup, validateStudentGroupPicks, type StudentGroupPickSubject } from '../../../../../packages/shared/src/offerings/groups';
 import { evaluateOfferingEligibility } from '../../../../../packages/shared/src/offerings/eligibility';
-import { OFFERING_NOT_APPROVED_MESSAGE, PICKS_CLOSED_MESSAGE, PICKS_NOT_OPEN_MESSAGE, SEMESTER_NOT_TARGET_MESSAGE } from './messages';
+import { OFFERING_NO_GROUP_MESSAGE, OFFERING_NOT_APPROVED_MESSAGE, PICK_GROUP_CLASH_MESSAGE, PICKS_CLOSED_MESSAGE, PICKS_NOT_OPEN_MESSAGE, SEMESTER_NOT_TARGET_MESSAGE } from './messages';
 import { offeringsAdviceRules, OFFERINGS_ADVICE_STATUS_TEXT, type OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
 import { mergeOfferingsAdvice, offeringsAdviceAiInput, type OfferingsAdviceWriterResult } from './ai-advice';
 import { handleSubjectRequests, isSubjectRequestsPath } from './subject-requests-routes';
@@ -107,9 +108,35 @@ export async function handleOfferingRequest(request: Request, deps: OfferingDepe
       if (window.status !== 'OPEN' || !scope) throw new AuthError(409, 'PICKS_NOT_OPEN', PICKS_NOT_OPEN_MESSAGE);
       const offered = new Map(context.subjects.map(subject => [subject.curriculumSubjectId, subject]));
       if (input.curriculumSubjectIds.some(id => !offered.has(id))) throw new AuthError(409, 'OFFERING_NOT_APPROVED', OFFERING_NOT_APPROVED_MESSAGE);
-      const credits = input.curriculumSubjectIds.reduce((total, id) => total + (offered.get(id)?.creditHours ?? 0), 0);
-      if (context.limits && (input.curriculumSubjectIds.length > context.limits.maxSubjects || credits > context.limits.maxCredits)) {
-        throw new AuthError(409, 'PICK_LIMIT_EXCEEDED', pickLimitMessage(context.limits));
+      const hasGroupMetadata = input.curriculumSubjectIds.some(id => offered.get(id)?.group !== undefined);
+      if (hasGroupMetadata) {
+        const subjectsById = new Map<string, StudentGroupPickSubject>(
+          input.curriculumSubjectIds.map(id => {
+            const subject = offered.get(id)!;
+            return [id, {
+              creditHours: subject.creditHours,
+              effectiveGroup: subject.group === undefined ? 'NONE' : effectiveOfferingGroup(subject.group, context.limits?.maxSubjects),
+            }];
+          }),
+        );
+        const hasNotSet = [...subjectsById.values()].some(entry => entry.effectiveGroup === null);
+        const previouslySavedIds = hasNotSet ? (await deps.repository.read(scope, input.semesterId)).curriculumSubjectIds : [];
+        const check = validateStudentGroupPicks({
+          pickedIds: input.curriculumSubjectIds,
+          previouslySavedIds,
+          subjectsById,
+          limits: context.limits,
+        });
+        if (!check.ok) {
+          const message = check.code === 'OFFERING_NO_GROUP' ? OFFERING_NO_GROUP_MESSAGE
+            : check.code === 'PICK_GROUP_CLASH' ? PICK_GROUP_CLASH_MESSAGE : check.message;
+          throw new AuthError(409, check.code, message);
+        }
+      } else {
+        const credits = input.curriculumSubjectIds.reduce((total, id) => total + (offered.get(id)?.creditHours ?? 0), 0);
+        if (context.limits && (input.curriculumSubjectIds.length > context.limits.maxSubjects || credits > context.limits.maxCredits)) {
+          throw new AuthError(409, 'PICK_LIMIT_EXCEEDED', pickLimitMessage(context.limits));
+        }
       }
       const catalogue = context.prerequisiteCatalogue ?? context.subjects;
       const history = context.history ?? { status: 'unavailable' as const };

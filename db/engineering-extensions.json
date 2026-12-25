@@ -224,6 +224,24 @@
       "tables": ["offering_request", "offering_request_reply"],
       "columns": [],
       "purpose": "P004 subject requests (S4-P004-004, FR-H18 / FR-C7): student requests for unapproved subjects and the coordinator's per-subject decline; excluded from the frozen SRS baseline"
+    },
+    {
+      "migration": "0020",
+      "tables": [],
+      "columns": [
+        { "table": "offering_decision", "name": "group_no", "sqlType": "smallint", "nullable": true, "purpose": "Coordinator-assigned timetable group (0 = No group, 1..9 = Group N, NULL = Not set / REMOVED; S4-P004-027)" },
+        { "table": "offering_decision_audit", "name": "before_group", "sqlType": "smallint", "nullable": true, "purpose": "Offering group before the coordinator decision or move (S4-P004-027)" },
+        { "table": "offering_decision_audit", "name": "after_group", "sqlType": "smallint", "nullable": true, "purpose": "Offering group after the coordinator decision or move (S4-P004-027)" }
+      ],
+      "purpose": "P004 offering subject groups (S4-P004-027, FR-H19 / FR-C9): nullable group columns on offering_decision and offering_decision_audit plus relaxed move audit constraint; excluded from the frozen SRS baseline"
+    },
+    {
+      "migration": "0021",
+      "tables": [],
+      "columns": [
+        { "table": "subject", "name": "has_scheduled_class", "sqlType": "boolean", "nullable": false, "default": true, "purpose": "Whether the subject has scheduled weekend classes (false locks approval to No group / no class, e.g. Project I/II and Industrial Training; S4-P004-028)" }
+      ],
+      "purpose": "P004 no-class subject flag (S4-P004-028, FR-H19): required boolean on public.subject defaulting true and backfilled false for Project I/II and Industrial Training / Report; excluded from the frozen SRS baseline"
     }
   ]
 }

@@ -99,4 +99,32 @@ describe('offeringsAdviceRules (S4-P004-002)', () => {
     expect(fallbackSubjectNote(a)).toBe('Unlocks 1 later subject.');
     expect(rulesSummary({ ...best, subjects: [a], credits: 3, completion: null })).toBe('Take these 1 subject (3 credits) next semester.');
   });
+  it('excludes Not set subjects and never advises two subjects from the same numbered group (S4-P004-027)', () => {
+    const groupedSubjects: OfferingSubject[] = [
+      { ...page(1, 'SECA1013'), group: 1 },
+      { ...page(3, 'SECC1013', { status: 'available', items: [{ requiredCurriculumSubjectId: '4', requirementType: 'COREQUISITE' }] }), group: 1 },
+      { ...page(4, 'SECD1013'), group: 2 },
+      { ...page(5, 'SECF1013', { status: 'unavailable' }), group: null }, // CHECK but Not set -> excluded from alsoPossible too
+    ];
+    const result = offeringsAdviceRules(rulesInput({ subjects: groupedSubjects, catalogue: groupedSubjects }));
+    expect(result.status).toBe('READY');
+    expect(result.alsoPossible).toEqual([]);
+    // SECA1013 (G1) + SECD1013 (G2) is valid; SECA1013 (G1) + SECC1013 (G1) is forbidden.
+    expect(codes(result.recommendations.best)).toEqual(['SECA1013', 'SECD1013']);
+    expect(result.recommendations.best!.subjects.map(s => s.group)).toEqual([1, 2]);
+    for (const option of [result.recommendations.best!, ...result.recommendations.alternatives]) {
+      const g1 = option.subjects.filter(s => s.group === 1);
+      expect(g1.length).toBeLessThanOrEqual(1);
+    }
+
+    // When all eligible subjects share Group 1, best set contains only 1 subject.
+    const allGroup1: OfferingSubject[] = [
+      { ...page(1, 'SECA1013'), group: 1 },
+      { ...page(4, 'SECD1013'), group: 1 },
+    ];
+    const single = offeringsAdviceRules(rulesInput({ subjects: allGroup1, catalogue: allGroup1 }));
+    expect(single.status).toBe('READY');
+    expect(single.recommendations.best!.subjects).toHaveLength(1);
+    expect(single.recommendations.best!.subjects[0]!.group).toBe(1);
+  });
 });

@@ -13,7 +13,7 @@ const learningCentres = [
   { learningCentreId: 3, centreCode: 'PENANG', centreName: 'UTMSPACE Penang' },
 ];
 const assignedScopes = [{ programmeId: 5, learningCentreId: 1 }, { programmeId: 5, learningCentreId: 2 }, { programmeId: 7, learningCentreId: 1 }];
-const target = { semesterId: 2, academicYear: '2026/2027', semesterNumber: 2 };
+const target = { semesterId: 2, academicYear: '2026/2027', semesterNumber: 2, maxSubjects: 3, maxCredits: 10 };
 const capacity = { LAB: { min: 15, optimal: 25, normal: 35 }, LECTURE: { min: 15, optimal: 25, normal: 45 } };
 export const scopeOf = { programmeId: 5, learningCentreId: 1, targetSemesterId: 2 };
 
@@ -39,7 +39,7 @@ export function createState(options = {}) {
   if (state.seed === 'decided') {
     addRun(state, 1);
     if (state.secondImport) addImport(state, 'October cohort');
-    decideSubject(state, 101, 'APPROVED'); decideSubject(state, 102, 'REMOVED'); decideSubject(state, 107, 'APPROVED');
+    decideSubject(state, 101, 'APPROVED', 1); decideSubject(state, 102, 'REMOVED', null); decideSubject(state, 107, 'APPROVED', 2);
   }
   return state;
 }
@@ -75,7 +75,7 @@ function section(id, number, students, rule, status = 'PENDING') {
 }
 function subject(id, code, name, classType, supported, uncertain, reasons, near, sections, extra = {}) {
   return {
-    subjectId: id, subjectCode: code, subjectName: name, creditHours: 3, classType, excluded: false, exclusionReason: null, semesterTypeExcluded: false, semesterTypeExclusionReason: null, supportedEligibleCount: supported, forecastCount: supported,
+    subjectId: id, subjectCode: code, subjectName: name, creditHours: 3, classType, hasScheduledClass: true, excluded: false, exclusionReason: null, semesterTypeExcluded: false, semesterTypeExclusionReason: null, supportedEligibleCount: supported, forecastCount: supported,
     uncertainStudentCount: uncertain, uncertaintyReasons: reasons.map(r => r[0]), uncertaintyReasonCounts: reasons.map(([reason, count]) => ({ reason, count })), nearGraduationCount: near,
     qualityStatus: uncertain > 0 ? 'PRELIMINARY' : 'SUPPORTED', configurationStatus: 'CONFIGURED', configurationIssue: null, configurationMessage: null, breakdown: supported > 0 || sections.length > 0 ? { inCurriculum: supported + uncertain + 5, alreadyPassed: 3, notOfferedInSemesterType: 1, prerequisiteNotMet: 1, supported, uncertain, retakeResolvedAsPassed: 1 } : null, decisionStatus: 'PENDING', allocatedStudents: supported, sections, ...extra,
   };
@@ -116,22 +116,24 @@ function makeRun(state, id, importBatchId) {
     forecastRunId: id, importBatchId, dataSource: state.imports.find(item => item.importBatchId === importBatchId)?.source ?? 'CSV', ...scopeOf, versionNumber: id, parentForecastRunId: null, status: 'DRAFT', demandAssumption: 'SUPPORTED_ELIGIBLE_POOL', engineVersion: 'uc20-engine-1.1.0',
     generatedBy: 'user_test', generatedAt, finalizedBy: null, finalizedAt: null, assumptionNote: 'Potential demand is the supported eligible pool; it is not student registration.',
     subjects: [
-      subject(101, 'SECJ1013', 'Programming Technique I', 'LAB', 46, 3, [['HISTORY_PARTIAL', 2], ['PREREQUISITE_EVIDENCE_MISSING', 1]], 4, [section(1, 1, 23, lab), section(2, 2, 23, lab)]),
-      subject(102, 'SECJ1023', 'Programming Technique II', 'LAB', 14, 0, [], 0, [section(3, 1, 14, lab)]),
-      subject(103, 'SCSJ1013', 'Discrete Structure', 'LECTURE', 71, 5, [['COHORT_STATUS_UNMAPPED', 5]], 12, [section(4, 1, 24, lec), section(5, 2, 24, lec), section(6, 3, 23, lec)]),
-      subject(104, 'SECD2523', 'Database', null, 30, 0, [], 2, [], { configurationStatus: 'CONFIGURATION_REQUIRED', configurationIssue: 'CLASS_TYPE_MISSING', configurationMessage: 'The subject has no class type.', decisionStatus: 'NONE', forecastCount: 30, qualityStatus: 'SUPPORTED' }),
-      { ...subject(105, 'SECJ4118', 'Final Year Project I', null, 0, 0, [], 0, []), excluded: true, exclusionReason: 'Final year project is not offered through the forecast.', configurationStatus: 'EXCLUDED', forecastCount: null, decisionStatus: 'NONE' },
-      { ...subject(106, 'SECD3761', 'Seminar Keusahawanan Teknologi Maklumat', null, 0, 0, [], 0, [], { creditHours: 1 }), semesterTypeExcluded: true, semesterTypeExclusionReason: 'Runs only in Short semesters', configurationStatus: 'EXCLUDED', forecastCount: null, decisionStatus: 'NONE' },
+      subject(101, 'SECJ1013', 'Programming Technique I', 'LAB', 46, 3, [['HISTORY_PARTIAL', 2], ['PREREQUISITE_EVIDENCE_MISSING', 1]], 4, [section(1, 1, 23, lab), section(2, 2, 23, lab)], { subjectCategory: 'Core' }),
+      subject(102, 'SECJ1023', 'Programming Technique II', 'LAB', 14, 0, [], 0, [section(3, 1, 14, lab)], { subjectCategory: 'Core' }),
+      subject(103, 'SCSJ1013', 'Discrete Structure', 'LECTURE', 71, 5, [['COHORT_STATUS_UNMAPPED', 5]], 12, [section(4, 1, 24, lec), section(5, 2, 24, lec), section(6, 3, 23, lec)], { subjectCategory: 'Core' }),
+      subject(104, 'SECD2523', 'Database', null, 30, 0, [], 2, [], { subjectCategory: 'Elective E1', configurationStatus: 'CONFIGURATION_REQUIRED', configurationIssue: 'CLASS_TYPE_MISSING', configurationMessage: 'The subject has no class type.', decisionStatus: 'NONE', forecastCount: 30, qualityStatus: 'SUPPORTED' }),
+      { ...subject(105, 'SECJ4118', 'Final Year Project I', null, 0, 0, [], 0, [], { subjectCategory: 'Core' }), excluded: true, exclusionReason: 'Final year project is not offered through the forecast.', configurationStatus: 'EXCLUDED', forecastCount: null, decisionStatus: 'NONE' },
+      { ...subject(106, 'SECD3761', 'Seminar Keusahawanan Teknologi Maklumat', null, 0, 0, [], 0, [], { creditHours: 1, subjectCategory: 'University Compulsory' }), semesterTypeExcluded: true, semesterTypeExclusionReason: 'Runs only in Short semesters', configurationStatus: 'EXCLUDED', forecastCount: null, decisionStatus: 'NONE' },
     ],
     audit: [], nextSection: 7,
   };
+  // `noClassSubject`: includes a no-weekend-class Project I subject (`hasScheduledClass: false`, S4-P004-028).
+  if (state.noClassSubject) run.subjects.push(subject(108, 'SECJ3032', 'Software Engineering Project I', 'LECTURE', 22, 0, [], 6, [section(8, 1, 22, lec)], { subjectCategory: 'Core', hasScheduledClass: false }));
   // `manySubjects`: 21 reviewed filler subjects listed before the real ones, so the subjects table has two pages and the pending subjects sit on page 2.
   if (state.manySubjects) { run.subjects.unshift(...Array.from({ length: 21 }, (_, i) => subject(200 + i, `FILL${String(1001 + i)}`, `Advanced filler ${String(i + 1).padStart(2, '0')}`, 'LECTURE', 20, 0, [], 0, [section(100 + i, 1, 20, lec, 'APPROVED')]))); run.nextSection = 300; }
   return run;
 }
 /** Live forecast (S3-P004-032): built from the fixture subjects on every read, never stored. `liveEmpty`: no students in the scope. */
 function liveRun(state) { return state.liveTemplate ??= makeRun(state, 0, null); }
-const LIVE_KEYS = ['subjectId', 'subjectCode', 'subjectName', 'creditHours', 'classType', 'excluded', 'semesterTypeExcluded', 'supportedEligibleCount', 'uncertainStudentCount', 'nearGraduationCount', 'breakdown'];
+const LIVE_KEYS = ['subjectId', 'subjectCode', 'subjectName', 'creditHours', 'classType', 'subjectCategory', 'hasScheduledClass', 'excluded', 'semesterTypeExcluded', 'supportedEligibleCount', 'uncertainStudentCount', 'nearGraduationCount', 'breakdown'];
 function liveForecast(state) {
   state.liveReads = (state.liveReads ?? 0) + 1;
   const subjects = state.liveEmpty ? [] : liveRun(state).subjects.filter(row => !(state.liveMissing ?? []).includes(row.subjectId)).map(row => Object.fromEntries(LIVE_KEYS.map(key => [key, row[key]])));
@@ -188,8 +190,8 @@ export function handle(state, request) {
   if (url.pathname.startsWith('/api/p001-sprint2/')) {
     const rev = 'b'.repeat(32);
     const snapshot = { revision: rev, data: { curriculumId: 5, programme: 'DEMO — Fictional programme', version: 'V1', totalCredits: 120, links: [], requirements: [{ type: 'ELECTIVE_E1', credits: 6, subjects: null }], subjects: [
-      { mappingId: 51, subjectId: 1, code: 'DEMO101', name: 'Fictional shared subject', credits: 3, category: 'CORE', compulsory: true, semesterTypes: ['NORMAL'], sharedWith: [{ programmeId: 9, programmeCode: 'OTHER' }], lockedBy: ['OTHER'] },
-      { mappingId: 52, subjectId: 2, code: 'DEMO102', name: 'Fictional own subject', credits: 3, category: 'CORE', compulsory: true, semesterTypes: ['NORMAL'], sharedWith: [], lockedBy: [] }] } };
+      { mappingId: 51, subjectId: 1, code: 'DEMO101', name: 'Fictional shared subject', credits: 3, category: 'CORE', compulsory: true, hasScheduledClass: true, semesterTypes: ['NORMAL'], sharedWith: [{ programmeId: 9, programmeCode: 'OTHER' }], lockedBy: ['OTHER'] },
+      { mappingId: 52, subjectId: 2, code: 'DEMO102', name: 'Fictional own subject', credits: 3, category: 'CORE', compulsory: true, hasScheduledClass: true, semesterTypes: ['NORMAL'], sharedWith: [], lockedBy: [] }] } };
     if (url.pathname === '/api/p001-sprint2/curricula' && method === 'GET') return ok({ curricula: state.noAssignments ? [] : [{ curriculumId: 5, programme: 'DEMO — Fictional programme', version: 'V1' }], subjects: [] });
     if (url.pathname === '/api/p001-sprint2/curricula/5' && method === 'GET') return ok(snapshot);
     if (/^\/api\/p001-sprint2\/curricula\/5\/subjects\/\d+$/.test(url.pathname) && method === 'PUT') { (state.curriculumBodies ??= []).push(safeJson(body)); return ok(snapshot); }
@@ -337,9 +339,9 @@ const daysFromNow = (days) => new Date(Date.now() + days * dayMs).toISOString();
 
 // ---- Offering decisions (simplified flow): mirrors apps/api/src/modules/forecasting/decisions-routes.ts ----
 const decisionCatalogue = new Map([
-  [101, ['SECJ1013', 'Programming Technique I', 3, 'LAB']], [102, ['SECJ1023', 'Programming Technique II', 3, 'LAB']], [103, ['SCSJ1013', 'Discrete Structure', 3, 'LECTURE']],
-  [104, ['SECD2523', 'Database', 3, null]], [105, ['SECJ4118', 'Final Year Project I', 3, null]], [106, ['SECD3761', 'Seminar Keusahawanan Teknologi Maklumat', 1, null]],
-  [107, ['SECJ2203', 'Software Engineering', 3, 'LECTURE']],
+  [101, ['SECJ1013', 'Programming Technique I', 3, 'LAB', 'Core', true]], [102, ['SECJ1023', 'Programming Technique II', 3, 'LAB', 'Core', true]], [103, ['SCSJ1013', 'Discrete Structure', 3, 'LECTURE', 'Core', true]],
+  [104, ['SECD2523', 'Database', 3, null, 'Elective E1', true]], [105, ['SECJ4118', 'Final Year Project I', 3, null, 'Core', false]], [106, ['SECD3761', 'Seminar Keusahawanan Teknologi Maklumat', 1, null, 'University Compulsory', true]],
+  [107, ['SECJ2203', 'Software Engineering', 3, 'LECTURE', 'Elective E1', true]], [108, ['SECJ3032', 'Software Engineering Project I', 3, 'LECTURE', 'Core', false]],
 ]);
 /** Selection window of the next semester for the fixture phase: planning (not scheduled, or `scheduled` opens in 10 days), open, or closed. */
 function selectionWindow(state) {
@@ -349,19 +351,35 @@ function selectionWindow(state) {
   return { selectionOpensAt: state.scheduled ? at(10) : null, selectionClosesAt: null };
 }
 function decisionRow(state, subjectId) {
-  const stored = state.decisions.get(subjectId), [subjectCode, subjectName, creditHours, classType] = decisionCatalogue.get(subjectId);
-  return { subjectId, subjectCode, subjectName, creditHours, classType, status: stored.status, decidedBy: 'user_test', decidedAt: stored.decidedAt };
+  const stored = state.decisions.get(subjectId), [subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass = true] = decisionCatalogue.get(subjectId);
+  return { subjectId, subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass, status: stored.status, group: stored.status === 'APPROVED' ? (stored.group ?? null) : null, decidedBy: 'user_test', decidedAt: stored.decidedAt };
 }
-function decideSubject(state, subjectId, status, importBatchId = 1, byAdmin = false) {
-  const before = state.decisions.get(subjectId)?.status ?? 'PENDING';
-  if (before === status) return { before, after: status, affectedPicks: 0 };
+function countClashes(state, subjectId, targetGroup) {
+  if (typeof targetGroup !== 'number' || targetGroup < 1) return 0;
+  const picked = state.picks.get(subjectId) ?? [];
+  if (!picked.length) return 0;
+  const others = [...state.decisions.entries()].filter(([id, row]) => id !== subjectId && row.status === 'APPROVED' && row.group === targetGroup).map(([id]) => id);
+  if (!others.length) return 0;
+  return picked.filter(student => others.some(otherId => (state.picks.get(otherId) ?? []).some(p => p.studentId === student.studentId))).length;
+}
+function decideSubject(state, subjectId, status, group = null, importBatchId = 1, byAdmin = false) {
+  const existing = state.decisions.get(subjectId);
+  const before = existing?.status ?? 'PENDING';
+  const beforeGroup = before === 'APPROVED' ? (existing?.group ?? null) : null;
+  const afterGroup = status === 'APPROVED' ? (group ?? null) : null;
+  if (before === status && beforeGroup === afterGroup) return { before, after: status, beforeGroup, afterGroup, affectedPicks: 0, clashingStudents: 0 };
   let affectedPicks = 0;
-  if (before === 'APPROVED') { affectedPicks = (state.picks.get(subjectId) ?? []).length; state.picks.delete(subjectId); }
+  if (before === 'APPROVED' && status !== 'APPROVED') { affectedPicks = (state.picks.get(subjectId) ?? []).length; state.picks.delete(subjectId); }
   const stamp = new Date(Date.parse(generatedAt) + state.nextDecisionAudit * 60000).toISOString();
-  if (status === 'PENDING') state.decisions.delete(subjectId); else state.decisions.set(subjectId, { status, decidedAt: stamp });
+  if (status === 'PENDING') state.decisions.delete(subjectId); else state.decisions.set(subjectId, { status, group: afterGroup, decidedAt: stamp });
+  const clashingStudents = status === 'APPROVED' ? countClashes(state, subjectId, afterGroup) : 0;
   const [subjectCode, subjectName] = decisionCatalogue.get(subjectId);
-  state.decisionAudit.unshift({ auditId: state.nextDecisionAudit++, scope: scopeOf, subjectId, subjectCode, subjectName, beforeStatus: before, afterStatus: status, importBatchId, affectedPicks, recordedBy: 'user_test', ...(byAdmin ? { recordedByAdmin: true } : {}), recordedAt: stamp });
-  return { before, after: status, affectedPicks };
+  state.decisionAudit.unshift({
+    auditId: state.nextDecisionAudit++, scope: scopeOf, subjectId, subjectCode, subjectName,
+    beforeStatus: before, afterStatus: status, beforeGroup, afterGroup,
+    importBatchId, affectedPicks, recordedBy: 'user_test', ...(byAdmin ? { recordedByAdmin: true } : {}), recordedAt: stamp,
+  });
+  return { before, after: status, beforeGroup, afterGroup, affectedPicks, clashingStudents };
 }
 // Student Picks (S4-P004-015): 12 fictional students; three have no picks and DEMO Chen Lia is over the (lowered) limits.
 const pickRoster = [
@@ -370,20 +388,40 @@ const pickRoster = [
 ].map(([studentName, picks], index) => ({ studentId: 41 + index, studentName: 'DEMO ' + studentName, matricNo: 'DEMO' + String(index + 1).padStart(4, '0'), email: `demo${index + 1}@student.example`, picks }));
 function studentPicks(state) {
   const roster = state.pickRoster ?? pickRoster;
+  const groupFor = (id) => {
+    const row = state.decisions.get(id);
+    if (!row || row.status !== 'APPROVED') return undefined;
+    return row.group ?? null;
+  };
   return {
     scope: scopeOf, semester: { ...target, ...selectionWindow(state) }, phase: state.phase.toUpperCase(), asOf: generatedAt,
     limits: state.noLimits ? null : { maxSubjects: 5, maxCredits: 15 }, emailsAvailable: !state.emailsUnavailable,
     students: roster.map(student => ({ studentId: student.studentId, studentName: student.studentName, matricNo: student.matricNo, email: state.emailsUnavailable ? null : student.email,
-      picks: student.picks.map(id => { const [subjectCode, subjectName, creditHours] = decisionCatalogue.get(id); return { subjectId: id, subjectCode, subjectName, creditHours }; }) })),
+      picks: student.picks.map(id => {
+        const [subjectCode, subjectName, creditHours] = decisionCatalogue.get(id);
+        const group = groupFor(id);
+        return { subjectId: id, subjectCode, subjectName, creditHours, ...(group !== undefined ? { group } : {}) };
+      }) })),
   };
 }
 function handleDecisions(state, route, method, url, headers, text) {
-  const match = /^offering-decisions(?:\/(audit|students)|\/(\d+)\/(pickers|requests|request-reply))?$/.exec(route);
+  const match = /^offering-decisions(?:\/(audit|students)|\/(\d+)\/(pickers|requests|request-reply|move-impact))?$/.exec(route);
   if (!match) return null;
   const phase = state.phase.toUpperCase();
   // Subject requests (S4-P004-004): `subjectRequests` maps a subject to its requests; `requestReplies` holds declines.
   const requestsOf = (id) => (state.subjectRequests?.get(id) ?? []);
   state.requestReplies ??= new Map();
+  if (match[3] === 'move-impact') {
+    if (method !== 'GET') return failure(405, 'METHOD_NOT_ALLOWED', 'This method is not allowed.');
+    const scope = scopeFromQuery(url);
+    if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
+    const subjectId = Number(match[2]);
+    const rawGroup = url.searchParams.get('group');
+    const group = rawGroup === 'NONE' ? 'NONE' : Number(rawGroup);
+    const [subjectCode] = decisionCatalogue.get(subjectId);
+    const pickedCount = (state.picks.get(subjectId) ?? []).length;
+    return ok({ scope, subjectId, subjectCode, group, pickedCount, clashingStudents: countClashes(state, subjectId, group) });
+  }
   if (match[3] === 'request-reply') {
     if (method !== 'PUT' && method !== 'DELETE') return failure(405, 'METHOD_NOT_ALLOWED', 'This method is not allowed.');
     const subjectId = Number(match[2]);
@@ -408,12 +446,20 @@ function handleDecisions(state, route, method, url, headers, text) {
     const scope = scopeFromQuery(url);
     if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
     if (match[1] === 'students') return ok(studentPicks(state));
-    if (state.history && scope.targetSemesterId !== 2) return historyDecisions(state, scope, match[2] ? Number(match[2]) : null);
+    if (state.history && scope.targetSemesterId !== 2) return historyDecisions(state, scope, match[2] ? Number(match[2]) : null, match[1] === 'audit');
     if (match[1]) return ok(paginate(state.decisionAudit, url));
     if (match[2]) {
       const subjectId = Number(match[2]);
       if (!state.decisions.has(subjectId)) return failure(404, 'OFFERING_DECISION_NOT_FOUND', 'This subject has no decision in the scope.');
-      const pickers = (state.picks.get(subjectId) ?? []).map(item => ({ studentId: item.studentId, studentName: item.studentName, matricNo: item.matricNo, email: state.emailsUnavailable ? null : item.email }));
+      const stored = state.decisions.get(subjectId);
+      const group = stored?.status === 'APPROVED' ? (stored.group ?? null) : null;
+      const sameGroupOtherIds = typeof group === 'number' && group >= 1
+        ? [...state.decisions.entries()].filter(([id, d]) => id !== subjectId && d.status === 'APPROVED' && d.group === group).map(([id]) => id)
+        : [];
+      const pickers = (state.picks.get(subjectId) ?? []).map(item => ({
+        studentId: item.studentId, studentName: item.studentName, matricNo: item.matricNo, email: state.emailsUnavailable ? null : item.email,
+        clash: item.clash ?? sameGroupOtherIds.some(otherId => (state.picks.get(otherId) ?? []).some(p => p.studentId === item.studentId)),
+      }));
       const row = decisionRow(state, subjectId);
       return ok({ scope: scopeOf, subjectId, subjectCode: row.subjectCode, subjectName: row.subjectName, pickCount: pickers.length, emailsAvailable: !state.emailsUnavailable, pickers });
     }
@@ -422,8 +468,8 @@ function handleDecisions(state, route, method, url, headers, text) {
       scope: scopeOf, semester: { ...target, ...selectionWindow(state) }, phase, asOf: new Date().toISOString(), editable: scope.targetSemesterId === 2 && phase !== 'CLOSED', decisions,
       pickCounts: [...state.picks.entries()].filter(([id, list]) => state.decisions.get(id)?.status === 'APPROVED' && list.length > 0).map(([subjectId, list]) => ({ subjectId, pickCount: list.length })),
       requestCounts: [...(state.subjectRequests ?? new Map()).entries()].filter(([, list]) => list.length > 0).map(([subjectId, list]) => {
-        const [subjectCode, subjectName, creditHours, classType] = decisionCatalogue.get(subjectId);
-        return { subjectId, subjectCode, subjectName, creditHours, classType, requestCount: list.length };
+        const [subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass = true] = decisionCatalogue.get(subjectId);
+        return { subjectId, subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass, requestCount: list.length };
       }),
     });
   }
@@ -435,34 +481,50 @@ function handleDecisions(state, route, method, url, headers, text) {
   if (phase === 'CLOSED') return failure(409, 'SELECTION_CLOSED', 'Selection for this semester has closed; decisions are locked.');
   if (!decisionCatalogue.has(body.subjectId)) return failure(422, 'DECISION_SUBJECT_NOT_FOUND', 'The subject is not in the programme catalogue.');
   if (body.subjectId === 105 && body.status === 'APPROVED') return failure(422, 'SUBJECT_EXCLUDED', 'Subjects excluded from the offering forecast cannot be approved.');
-  if (state.staleDecision) { state.staleDecision = false; decideSubject(state, body.subjectId, state.decisions.has(body.subjectId) ? 'PENDING' : 'REMOVED'); }
-  const current = state.decisions.get(body.subjectId)?.status ?? 'PENDING';
-  if (body.status === body.expectedStatus) return ok({ subjectId: body.subjectId, beforeStatus: current, afterStatus: current, affectedPicks: 0, phase });
-  if (current !== body.expectedStatus) return failure(409, 'DECISION_STALE', 'This subject was changed by someone else. Reload to see the current decision.');
+  const [, , , , , subjectHasClass = true] = decisionCatalogue.get(body.subjectId);
+  if (body.status === 'APPROVED' && !subjectHasClass && body.group !== 'NONE') return failure(400, 'INVALID_REQUEST', 'This subject has no scheduled class and can only be approved under No group (no class).');
+  if (state.staleDecision) { state.staleDecision = false; decideSubject(state, body.subjectId, state.decisions.has(body.subjectId) ? 'PENDING' : 'REMOVED', null); }
+  const existing = state.decisions.get(body.subjectId);
+  const current = existing?.status ?? 'PENDING';
+  const currentGroup = current === 'APPROVED' ? (existing?.group ?? null) : null;
+  const targetGroup = body.status === 'APPROVED' ? (body.group ?? null) : null;
+  const expectedGroup = body.expectedStatus === 'APPROVED' ? (body.expectedGroup ?? null) : null;
+  if (body.status === body.expectedStatus && targetGroup === expectedGroup) {
+    return ok({ subjectId: body.subjectId, beforeStatus: current, afterStatus: current, beforeGroup: currentGroup, afterGroup: currentGroup, affectedPicks: 0, clashingStudents: 0, phase });
+  }
+  if (current !== body.expectedStatus || currentGroup !== expectedGroup) return failure(409, 'DECISION_STALE', 'This subject was changed by someone else. Reload to see the current decision.');
   // View as Coordinator (S3-P004-033): the API marks a decision recorded by a System Admin.
-  const result = decideSubject(state, body.subjectId, body.status, body.importBatchId ?? null, Boolean(headers['x-view-as']));
-  return ok({ subjectId: body.subjectId, beforeStatus: result.before, afterStatus: result.after, affectedPicks: result.affectedPicks, phase });
+  const result = decideSubject(state, body.subjectId, body.status, targetGroup, body.importBatchId ?? null, Boolean(headers['x-view-as']));
+  return ok({ subjectId: body.subjectId, beforeStatus: result.before, afterStatus: result.after, beforeGroup: result.beforeGroup, afterGroup: result.afterGroup, affectedPicks: result.affectedPicks, clashingStudents: result.clashingStudents, phase });
 }
 
 // ---- Offering History (past semesters, read only): `history: true` closes semesters 1 and 4. Decisions are fictional and differ per scope; semester 4 has none. ----
 const historyData = {
-  '5|1|1': { decisions: [[107, 'APPROVED'], [101, 'APPROVED'], [102, 'REMOVED']], picks: { 101: [31, 32, 33] } },
-  '5|2|1': { decisions: [[103, 'APPROVED']], picks: { 103: [31] } },
+  '5|1|1': {
+    decisions: [[107, 'APPROVED', 'NONE'], [101, 'APPROVED', 1], [102, 'REMOVED', null]],
+    picks: { 101: [31, 32, 33] },
+    audit: [
+      { auditId: 502, scope: { programmeId: 5, learningCentreId: 1, targetSemesterId: 1 }, subjectId: 101, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', beforeStatus: 'APPROVED', afterStatus: 'APPROVED', beforeGroup: 2, afterGroup: 1, importBatchId: null, affectedPicks: 0, recordedBy: 'user_test', recordedAt: generatedAt },
+      { auditId: 501, scope: { programmeId: 5, learningCentreId: 1, targetSemesterId: 1 }, subjectId: 101, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', beforeStatus: 'PENDING', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: 2, importBatchId: null, affectedPicks: 0, recordedBy: 'user_test', recordedAt: generatedAt },
+    ],
+  },
+  '5|2|1': { decisions: [[103, 'APPROVED', 1]], picks: { 103: [31] }, audit: [] },
 };
 const historyStudents = [
   { studentId: 31, studentName: 'Aisyah binti Ahmad', matricNo: 'A22EC0051', email: 'aisyah@graduate.utm.my' },
   { studentId: 32, studentName: 'Bakri bin Hassan', matricNo: 'A22EC0052', email: 'bakri@graduate.utm.my' },
   { studentId: 33, studentName: 'Chong Wei', matricNo: 'A22EC0053', email: 'chong@graduate.utm.my' },
 ];
-function historyDecisions(state, scope, pickersFor) {
-  const entry = historyData[[scope.programmeId, scope.learningCentreId, scope.targetSemesterId].join('|')] ?? { decisions: [], picks: {} };
-  const row = ([subjectId, status]) => { const [subjectCode, subjectName, creditHours, classType] = decisionCatalogue.get(subjectId); return { subjectId, subjectCode, subjectName, creditHours, classType, status, decidedBy: 'user_test', decidedAt: generatedAt }; };
+function historyDecisions(state, scope, pickersFor, isAudit = false) {
+  const entry = historyData[[scope.programmeId, scope.learningCentreId, scope.targetSemesterId].join('|')] ?? { decisions: [], picks: {}, audit: [] };
+  if (isAudit) return ok({ items: entry.audit ?? [] });
+  const row = ([subjectId, status, group]) => { const [subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass = true] = decisionCatalogue.get(subjectId); return { subjectId, subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass, status, group: status === 'APPROVED' ? (group ?? null) : null, decidedBy: 'user_test', decidedAt: generatedAt }; };
   if (pickersFor !== null) {
     const found = entry.decisions.find(([id]) => id === pickersFor);
     if (!found) return failure(404, 'OFFERING_DECISION_NOT_FOUND', 'This subject has no decision in the scope.');
     const pickers = (entry.picks[pickersFor] ?? []).map(id => historyStudents.find(item => item.studentId === id));
     return ok({ scope, subjectId: pickersFor, subjectCode: row(found).subjectCode, subjectName: row(found).subjectName, pickCount: pickers.length, emailsAvailable: true, pickers });
   }
-  const semester = [{ semesterId: 1, academicYear: '2026/2027', semesterNumber: 1, selectionOpensAt: daysFromNow(-100), selectionClosesAt: daysFromNow(-60) }, { semesterId: 4, academicYear: '2025/2026', semesterNumber: 3, selectionOpensAt: daysFromNow(-260), selectionClosesAt: daysFromNow(-220) }].find(item => item.semesterId === scope.targetSemesterId);
+  const semester = [{ semesterId: 1, academicYear: '2026/2027', semesterNumber: 1, maxSubjects: 3, maxCredits: 10, selectionOpensAt: daysFromNow(-100), selectionClosesAt: daysFromNow(-60) }, { semesterId: 4, academicYear: '2025/2026', semesterNumber: 3, maxSubjects: 3, maxCredits: 6, selectionOpensAt: daysFromNow(-260), selectionClosesAt: daysFromNow(-220) }].find(item => item.semesterId === scope.targetSemesterId);
   return ok({ scope, semester, phase: 'CLOSED', asOf: new Date().toISOString(), editable: false, decisions: entry.decisions.map(row), pickCounts: Object.entries(entry.picks).map(([subjectId, list]) => ({ subjectId: Number(subjectId), pickCount: list.length })), requestCounts: [] });
 }

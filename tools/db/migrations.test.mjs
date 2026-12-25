@@ -28,7 +28,7 @@ test('authoritative source maps exactly 26 entities, 171 fields and 39 FKs; nati
 });
 test('ordered canonical manifest includes registered forward extensions and excludes superseded UUID migration',async()=>{
  const entries=await loadMigrations();
- assert.deepEqual(entries.map(m=>m.version),['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019']);
+ assert.deepEqual(entries.map(m=>m.version),['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019','0020','0021']);
  assert.ok(entries.every(m=>m.sha256.length===64));
  assert.ok(entries.every(m=>!m.file.startsWith('20261024')));
  assert.match(entries[3].sql,/ADD COLUMN current_semester_id integer NULL/);
@@ -58,7 +58,7 @@ test('0005 is additive only and registers the approved nullable curriculum metad
  assert.match(migration.sql,/REVOKE ALL ON migration_meta\.reference_data_imports FROM PUBLIC/i);
  assert.doesNotMatch(migration.sql,/\b(?:INSERT\s+INTO|UPDATE\s+\w+|DELETE\s+FROM|TRUNCATE|DROP\s+(?:TABLE|COLUMN|SCHEMA))\b/i);
  assert.deepEqual([...migration.sql.matchAll(/CREATE\s+TABLE\s+([^\s(]+)/gi)].map(match=>match[1]),['migration_meta.reference_data_imports']);
- const review=await reviewSchema();assert.equal(review.sourceContractColumns,171);assert.equal(review.engineeringExtensionColumns,26);
+ const review=await reviewSchema();assert.equal(review.sourceContractColumns,171);assert.equal(review.engineeringExtensionColumns,30);
 });
 test('0006 audits access-status changes and adds a protected pending-invitation table',async()=>{
  const entries=await loadMigrations();const migration=entries.find(m=>m.version==='0006');
@@ -85,7 +85,7 @@ test('0007 adds programme-scoped forecast persistence and protected offering con
  assert.match(migration.sql,/REVOKE ALL ON public\.confirmed_offering_audit FROM PUBLIC/);
  assert.doesNotMatch(migration.sql.replace(/--.*$/gm,''),/coordinator_assignment|public\.faculty|is_current|ALTER TABLE public\.student_profile|student_offering_pick|DROP\s+(?:TABLE|COLUMN)|DELETE\s+FROM|INSERT\s+INTO/i);
  assert.deepEqual([...migration.sql.matchAll(/CREATE\s+TABLE\s+([^\s(]+)/gi)].map(match=>match[1]),['public.forecast_adjustment_audit','public.offering_confirmation','public.confirmed_offering','public.confirmed_offering_audit']);
- const review=await reviewSchema();assert.equal(review.engineeringExtensionColumns,26);
+ const review=await reviewSchema();assert.equal(review.engineeringExtensionColumns,30);
 });
 test('refuses unapproved, non-development and default application credentials',()=>{
  assert.throws(()=>validateTarget({...target,approvedForSchemaCreation:false},environment));
@@ -256,7 +256,7 @@ test('0016 follows 0015, adds only the nullable student_profile intake year and 
  assert.doesNotMatch(code,/CREATE\s|DROP\s|TRUNCATE|DELETE\s+FROM|INSERT\s+INTO|DEFAULT|NOT\s+NULL\b(?!\s+AND)|DISABLE\s+TRIGGER/i);
  assert.doesNotMatch(code,/SET\s+(?:(?!FROM)[^;])*curriculum_id\s*=/i,'the backfill never writes curriculum_id');
  assert.equal([...code.matchAll(/\bUPDATE\b/g)].length,1);
- const review=await reviewSchema();assert.equal(review.engineeringExtensionColumns,26);
+ const review=await reviewSchema();assert.equal(review.engineeringExtensionColumns,30);
  const applied=entries.slice(0,-1).map(m=>({version:m.version,filename:m.file,sha256:m.sha256}));
  assert.deepEqual((await migrationStatus(client({applied}),entries)).pending.map(m=>m.version),['0016']);
 });
@@ -312,7 +312,7 @@ test('0018 checks are registered for verify, review and the disposable database 
 });
 
 test('0019 follows 0018 and only adds the subject request tables (S4-P004-004)',async()=>{
- const entries=await loadMigrations();assert.deepEqual(entries.slice(-2).map(m=>m.version),['0018','0019']);
+ const entries=(await loadMigrations()).slice(0,20);assert.deepEqual(entries.slice(-2).map(m=>m.version),['0018','0019']);
  const code=entries.at(-1).sql.replace(/--.*$/gm,'');
  assert.match(code,/CREATE TABLE public\.offering_request \(/);
  assert.match(code,/CREATE TABLE public\.offering_request_reply \(/);
@@ -335,4 +335,44 @@ test('0019 structural check is registered and the table inventory counts the two
   assert.match(await readFile(file,'utf8'),/'025_subject_requests\.sql'/,file);
  const inventory=await readFile('db/checks/005_multi_role_access.sql','utf8');
  assert.match(inventory,/<> 43 THEN/);assert.match(inventory,/the 0019 subject request tables/);
+});
+
+test('0020 follows 0019, adds only the nullable offering group columns and relaxes the audit move check (S4-P004-027)',async()=>{
+ const entries=(await loadMigrations()).slice(0,21);assert.deepEqual(entries.slice(-2).map(m=>m.version),['0019','0020']);
+ const code=entries.at(-1).sql.replace(/--.*$/gm,'');
+ assert.match(code,/ALTER TABLE public\.offering_decision ADD COLUMN group_no smallint;/);
+ assert.match(code,/ALTER TABLE public\.offering_decision_audit ADD COLUMN before_group smallint;/);
+ assert.match(code,/ALTER TABLE public\.offering_decision_audit ADD COLUMN after_group smallint;/);
+ assert.match(code,/ALTER TABLE public\.offering_decision_audit DROP CONSTRAINT offering_decision_audit_change_rule;/);
+ assert.match(code,/CHECK \(before_status <> after_status OR before_group IS DISTINCT FROM after_group\);/);
+ assert.doesNotMatch(code,/DROP\s+(?:TABLE|COLUMN|TRIGGER|INDEX)|CREATE\s+TABLE|TRUNCATE|INSERT\s+INTO|UPDATE\s+public|DELETE\s+FROM|DISABLE\s+TRIGGER/i);
+ const applied=entries.slice(0,-1).map(m=>({version:m.version,filename:m.file,sha256:m.sha256}));
+ assert.deepEqual((await migrationStatus(client({applied}),entries)).pending.map(m=>m.version),['0020']);
+});
+
+test('0020 structural check is registered for verify, review and the disposable database run (S4-P004-027)',async()=>{
+ const check=await readFile('db/checks/026_offering_groups.sql','utf8');
+ assert.match(check,/group_no/);assert.match(check,/before_group IS DISTINCT FROM after_group/);assert.match(check,/grantee = 0/);
+ for(const file of ['tools/db/cli.mjs','tools/db/review.mjs','tools/admin/test-academic-database.mjs'])
+  assert.match(await readFile(file,'utf8'),/'026_offering_groups\.sql'/,file);
+});
+
+test('0021 follows 0020, adds subject.has_scheduled_class defaulting true and flags the 8 no-class subjects (S4-P004-028)',async()=>{
+ const entries=await loadMigrations();assert.deepEqual(entries.slice(-2).map(m=>m.version),['0020','0021']);
+ const code=entries.at(-1).sql.replace(/--.*$/gm,'');
+ assert.match(code,/ALTER TABLE public\.subject ADD COLUMN has_scheduled_class boolean NOT NULL DEFAULT true;/);
+ for(const subjectCode of ['SECJ3032','SECJ4134','SECJ4114','SECJ4118','SECR3032','SECR4134','SECR4114','SECR4118'])
+  assert.match(code,new RegExp(`'${subjectCode}'`));
+ assert.doesNotMatch(code,/DROP\s|CREATE\s+TABLE|TRUNCATE|INSERT\s+INTO|DELETE\s+FROM|DISABLE\s+TRIGGER/i);
+ const applied=entries.slice(0,-1).map(m=>({version:m.version,filename:m.file,sha256:m.sha256}));
+ assert.deepEqual((await migrationStatus(client({applied}),entries)).pending.map(m=>m.version),['0021']);
+});
+
+test('0021 structural check is registered for verify, review and the disposable database run (S4-P004-028)',async()=>{
+ const check=await readFile('db/checks/027_no_class_subjects.sql','utf8');
+ assert.match(check,/has_scheduled_class/);assert.match(check,/grantee = 0/);
+ for(const file of ['tools/db/cli.mjs','tools/db/review.mjs','tools/admin/test-academic-database.mjs'])
+  assert.match(await readFile(file,'utf8'),/'027_no_class_subjects\.sql'/,file);
+ const schemaCheck=await readFile('db/checks/001_schema_verification.sql','utf8');
+ assert.match(schemaCheck,/t->>'table'='subject' THEN 1/);
 });

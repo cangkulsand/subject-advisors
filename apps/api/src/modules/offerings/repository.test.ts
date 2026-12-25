@@ -40,7 +40,7 @@ describe('offering SQL transaction contract', () => {
     expect(f.db.query).not.toHaveBeenCalled();
     expect(f.statements.map(statement => statement.text.replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' '))).toEqual([
       'SELECT curriculum_id, learning_centre_id FROM', 'SELECT semester_id, academic_year, semester_no,',
-      'SELECT curriculum_subject_id FROM curriculum_subject', 'SELECT cs.curriculum_subject_id, s.credit_hours FROM',
+      'SELECT curriculum_subject_id FROM curriculum_subject', 'SELECT cs.curriculum_subject_id, s.credit_hours, d.group_no',
       'DELETE FROM semester_offering WHERE', 'INSERT INTO semester_offering (student_id,', 'SELECT o.curriculum_subject_id FROM semester_offering',
     ]);
     expect(f.statements[0]!.text).toContain('FOR UPDATE');
@@ -137,6 +137,56 @@ describe('offering SQL transaction contract', () => {
     const [sql, parameters] = vi.mocked(f.db.query).mock.calls[0]!;
     expect(parameters).toEqual([scope.studentId, scope.clerkUserId, semesterId, scope.curriculumId]);
     expect(sql).toContain('cs.curriculum_id = p.curriculum_id');
+  });
+  it('enforces 409 PICK_GROUP_CLASH, 409 OFFERING_NO_GROUP, and keeps existing saved Not set picks inside the transaction (S4-P004-027)', async () => {
+    const withGroups = (
+      groups: Record<string, number | null>,
+      saved: string[] = [],
+      limits: { maxSubjects: number; maxCredits: number } = { maxSubjects: 3, maxCredits: 10 },
+    ) => {
+      const f = database();
+      f.query.mockImplementation(async (text, parameters) => {
+        f.statements.push({ text, parameters });
+        if (text.includes('SELECT curriculum_id, learning_centre_id FROM student_profile')) return [{ curriculum_id: scope.curriculumId, learning_centre_id: scope.learningCentreId }];
+        if (text.includes('FROM academic_semester')) {
+          return semesterRows().map(row => row.semester_id === 202 ? { ...row, max_subjects: limits.maxSubjects, max_credits: limits.maxCredits } : row);
+        }
+        if (text.includes('SELECT curriculum_subject_id FROM curriculum_subject')) return (parameters[1] as string[]).map(id => ({ curriculum_subject_id: id }));
+        if (text.includes('JOIN offering_decision')) return (parameters[4] as string[]).map(id => ({ curriculum_subject_id: id, credit_hours: '3.0', group_no: groups[id] ?? null }));
+        if (text.includes('SELECT curriculum_subject_id FROM semester_offering')) return saved.map(id => ({ curriculum_subject_id: id }));
+        if (text.includes('SELECT o.curriculum_subject_id')) return (parameters[0] ? saved : []).map(id => ({ curriculum_subject_id: id }));
+        return [];
+      });
+      return f;
+    };
+
+    // Two picks in Group 1 -> 409 PICK_GROUP_CLASH
+    const clash = withGroups({ '101': 1, '102': 1 });
+    await expect(clash.repository.replace(scope, { semesterId, curriculumSubjectIds: ['101', '102'] }))
+      .rejects.toMatchObject({ status: 409, code: 'PICK_GROUP_CLASH' });
+    expect(clash.statements.some(s => /^\s*(DELETE|INSERT)/.test(s.text))).toBe(false);
+
+    // Newly added Not set (group_no = null) -> 409 OFFERING_NO_GROUP
+    const noGroup = withGroups({ '101': 1, '103': null }, []);
+    await expect(noGroup.repository.replace(scope, { semesterId, curriculumSubjectIds: ['101', '103'] }))
+      .rejects.toMatchObject({ status: 409, code: 'OFFERING_NO_GROUP' });
+
+    // Group 4 when maxSubjects is 3 behaves as Not set -> 409 OFFERING_NO_GROUP
+    const aboveMax = withGroups({ '104': 4 }, [], { maxSubjects: 3, maxCredits: 10 });
+    await expect(aboveMax.repository.replace(scope, { semesterId, curriculumSubjectIds: ['104'] }))
+      .rejects.toMatchObject({ status: 409, code: 'OFFERING_NO_GROUP' });
+
+    // Previously saved Not set pick is allowed to remain while adding a valid Group 1 subject
+    const keepNotSet = withGroups({ '101': 1, '103': null }, ['103']);
+    await expect(keepNotSet.repository.replace(scope, { semesterId, curriculumSubjectIds: ['101', '103'] }))
+      .resolves.toBeDefined();
+
+    // Two No class (0) + one Group 1 succeeds at maxSubjects=3 and fails at maxSubjects=2
+    const okNoClass = withGroups({ '101': 1, '102': 0, '103': 0 }, [], { maxSubjects: 3, maxCredits: 10 });
+    await expect(okNoClass.repository.replace(scope, { semesterId, curriculumSubjectIds: ['101', '102', '103'] })).resolves.toBeDefined();
+    const overNoClass = withGroups({ '101': 1, '102': 0, '103': 0 }, [], { maxSubjects: 2, maxCredits: 10 });
+    await expect(overNoClass.repository.replace(scope, { semesterId, curriculumSubjectIds: ['101', '102', '103'] }))
+      .rejects.toMatchObject({ status: 409, code: 'PICK_LIMIT_EXCEEDED' });
   });
 });
 

@@ -1,4 +1,5 @@
 import type { OfferingPageData, OfferingPickLimits, OfferingRequirementType, OfferingSelection, OfferingSemester, OfferingSubject, OfferingWindow, WithdrawnOffering } from '../../../../../packages/shared/src/offerings/offerings';
+import { MAX_OFFERING_GROUP, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
 import { offeringId } from '../../../../../packages/shared/src/offerings/identifiers';
 import { readCurriculumPrerequisiteSummary } from '../../../../../packages/shared/src/curriculum-reference';
 import type { OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
@@ -54,17 +55,25 @@ function readWithdrawn(value: unknown): WithdrawnOffering[] {
   unique(rows.map(row => row.subjectId));
   return rows;
 }
+function readOptionalGroup(value: unknown): OfferingGroup | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === 'NONE') return value;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_OFFERING_GROUP) return value;
+  throw new Error('Invalid offerings response');
+}
 function readSubject(value: unknown): OfferingSubject {
   const subject = object(value);
   if (typeof subject.creditHours !== 'number' || !Number.isFinite(subject.creditHours) || subject.creditHours < 0) throw new Error('Invalid offerings response');
   if (subject.subjectCategory !== undefined && subject.subjectCategory !== null && typeof subject.subjectCategory !== 'string') throw new Error('Invalid offerings response');
   if (subject.isCompulsory !== undefined && subject.isCompulsory !== 0 && subject.isCompulsory !== 1) throw new Error('Invalid offerings response');
+  const group = readOptionalGroup(subject.group);
   return {
     curriculumSubjectId: id(subject.curriculumSubjectId),
     ...(subject.subjectId === undefined ? {} : { subjectId: id(subject.subjectId) }),
     code: text(subject.code), name: text(subject.name), creditHours: subject.creditHours,
     ...(subject.subjectCategory === undefined ? {} : { subjectCategory: subject.subjectCategory === null || !subject.subjectCategory.trim() ? null : subject.subjectCategory }),
     ...(subject.isCompulsory === undefined ? {} : { isCompulsory: subject.isCompulsory }),
+    ...(group === undefined ? {} : { group }),
   };
 }
 export function readSelection(value: unknown): OfferingSelection {
@@ -164,8 +173,10 @@ function readOption(value: unknown): RecommendationOption {
   return {
     subjects: list(option.subjects).map(row => {
       const s = object(row);
+      const group = readOptionalGroup(s.group);
       return { curriculumSubjectId: num(s.curriculumSubjectId), subjectCode: text(s.subjectCode), subjectName: text(s.subjectName),
-        creditHours: num(s.creditHours), compulsory: bool(s.compulsory), reasons: list(s.reasons).map(str) };
+        creditHours: num(s.creditHours), compulsory: bool(s.compulsory), reasons: list(s.reasons).map(str),
+        ...(group === undefined ? {} : { group }) };
     }),
     credits: num(option.credits),
     completion: completion && { academicYear: str(completion.academicYear), semesterNo: num(completion.semesterNo), index: num(completion.index), label: text(completion.label) },

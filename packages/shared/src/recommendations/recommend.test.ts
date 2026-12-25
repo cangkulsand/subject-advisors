@@ -73,4 +73,27 @@ describe('recommend', () => {
       expect(option.credits).toBeLessThanOrEqual(6);
     }
   });
+  it('skips clashing numbered groups, excludes Not set, allows multiple No class, and attaches group (S4-P004-027)', () => {
+    // SECA1013 (1) and SECB1013 (4) share Group 1; SECE1013 (5) is Group 2; SECE2013 (6) is Not set (null).
+    const grouped = recommend(input({
+      approvedFirst: [1, 4, 5, 6],
+      offeringGroups: { 1: 1, 4: 1, 5: 2, 6: null },
+    }));
+    expect(grouped.status).toBe('READY');
+    expect(codes(grouped.best)).toEqual(['SECA1013', 'SECE1013']);
+    expect(grouped.best!.subjects.map(s => s.group)).toEqual([1, 2]);
+    for (const option of [grouped.best!, ...grouped.alternatives]) {
+      const groupOnes = option.subjects.filter(s => s.group === 1);
+      expect(groupOnes.length).toBeLessThanOrEqual(1);
+      expect(codes(option)).not.toContain('SECE2013');
+    }
+
+    // Two No class ('NONE') subjects can be taken together within limits.
+    const noClass = recommend(input({
+      approvedFirst: [1, 4, 5],
+      offeringGroups: { 1: 'NONE', 4: 'NONE', 5: 1 },
+    }));
+    expect(codes(noClass.best)).toEqual(['SECA1013', 'SECB1013', 'SECE1013']);
+    expect(noClass.best!.subjects.map(s => s.group)).toEqual(['NONE', 'NONE', 1]);
+  });
 });

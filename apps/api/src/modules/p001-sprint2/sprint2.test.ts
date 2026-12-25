@@ -115,7 +115,7 @@ describe('coordinator subject editing (S3-P004-041)',()=>{
   expect(d.repository.subject).not.toHaveBeenCalled();expect(d.repository.removeSubject).not.toHaveBeenCalled();});
  it('a coordinator cannot change the code, name or credits of a subject another programme uses, but can change its category',async()=>{const d=coordinator(deps());d.repository.curriculum=vi.fn(async()=>({revision:rev,data:sharedCurriculum()}));d.repository.subject=vi.fn(async()=>({revision:rev,data:curriculum}));
   for(const change of [{code:'DEMO1X'},{name:'Renamed'},{credits:4}]){const r=await handleSprint2Request(request('/curricula/1/subjects/1','PUT',{...edit,...change}),d);expect(r?.status).toBe(403);
-   expect((await r!.json()).error).toEqual({code:'SUBJECT_SHARED_OUTSIDE_SCOPE',message:'This subject is also used by SECRH. Ask its coordinator or the admin to change its code, name or credits.'});}
+   expect((await r!.json()).error).toEqual({code:'SUBJECT_SHARED_OUTSIDE_SCOPE',message:'This subject is also used by SECRH. Ask its coordinator or the admin to change its code, name, credits or class schedule.'});}
   expect(d.repository.subject).not.toHaveBeenCalled();
   expect((await handleSprint2Request(request('/curricula/1/subjects/1','PUT',{...edit,category:'ELECTIVE'}),d))?.status).toBe(200);
   expect(d.repository.subject).toHaveBeenCalledWith(1,1,expect.objectContaining({category:'ELECTIVE',reason:'Fictional change.'}),'coord_a');});
@@ -169,4 +169,38 @@ describe('snapshot requirement groups (S3-P004-044)',()=>{
   const snapshot=await createSprint2Repository({query,transaction:vi.fn()} as unknown as Database).curriculum(1);
   expect(snapshot?.revision).toBe(rev);expect(snapshot?.data.requirements).toEqual([{type:'ELECTIVE_E1',credits:null,subjects:4}]);
   const sql=query.mock.calls.find(([t])=>String(t).includes('FROM public.curriculum_requirement'))!;expect(sql[1]).toEqual([1]);});
+});
+
+describe('no-class subject flag hasScheduledClass (S4-P004-028)',()=>{
+ it('validates optional boolean hasScheduledClass and rejects non-booleans',()=>{
+  expect(subjectInput(newSubject,false).hasScheduledClass).toBeUndefined();
+  expect(subjectInput({...newSubject,hasScheduledClass:true},false).hasScheduledClass).toBe(true);
+  expect(subjectInput({...newSubject,hasScheduledClass:false},false).hasScheduledClass).toBe(false);
+  for(const bad of ['false',0,1,null,{}]) expect(()=>subjectInput({...newSubject,hasScheduledClass:bad},false)).toThrow();
+ });
+ it('persists has_scheduled_class on create and preserves existing value via coalesce when omitted on edit',async()=>{
+  const commands:Command[][]=[];
+  const db:Database={query:vi.fn(async()=>[]),transaction:vi.fn(async c=>{commands.push(c);return [[{allowed:true,revision:rev,data:curriculum}]];})};
+  await createSprint2Repository(db).subject(1,null,subjectInput({...newSubject,hasScheduledClass:false},false),'user_admin');
+  const insert=commands[0]!.find(c=>c.text.includes('INSERT INTO public.subject'));
+  expect(insert?.text).toContain('has_scheduled_class');
+  expect(insert?.params).toContain(false);
+  await createSprint2Repository(db).subject(1,1,subjectInput({...newSubject,confirmSharedChanges:true},true),'user_admin');
+  const update=commands[1]!.find(c=>c.text.includes('UPDATE public.subject'));
+  expect(update?.text).toContain('has_scheduled_class=coalesce($4,has_scheduled_class)');
+  expect(update?.params?.[3]).toBeNull();
+ });
+ it('blocks a coordinator from changing hasScheduledClass on a subject shared outside scope while allowing own or admin edits',async()=>{
+  const shared={...sharedCurriculum(),subjects:sharedCurriculum().subjects.map(x=>({...x,hasScheduledClass:true}))};
+  const d=coordinator(deps());d.repository.curriculum=vi.fn(async()=>({revision:rev,data:shared}));d.repository.subject=vi.fn(async()=>({revision:rev,data:shared}));
+  const blocked=await handleSprint2Request(request('/curricula/1/subjects/1','PUT',{...edit,hasScheduledClass:false}),d);
+  expect(blocked?.status).toBe(403);
+  expect((await blocked!.json()).error.code).toBe('SUBJECT_SHARED_OUTSIDE_SCOPE');
+  expect(d.repository.subject).not.toHaveBeenCalled();
+  // Unchanged hasScheduledClass on shared subject is allowed when changing curriculum-only category.
+  expect((await handleSprint2Request(request('/curricula/1/subjects/1','PUT',{...edit,category:'ELECTIVE',hasScheduledClass:true}),d))?.status).toBe(200);
+  // Admin can toggle hasScheduledClass on a shared subject.
+  const da=admin(deps());da.repository.curriculum=vi.fn(async()=>({revision:rev,data:shared}));da.repository.subject=vi.fn(async()=>({revision:rev,data:shared}));
+  expect((await handleSprint2Request(request('/curricula/1/subjects/1','PUT',{...edit,hasScheduledClass:false}),da))?.status).toBe(200);
+ });
 });

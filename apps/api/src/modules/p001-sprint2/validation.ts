@@ -16,11 +16,12 @@ export function revision(value: unknown): string {
   return value;
 }
 export function subjectInput(value: unknown, editing: boolean): SubjectInput {
-  const b = fields(value, ['revision','existingSubjectId','code','name','credits','category','compulsory','semesterTypes','confirmSharedChanges','prerequisites','reason']);
+  const b = fields(value, ['revision','existingSubjectId','code','name','credits','category','compulsory','semesterTypes','confirmSharedChanges','hasScheduledClass','prerequisites','reason']);
   const reason = reasonOf(b.reason);
   const existingSubjectId = b.existingSubjectId == null ? null : positiveId(b.existingSubjectId, 'Existing subject');
   if (editing && existingSubjectId !== null) invalid('An existing mapping cannot be moved to another subject.');
   if (editing && b.prerequisites !== undefined) invalid('Initial prerequisites can only be selected when creating a subject.');
+  if (b.hasScheduledClass !== undefined && typeof b.hasScheduledClass !== 'boolean') invalid('Specify whether the subject has a scheduled weekend class.');
   let prerequisites: PrerequisiteSelection[] | undefined;
   if (!editing && b.prerequisites !== undefined) {
     if (!Array.isArray(b.prerequisites)) invalid('Prerequisites must be a list of curriculum subject selections.');
@@ -39,6 +40,7 @@ export function subjectInput(value: unknown, editing: boolean): SubjectInput {
     name: existingSubjectId ? '' : text(b.name, 'Subject name', 255, true)!,
     credits: existingSubjectId ? 0 : nonnegative(b.credits, 'Credit hours'),
     category: text(b.category, 'Classification', 50, true)!, compulsory: b.compulsory,
+    ...(b.hasScheduledClass === undefined ? {} : { hasScheduledClass: b.hasScheduledClass }),
     semesterTypes: b.semesterTypes as SubjectInput['semesterTypes'], confirmSharedChanges: b.confirmSharedChanges === true, prerequisites, reason };
 }
 /** Initial prerequisites must already be mapped subjects of this curriculum and match their canonical code. */

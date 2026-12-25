@@ -28,6 +28,8 @@ export interface EngineSnapshot {
 /** `ForecastCurriculumSnapshot` plus the curriculum's required total credits (`curriculum.total_credit_required`). */
 export interface EngineCurriculum extends ForecastCurriculumSnapshot {
   totalCreditsRequired: number | null;
+  effectiveYear?: number | null;
+  status?: string | null;
 }
 export interface EngineTargetSemester {
   semesterId: Int32Id;

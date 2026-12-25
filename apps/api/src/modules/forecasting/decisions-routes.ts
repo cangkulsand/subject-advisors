@@ -1,9 +1,10 @@
 import { authJson } from '../auth';
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import {
-  OFFERING_DECISION_STATUSES, type DecideOfferingRequest, type DecideOfferingResult, type OfferingDecisionSet, type OfferingDecisionStatus, type DecisionPickers,
+  OFFERING_DECISION_STATUSES, type DecideOfferingRequest, type DecideOfferingResult, type MoveImpact, type OfferingDecisionSet, type OfferingDecisionStatus, type DecisionPickers,
   type RequestReplyInput, type SubjectRequestList,
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import { isValidAssignedGroup, MAX_OFFERING_GROUP, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
 import { compareRequestPriority, SUBJECT_REQUEST_REMARK_MAX } from '../../../../../packages/shared/src/offerings/subject-requests';
 import { RUN_LIMITS } from '../../../../../packages/shared/src/forecasting/runs';
 import type { StudentPicksList } from '../../../../../packages/shared/src/forecasting/student-picks';
@@ -12,8 +13,9 @@ import { ForecastingError } from './errors';
 import { bad, decodeCursor, encodeCursor, methodNotAllowed, onlyParameters, positive, readJson } from './http';
 import { resolveSemesterWindow } from './semester-window';
 
-export const DECISION_ROUTE = /^offering-decisions(?:\/(audit|students)|\/([1-9]\d*)\/(pickers|requests|request-reply))?$/;
-const DECISION_KEYS = ['scope', 'subjectId', 'status', 'expectedStatus', 'importBatchId'];
+export const DECISION_ROUTE = /^offering-decisions(?:\/(audit|students)|\/([1-9]\d*)\/(pickers|requests|request-reply|move-impact))?$/;
+const REQUIRED_DECISION_KEYS = ['scope', 'subjectId', 'status', 'expectedStatus', 'importBatchId'];
+const ALLOWED_DECISION_KEYS = [...REQUIRED_DECISION_KEYS, 'group', 'expectedGroup'];
 const now = (deps: ForecastingDependencies) => (deps.now ?? (() => new Date()))();
 
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 2147483647;
@@ -34,14 +36,36 @@ function parseStatus(value: unknown, label: string): OfferingDecisionStatus {
   if (typeof value !== 'string' || !(OFFERING_DECISION_STATUSES as readonly string[]).includes(value)) return bad(label + ' must be PENDING, APPROVED or REMOVED.');
   return value as OfferingDecisionStatus;
 }
-function parseDecision(body: Record<string, unknown>): DecideOfferingRequest {
-  if (Object.keys(body).some((key) => !DECISION_KEYS.includes(key)) || DECISION_KEYS.some((key) => !(key in body))) bad('The request must contain exactly the documented fields.');
+function parseOptionalGroup(value: unknown, label: string): OfferingGroup {
+  if (value === undefined || value === null) return null;
+  if (value === 'NONE') return 'NONE';
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_OFFERING_GROUP) return value;
+  return bad(label + ` must be 1-${MAX_OFFERING_GROUP}, 'NONE' or null.`);
+}
+function parseDecision(body: Record<string, unknown>): DecideOfferingRequest & { group: OfferingGroup; expectedGroup: OfferingGroup } {
+  if (Object.keys(body).some((key) => !ALLOWED_DECISION_KEYS.includes(key)) || REQUIRED_DECISION_KEYS.some((key) => !(key in body))) {
+    bad('The request must contain only the documented fields.');
+  }
   if (!isId(body.subjectId)) bad('subjectId must be a positive integer.');
   if (body.importBatchId !== null && !isId(body.importBatchId)) bad('importBatchId must be a positive integer or null.');
+  const status = parseStatus(body.status, 'status');
+  const expectedStatus = parseStatus(body.expectedStatus, 'expectedStatus');
+  const group = parseOptionalGroup(body.group, 'group');
+  const expectedGroup = parseOptionalGroup(body.expectedGroup, 'expectedGroup');
+  if (status !== 'APPROVED' && group !== null) bad('group is only allowed when status is APPROVED.');
+  if (expectedStatus !== 'APPROVED' && expectedGroup !== null) bad('expectedGroup is only allowed when expectedStatus is APPROVED.');
   return {
-    scope: bodyScope(body.scope), subjectId: body.subjectId as number, status: parseStatus(body.status, 'status'),
-    expectedStatus: parseStatus(body.expectedStatus, 'expectedStatus'), importBatchId: body.importBatchId as number | null,
+    scope: bodyScope(body.scope), subjectId: body.subjectId as number, status, expectedStatus, group, expectedGroup,
+    importBatchId: body.importBatchId as number | null,
   };
+}
+function parseQueryGroup(raw: string | null, maxSubjects: number): number | 'NONE' {
+  if (raw === 'NONE') return 'NONE';
+  if (raw !== null && /^[1-9]$/.test(raw)) {
+    const n = Number(raw);
+    if (isValidAssignedGroup(n, maxSubjects)) return n;
+  }
+  return bad(`group must be 1-${Math.min(maxSubjects, MAX_OFFERING_GROUP)} or NONE.`);
 }
 
 async function requireScope(deps: ForecastingDependencies, actor: string, scope: ForecastScope) {
@@ -69,6 +93,10 @@ async function decide(request: Request, deps: ForecastingDependencies, actor: st
   const window = await resolveSemesterWindow(deps, scope.targetSemesterId);
   if (!window.isNext) throw new ForecastingError('SEMESTER_READ_ONLY');
   if (window.phase === 'CLOSED') throw new ForecastingError('SELECTION_CLOSED');
+  const maxSubjects = Math.min(window.semester.maxSubjects ?? MAX_OFFERING_GROUP, MAX_OFFERING_GROUP);
+  if (input.status === 'APPROVED' && !isValidAssignedGroup(input.group, maxSubjects)) {
+    bad(`Approved subjects require a group between 1 and ${maxSubjects}, or 'NONE'.`);
+  }
 
   const catalogue = await deps.repository.catalogue(scope.programmeId);
   if (!catalogue) throw new ForecastingError('SCOPE_NOT_FOUND');
@@ -76,6 +104,10 @@ async function decide(request: Request, deps: ForecastingDependencies, actor: st
   if (!subject) throw new ForecastingError('DECISION_SUBJECT_NOT_FOUND');
   // Excluded subjects cannot be approved, but an earlier decision must stay removable.
   if (!subject.includeInOfferingForecast && input.status === 'APPROVED') throw new ForecastingError('SUBJECT_EXCLUDED');
+  // No-class subjects (e.g. Project I/II, Industrial Training; S4-P004-028) can only be approved as No group (no class).
+  if (input.status === 'APPROVED' && subject.hasScheduledClass === false && input.group !== 'NONE') {
+    bad('This subject has no weekend class and can only be approved as No group (no class).');
+  }
   if (input.importBatchId !== null) {
     const batch = await deps.repository.getBatch(input.importBatchId);
     // A removed snapshot (S3-P004-022) cannot be the source of a new decision (S3-P004-026).
@@ -84,13 +116,46 @@ async function decide(request: Request, deps: ForecastingDependencies, actor: st
     }
   }
 
-  let outcome = { beforeStatus: input.expectedStatus, afterStatus: input.status, affectedPicks: 0 };
-  // Same status as the caller saw: nothing to change and nothing to audit (idempotent retry).
-  if (input.status !== input.expectedStatus) {
-    outcome = await deps.decisions.decide({ scope, subjectId: input.subjectId, expectedStatus: input.expectedStatus, status: input.status, actor, importBatchId: input.importBatchId });
+  let outcome = {
+    beforeStatus: input.expectedStatus,
+    afterStatus: input.status,
+    beforeGroup: input.expectedGroup,
+    afterGroup: input.group,
+    affectedPicks: 0,
+    clashingStudents: 0,
+  };
+  // Same status and group as the caller saw: nothing to change and nothing to audit (idempotent retry).
+  if (input.status !== input.expectedStatus || input.group !== input.expectedGroup) {
+    outcome = await deps.decisions.decide({
+      scope,
+      subjectId: input.subjectId,
+      expectedStatus: input.expectedStatus,
+      status: input.status,
+      group: input.group,
+      expectedGroup: input.expectedGroup,
+      maxSubjects,
+      actor,
+      importBatchId: input.importBatchId,
+    });
   }
   const result: DecideOfferingResult = { subjectId: input.subjectId, ...outcome, phase: window.phase };
   return authJson({ data: result });
+}
+
+async function moveImpact(url: URL, subjectId: number, deps: ForecastingDependencies, actor: string): Promise<Response> {
+  onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId', 'group']);
+  const scope = queryScope(url);
+  await requireScope(deps, actor, scope);
+  const window = await resolveSemesterWindow(deps, scope.targetSemesterId);
+  const maxSubjects = Math.min(window.semester.maxSubjects ?? MAX_OFFERING_GROUP, MAX_OFFERING_GROUP);
+  const group = parseQueryGroup(url.searchParams.get('group'), maxSubjects);
+  const subject = await catalogueSubject(deps, scope, subjectId);
+  if (subject.hasScheduledClass === false && group !== 'NONE') {
+    bad('This subject has no scheduled class and can only be approved under No group (no class).');
+  }
+  const counts = await deps.decisions.moveImpact(scope, subjectId, group);
+  const data: MoveImpact = { scope, subjectId, subjectCode: subject.subjectCode, group, ...counts };
+  return authJson({ data });
 }
 
 async function auditPage(url: URL, deps: ForecastingDependencies, actor: string): Promise<Response> {
@@ -124,7 +189,10 @@ async function pickers(url: URL, subjectId: number, deps: ForecastingDependencie
     scope, subjectId, subjectCode: stored.subjectCode, subjectName: stored.subjectName, pickCount: rows.length, emailsAvailable,
     pickers: rows.map((row) => {
       const contact = contacts.get(row.studentId);
-      return { studentId: row.studentId, studentName: row.studentName, matricNo: row.matricNo ?? contact?.matricNo ?? null, email: contact?.email ?? null };
+      return {
+        studentId: row.studentId, studentName: row.studentName, matricNo: row.matricNo ?? contact?.matricNo ?? null, email: contact?.email ?? null,
+        ...(row.clash !== undefined ? { clash: row.clash } : {}),
+      };
     }),
   };
   return authJson({ data });
@@ -198,7 +266,7 @@ async function requestReply(request: Request, url: URL, subjectId: number, deps:
   return authJson({ data: { subjectId, reply: await deps.decisions.reply(scope, subjectId) } });
 }
 
-/** Handles `offering-decisions`, `offering-decisions/audit` and `offering-decisions/audit`. The caller already authenticated a COORDINATOR and passes the verified actor. */
+/** Handles `offering-decisions`, `offering-decisions/audit`, `offering-decisions/students`, and per-subject subroutes. The caller already authenticated a COORDINATOR and passes the verified actor. */
 export async function handleDecisionRoute(route: string, request: Request, url: URL, deps: ForecastingDependencies, actor: string): Promise<Response | null> {
   const match = DECISION_ROUTE.exec(route);
   if (!match) return null;
@@ -211,6 +279,7 @@ export async function handleDecisionRoute(route: string, request: Request, url: 
       return await requestReply(request, url, subjectId, deps, actor);
     }
     if (method !== 'GET') return methodNotAllowed(['GET']);
+    if (match[3] === 'move-impact') return await moveImpact(url, subjectId, deps, actor);
     return match[3] === 'requests' ? await requestList(url, subjectId, deps, actor) : await pickers(url, subjectId, deps, actor);
   }
   if (match[1]) {

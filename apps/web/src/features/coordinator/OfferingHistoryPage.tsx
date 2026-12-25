@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ForecastContext, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
+import type { OfferingDecisionAuditEntry } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
 import type { CoordinatorClient } from './client';
-import { CellLabel, PageHeading, semesterLabel, useRead } from './coordinator-ui';
+import { CellLabel, PageHeading, semesterLabel, usePagedList, useRead } from './coordinator-ui';
+import { AuditTable } from './ForecastsPage';
 import { closedSemesters, historyRows } from './offering-history';
 import { ClearFilters, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { SubjectPickersDialog, type PickerListCache } from './SubjectPickersDialog';
@@ -18,6 +21,7 @@ function ErrorBox({ message, retry }: { message: string; retry: () => void }) {
 function History({ client, scope }: { client: CoordinatorClient; scope: ForecastScope }) {
   const key = [scope.programmeId, scope.learningCentreId, scope.targetSemesterId].join('|');
   const decisions = useRead(signal => client.getDecisions(scope, signal), 'history|' + key);
+  const audit = usePagedList<OfferingDecisionAuditEntry>(signal => client.listDecisionAudit(scope, { limit: 20 }, signal), cursor => client.listDecisionAudit(scope, { limit: 20, cursor }), 'history-audit|' + key);
   const pickerCache = useRef<PickerListCache>(new Map());
   const [viewing, setViewing] = useState<{ subjectId: number; code: string } | null>(null);
   const [decision, setDecision] = useState(''), [query, setQuery] = useState('');
@@ -29,27 +33,32 @@ function History({ client, scope }: { client: CoordinatorClient; scope: Forecast
   // S4-P004-011: the shared toolbar filters by decision and searches code or name.
   const all = historyRows(decisions.data), needle = query.trim().toLowerCase(), filtering = decision !== '' || needle !== '';
   const rows = all.filter(row => (!decision || row.decision === decision) && (!needle || row.code.toLowerCase().includes(needle) || row.name.toLowerCase().includes(needle)));
-  return <section className="admin-card" aria-labelledby="coordinator-history-heading">
-    <div className="admin-card-title"><div><h2 id="coordinator-history-heading">Decisions and registrations</h2></div></div>
-    {all.length > 0 && <TableToolbar label="Filter offering history">
-      <SegmentedFilter label="Decision" value={decision} onChange={setDecision} options={[{ value: '', label: 'All' }, { value: 'Approved', label: 'Approved' }, { value: 'Removed', label: 'Not offered' }]}/>
-      <SearchField label="Search subjects" value={query} placeholder="Search subject code or name" maxLength={100} onChange={setQuery}/>
-      {filtering && <ClearFilters onClear={() => { setDecision(''); setQuery(''); }}/>}
-    </TableToolbar>}
-    {all.length === 0 ? <p className="admin-empty" role="status">{NO_DECISIONS}</p>
-      : rows.length === 0 ? <p className="admin-empty" role="status">No subjects match these filters.</p>
-      : <div className="admin-table-scroll coordinator-table coordinator-cards" role="region" aria-label="Offering history table" tabIndex={0}>
-        <table><thead><tr><th scope="col">Subject</th><th scope="col">Credits</th><th scope="col">Decision</th><th scope="col">Registered by</th></tr></thead>
-          <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.code}>
-            <th scope="row"><strong>{row.name}</strong><span className="coordinator-subject-code">{row.code}</span></th>
-            <td><CellLabel>Credits</CellLabel>{row.credits}</td>
-            <td><CellLabel>Decision</CellLabel><span className={'admin-pill ' + (row.decision === 'Approved' ? 'coordinator-pill-success' : 'coordinator-pill-muted')}>{row.decision === 'Approved' ? 'Approved' : 'Not offered'}</span></td>
-            <td><CellLabel>Registered by</CellLabel>{row.picks
-              ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View students for ${row.code}`} title="View students" onClick={() => setViewing({ subjectId: row.subjectId, code: row.code })}><span className="coordinator-number">{row.picks}</span>{studentsIcon}</button>
-              : <strong className={'coordinator-number' + (row.picks === 0 ? ' coordinator-number-zero' : '')}>{row.picks ?? '—'}</strong>}</td>
-          </tr>)}</tbody></table></div>}
-    {viewing && <SubjectPickersDialog client={client} scope={scope} subjectId={viewing.subjectId} subjectCode={viewing.code} cache={pickerCache.current} onClose={() => setViewing(null)}/>}
-  </section>;
+  return <>
+    <section className="admin-card" aria-labelledby="coordinator-history-heading">
+      <div className="admin-card-title"><div><h2 id="coordinator-history-heading">Decisions and registrations</h2></div></div>
+      {all.length > 0 && <TableToolbar label="Filter offering history">
+        <SegmentedFilter label="Decision" value={decision} onChange={setDecision} options={[{ value: '', label: 'All' }, { value: 'Approved', label: 'Approved' }, { value: 'Removed', label: 'Not offered' }]}/>
+        <SearchField label="Search subjects" value={query} placeholder="Search subject code or name" maxLength={100} onChange={setQuery}/>
+        {filtering && <ClearFilters onClear={() => { setDecision(''); setQuery(''); }}/>}
+      </TableToolbar>}
+      {all.length === 0 ? <p className="admin-empty" role="status">{NO_DECISIONS}</p>
+        : rows.length === 0 ? <p className="admin-empty" role="status">No subjects match these filters.</p>
+        : <div className="admin-table-scroll coordinator-table coordinator-cards" role="region" aria-label="Offering history table" tabIndex={0}>
+          <table><thead><tr><th scope="col">Subject</th><th scope="col">Credits</th><th scope="col">Decision</th><th scope="col">Registered by</th></tr></thead>
+            <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.code}>
+              <th scope="row"><strong>{row.name}</strong><span className="coordinator-subject-code">{row.code}</span></th>
+              <td><CellLabel>Credits</CellLabel>{row.credits}</td>
+              <td><CellLabel>Decision</CellLabel><span className={'admin-pill ' + (row.decision === 'Approved' ? 'coordinator-pill-success' : 'coordinator-pill-muted')}>
+                {row.decision === 'Approved' ? (row.group !== null ? `Approved · ${offeringGroupLabel(row.group, 'coordinator')}` : 'Approved') : 'Not offered'}
+              </span></td>
+              <td><CellLabel>Registered by</CellLabel>{row.picks
+                ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View students for ${row.code}`} title="View students" onClick={() => setViewing({ subjectId: row.subjectId, code: row.code })}><span className="coordinator-number">{row.picks}</span>{studentsIcon}</button>
+                : <strong className={'coordinator-number' + (row.picks === 0 ? ' coordinator-number-zero' : '')}>{row.picks ?? '—'}</strong>}</td>
+            </tr>)}</tbody></table></div>}
+      {viewing && <SubjectPickersDialog client={client} scope={scope} subjectId={viewing.subjectId} subjectCode={viewing.code} cache={pickerCache.current} onClose={() => setViewing(null)}/>}
+    </section>
+    <AuditTable audit={audit}/>
+  </>;
 }
 
 const studentsIcon = <svg className="coordinator-count-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>;

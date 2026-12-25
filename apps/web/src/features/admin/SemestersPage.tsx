@@ -20,14 +20,17 @@ function semesterFromValues(v: Values) {
 }
 const AUTO_KEYS = ['endDate', 'selectionOpensAt', 'selectionClosesAt'] as const;
 const earlier = (a: string, b?: string) => (b && b < a ? b : a), later = (a: string, b?: string) => (b && b > a ? b : a);
-/** Length and limits as small chips beside the field (S4-P004-008); unusual values only warn, saving is still allowed. */
-function semesterNote(key: string, v: Values) {
+/** Length and limits as small chips beside the field (S4-P004-008, S4-P004-027); unusual values only warn, saving is still allowed. */
+function semesterNote(key: string, v: Values, previous?: C.AcademicSemester) {
   const guide = SEMESTER_GUIDE[v.semesterNo === '3' ? 'SHORT' : 'NORMAL'];
   if (key === 'endDate') {
     const weeks = semesterLengthWeeks(v.startDate, v.endDate);
     if (weeks === null) return null;
     const odd = weeks > guide.maxWeeks ? ' · longer than usual' : weeks < guide.minWeeks ? ' · shorter than usual' : '';
     return <span className={'admin-field-chip' + (odd ? ' is-warning' : '')}>{weeks} weeks{odd}</span>;
+  }
+  if (key === 'maxSubjects' && previous?.highestApprovedGroup != null && v.maxSubjects !== '' && Number(v.maxSubjects) < previous.highestApprovedGroup) {
+    return <span className="admin-field-chip is-warning">Subjects are already approved up to Group {previous.highestApprovedGroup}. Higher groups will become Not set.</span>;
   }
   if (key === 'maxCredits' && v.semesterNo && (Number(v.maxSubjects) > guide.maxSubjects || Number(v.maxCredits) > guide.maxCredits))
     return <span className="admin-field-chip is-warning">Usually at most {guide.maxSubjects} subjects and {guide.maxCredits} credits</span>;
@@ -79,7 +82,7 @@ export function SemestersPage({ client }: { client: AcademicSetupClient }) {
     </div>
     {!state.data?.semesters.length ? <p>No semesters configured.</p> : <><SetupSearch value={query} onChange={setQuery} shown={shownSemesters.length} total={state.data.semesters.length} one="semester" many="semesters"/><SetupTable numbered count={{ total: state.data.semesters.length, one: 'semester', many: 'semesters' }} label="Academic semesters" headings={['Semester', 'Type', 'Limits', 'Dates', 'Selection', 'Current', 'Actions']}>{shownSemesters.map(row => <tr key={row.semesterId} className={row.isCurrent ? 'admin-semester-current-row' : undefined}><td>{label(row)}</td><td>{typeLabels[row.semesterType] ?? row.semesterType}</td><td>{row.maxSubjects} subjects / {row.maxCredits} credits</td><td>{dates(row)}</td><td>{selection(row)}</td><td>{row.isCurrent ? <span className="admin-semester-current-badge">Current</span> : '—'}</td><td><div className="admin-semester-actions"><button aria-label={'Edit ' + label(row)} onClick={() => setEdit(row)}>Edit</button>{!row.isCurrent && <button aria-label={'Set current ' + label(row)} onClick={() => setCurrent(row)}>Set current</button>}</div></td></tr>)}</SetupTable></>}
     </div>
-    {edit && <SetupForm title={edit === 'new' ? 'Add semester' : 'Edit semester'} fields={fields} initial={initial} fieldLimits={fieldLimits} fieldProblems={fieldProblems} fieldNote={semesterNote} onFieldChange={onFieldChange} onClose={() => setEdit(null)} onSave={async (v, reason) => {
+    {edit && <SetupForm title={edit === 'new' ? 'Add semester' : 'Edit semester'} fields={fields} initial={initial} fieldLimits={fieldLimits} fieldProblems={fieldProblems} fieldNote={(key, v) => semesterNote(key, v, previous)} onFieldChange={onFieldChange} onClose={() => setEdit(null)} onSave={async (v, reason) => {
       const input = checked(C.validateCreateSemesterRequest({ ...semesterFromValues(v), reason }));
       // Date rules block saving (S3-P004-051); the server checks them again.
       const candidate = { ...input, ...(edit === 'new' ? {} : { semesterId: edit.semesterId }) };

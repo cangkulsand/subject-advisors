@@ -1,11 +1,11 @@
 import { AuthError } from '../auth/errors';
 import type { OfferingRepository, OfferingScope } from './contracts';
 import type { OfferingSelection, OfferingSemester } from '../../../../../packages/shared/src/offerings/offerings';
-import { pickLimitMessage } from '../../../../../packages/shared/src/offerings/offerings';
+import { effectiveOfferingGroup, offeringGroupFromDb, validateStudentGroupPicks, type StudentGroupPickSubject } from '../../../../../packages/shared/src/offerings/groups';
 import { nextSemesterAfter } from '../../../../../packages/shared/src/offerings/confirmed-offerings';
 import { selectionPhase } from '../../../../../packages/shared/src/forecasting/selection-window';
 import { parseSave } from './validation';
-import { OFFERING_NOT_APPROVED_MESSAGE, PICKS_CLOSED_MESSAGE, PICKS_NOT_OPEN_MESSAGE, SEMESTER_NOT_TARGET_MESSAGE } from './messages';
+import { OFFERING_NO_GROUP_MESSAGE, OFFERING_NOT_APPROVED_MESSAGE, PICK_GROUP_CLASH_MESSAGE, PICKS_CLOSED_MESSAGE, PICKS_NOT_OPEN_MESSAGE, SEMESTER_NOT_TARGET_MESSAGE } from './messages';
 import { offeringId } from '../../../../../packages/shared/src/offerings/identifiers';
 
 export interface OfferingSql {
@@ -75,10 +75,10 @@ export function createOfferingRepository(db: OfferingDatabase, now: () => Date =
         if (subjects.length !== input.curriculumSubjectIds.length) {
           throw new AuthError(400, 'SUBJECT_OUTSIDE_CURRICULUM', 'A selected subject is no longer in your curriculum. Reload offerings.');
         }
-        // Approved set: the decision rows are share-locked, so a coordinator who removes a subject
-        // waits for this transaction and then deletes the pick we are about to write.
+        // Approved set: the decision rows are share-locked, so a coordinator who removes or moves a subject
+        // waits for this transaction and then sees the picks we are about to write.
         const approved = await tx.query(`
-          SELECT cs.curriculum_subject_id, s.credit_hours
+          SELECT cs.curriculum_subject_id, s.credit_hours, d.group_no
           FROM curriculum_subject cs
           JOIN subject s ON s.subject_id = cs.subject_id
           JOIN offering_decision d ON d.subject_id = cs.subject_id AND d.status = 'APPROVED'
@@ -90,9 +90,31 @@ export function createOfferingRepository(db: OfferingDatabase, now: () => Date =
         }
         const maxSubjects = Number(target.max_subjects);
         const maxCredits = Number(target.max_credits);
-        const credits = approved.reduce((total, row) => total + Number(row.credit_hours), 0);
-        if (input.curriculumSubjectIds.length > maxSubjects || credits > maxCredits) {
-          throw new AuthError(409, 'PICK_LIMIT_EXCEEDED', pickLimitMessage({ maxSubjects, maxCredits }));
+        const subjectsById = new Map<string, StudentGroupPickSubject>();
+        let hasNotSet = false;
+        for (const row of approved) {
+          const id = offeringId(row.curriculum_subject_id);
+          // Legacy unit mocks that omit group_no (undefined) behave as 'NONE'; real Postgres returns null or smallint.
+          const effectiveGroup = row.group_no === undefined
+            ? 'NONE'
+            : effectiveOfferingGroup(offeringGroupFromDb(row.group_no === null ? null : Number(row.group_no)), maxSubjects);
+          if (effectiveGroup === null) hasNotSet = true;
+          subjectsById.set(id, { creditHours: Number(row.credit_hours), effectiveGroup });
+        }
+        const previouslySavedIds = hasNotSet
+          ? (await tx.query('SELECT curriculum_subject_id FROM semester_offering WHERE student_id = $1 AND semester_id = $2',
+            [scope.studentId, input.semesterId])).map(row => offeringId(row.curriculum_subject_id))
+          : [];
+        const check = validateStudentGroupPicks({
+          pickedIds: input.curriculumSubjectIds,
+          previouslySavedIds,
+          subjectsById,
+          limits: { maxSubjects, maxCredits },
+        });
+        if (!check.ok) {
+          const message = check.code === 'OFFERING_NO_GROUP' ? OFFERING_NO_GROUP_MESSAGE
+            : check.code === 'PICK_GROUP_CLASH' ? PICK_GROUP_CLASH_MESSAGE : check.message;
+          throw new AuthError(409, check.code, message);
         }
         // Reconcile rather than delete/recreate unchanged entries. All values are bound.
         await tx.query(`DELETE FROM semester_offering

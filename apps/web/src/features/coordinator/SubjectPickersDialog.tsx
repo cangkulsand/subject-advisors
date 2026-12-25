@@ -33,7 +33,13 @@ function Pickers({ data }: { data: DecisionPickers }) {
       : <><div className="admin-table-scroll coordinator-table" role="region" aria-label="Registered students table" tabIndex={0}>
         <table><thead><tr><th scope="col">Student</th></tr></thead>
           <tbody>{matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(picker => <tr key={picker.studentId} data-student={picker.studentId}>
-            <th scope="row"><strong>{picker.studentName}</strong>{(picker.matricNo ?? picker.email) && <span className="coordinator-subject-code">{picker.matricNo ?? picker.email}</span>}</th>
+            <th scope="row">
+              <span className="coordinator-clash-inline">
+                <strong>{picker.studentName}</strong>
+                {picker.clash && <span className="admin-pill coordinator-pill-danger">Clash</span>}
+              </span>
+              {(picker.matricNo ?? picker.email) && <span className="coordinator-subject-code">{picker.matricNo ?? picker.email}</span>}
+            </th>
           </tr>)}</tbody></table></div>
         {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${data.pickers.length}` : matching.length} students · Page {page} of {pages}</span>
           <PagerButtons page={page} pages={pages} onPage={setPage}/></div>}</>}

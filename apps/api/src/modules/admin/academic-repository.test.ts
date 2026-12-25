@@ -191,3 +191,16 @@ describe('coordinator faculty scope (S3-P004-040)', () => {
     expect(error).toMatchObject({ code: 'ASSIGNMENT_EXISTS', message: 'This coordinator already has this assignment at this learning centre.' });
   });
 });
+
+describe('academic semesters highestApprovedGroup (S4-P004-027)', () => {
+  it('selects and maps highestApprovedGroup on listAcademicSemesters', async () => {
+    const query = vi.fn().mockResolvedValue([
+      { semesterId: 2, academicYear: '2026/2027', semesterNo: 2, semesterType: 'NORMAL', maxSubjects: 3, maxCredits: 10, startDate: null, endDate: null, isCurrent: false, selectionOpensAt: null, selectionClosesAt: null, highestApprovedGroup: 3 },
+      { semesterId: 3, academicYear: '2026/2027', semesterNo: 3, semesterType: 'SHORT', maxSubjects: 2, maxCredits: 6, startDate: null, endDate: null, isCurrent: false, selectionOpensAt: null, selectionClosesAt: null, highestApprovedGroup: null },
+    ]);
+    const repository = createAcademicSetupRepository(query, vi.fn());
+    const semesters = await repository.listAcademicSemesters();
+    expect(semesters.map(s => [s.semesterId, s.highestApprovedGroup])).toEqual([[2, 3], [3, null]]);
+    expect(String(query.mock.calls[0]![0])).toContain('AS "highestApprovedGroup"');
+  });
+});

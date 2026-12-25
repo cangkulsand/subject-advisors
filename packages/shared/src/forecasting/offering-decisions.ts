@@ -1,6 +1,7 @@
 import type { ClassType, ForecastScope, Int32Id, SemesterOption } from './contracts';
 import type { SelectionPhase, SelectionWindow } from './selection-window';
 import type { SubjectRequestReason } from '../offerings/subject-requests';
+import type { OfferingGroup } from '../offerings/groups';
 
 /** No stored row means PENDING; only APPROVED and REMOVED are stored. */
 export const OFFERING_DECISION_STATUSES = ['PENDING', 'APPROVED', 'REMOVED'] as const;
@@ -13,6 +14,10 @@ export interface OfferingDecision {
   creditHours: number;
   classType: ClassType;
   status: 'APPROVED' | 'REMOVED';
+  /** Coordinator-assigned timetable group (1..9, 'NONE', or null for Not set / REMOVED; S4-P004-027). */
+  group?: OfferingGroup;
+  subjectCategory?: string | null;
+  hasScheduledClass?: boolean;
   decidedBy: string;
   decidedAt: string;
 }
@@ -30,7 +35,7 @@ export interface OfferingDecisionSet {
   /** Students who asked for each subject to be offered in this scope (S4-P004-004); subjects nobody asked for are absent. */
   requestCounts: SubjectRequestCount[];
 }
-export interface SubjectRequestCount { subjectId: Int32Id; subjectCode: string; subjectName: string; creditHours: number; classType: ClassType; requestCount: number }
+export interface SubjectRequestCount { subjectId: Int32Id; subjectCode: string; subjectName: string; creditHours: number; classType: ClassType; subjectCategory?: string | null; hasScheduledClass?: boolean; requestCount: number }
 /** One subject's requests in a scope, highest priority first, and the coordinator's decline if any (S4-P004-004). */
 export interface SubjectRequestList {
   scope: ForecastScope;
@@ -50,6 +55,10 @@ export interface DecideOfferingRequest {
   status: OfferingDecisionStatus;
   /** The status the caller last saw; a different current status is a stale change (409 DECISION_STALE). */
   expectedStatus: OfferingDecisionStatus;
+  /** Target group when status is APPROVED (1..maxSubjects or 'NONE'); null/omitted otherwise (S4-P004-027). */
+  group?: OfferingGroup;
+  /** The group the caller last saw when expectedStatus is APPROVED; guards concurrent moves (409 DECISION_STALE). */
+  expectedGroup?: OfferingGroup;
   /** The snapshot shown when deciding, kept in the audit. */
   importBatchId: Int32Id | null;
 }
@@ -58,7 +67,10 @@ export interface DecideOfferingResult {
   subjectId: Int32Id;
   beforeStatus: OfferingDecisionStatus;
   afterStatus: OfferingDecisionStatus;
+  beforeGroup?: OfferingGroup;
+  afterGroup?: OfferingGroup;
   affectedPicks: number;
+  clashingStudents?: number;
   phase: SelectionPhase;
 }
 
@@ -70,6 +82,8 @@ export interface OfferingDecisionAuditEntry {
   subjectName: string;
   beforeStatus: OfferingDecisionStatus;
   afterStatus: OfferingDecisionStatus;
+  beforeGroup?: OfferingGroup;
+  afterGroup?: OfferingGroup;
   importBatchId: Int32Id | null;
   affectedPicks: number;
   recordedBy: string;
@@ -78,12 +92,23 @@ export interface OfferingDecisionAuditEntry {
   recordedAt: string;
 }
 
+export interface MoveImpact {
+  scope: ForecastScope;
+  subjectId: Int32Id;
+  subjectCode: string;
+  group: number | 'NONE';
+  pickedCount: number;
+  clashingStudents: number;
+}
+
 export interface DecisionPicker {
   studentId: number;
   studentName: string;
   matricNo: string | null;
   /** Sign-in email, shown when there is no matric number or for contacting the student; null when unavailable. */
   email: string | null;
+  /** True when the student has another approved subject in the same numbered group (S4-P004-027). */
+  clash?: boolean;
 }
 
 /** Students who picked one subject in a scope (personal data: served `no-store`). Sorted by name, then student id. */

@@ -1,12 +1,13 @@
 import { AdvicePanel } from './AdvicePanel';
 import { coordinatorAdviceEnabled } from './advice-visibility';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ToastStack } from '../../components/feedback/ToastStack';
 import { useToastNotifications } from '../../components/feedback/useToastNotifications';
 import { CoordinatorApiError, type CoordinatorClient } from './client';
 import {
-  ActionDialog, ActionIcon, CellLabel, LoadMore, PageHeading, Panel, ScopeFields, chooseScope, errorText, readScope, usePagedList, useRead, when,
+  ActionDialog, CellLabel, LoadMore, PageHeading, Panel, ScopeFields, chooseScope, errorText, readScope, scopeHref, usePagedList, useRead, when,
   type ChosenScope,
 } from './coordinator-ui';
 import { SubjectPickersDialog, type PickerListCache } from './SubjectPickersDialog';
@@ -16,78 +17,319 @@ import { SubjectStudentsDialog, type StudentListCache } from './SubjectStudentsD
 import { HELP, Help } from './coordinator-help';
 import type { ClassType, ForecastContext, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { LiveForecast, LiveSubject } from '../../../../../packages/shared/src/forecasting/live';
-import type { OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionSet, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { MoveImpact, OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionSet, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import {
+  effectiveOfferingGroup, formatDecisionAuditChange, isCoreSubjectCategory, MAX_OFFERING_GROUP, offeringGroupLabel, summarizeOfferingGroups,
+  type OfferingGroup,
+} from '../../../../../packages/shared/src/offerings/groups';
 import { IconButton, PagerButtons } from '../../components/icon-button/IconButton';
 
 const statusLabels: Record<OfferingDecisionStatus, string> = { PENDING: 'Pending', APPROVED: 'Approved', REMOVED: 'Not offered' };
 const statusClass: Record<OfferingDecisionStatus, string> = { PENDING: 'coordinator-pill-warning', APPROVED: 'coordinator-pill-success', REMOVED: 'coordinator-pill-muted' };
 const plural = (count: number, one: string, many = one + 's') => `${count} ${count === 1 ? one : many}`;
+const DEFAULT_MAX_GROUPS = 3;
 
 /** One row of the decisions table: a live forecast subject merged with its stored decision (no decision = Pending). Subjects decided earlier but absent from the live forecast have no counts. */
 export interface SubjectRow {
   subjectId: number; subjectCode: string; subjectName: string; creditHours: number; classType: ClassType;
-  status: OfferingDecisionStatus; inForecast: boolean; run: LiveSubject | null;
+  status: OfferingDecisionStatus; group: OfferingGroup; effectiveGroup: OfferingGroup;
+  subjectCategory: string | null; isCore: boolean; hasScheduledClass: boolean;
+  inForecast: boolean; run: LiveSubject | null;
   /** Students whose curriculum has the subject and who have not passed it; null without a breakdown or outside the forecast. */
   notTaken: number | null;
   /** Supported eligible students; null when the subject is not in the live forecast. */
   eligible: number | null;
 }
-export function buildRows(forecast: LiveForecast, decisions: OfferingDecision[], requestCounts: OfferingDecisionSet['requestCounts'] = []): SubjectRow[] {
+export function buildRows(
+  forecast: LiveForecast,
+  decisions: OfferingDecision[],
+  requestCounts: OfferingDecisionSet['requestCounts'] = [],
+  maxSubjects = DEFAULT_MAX_GROUPS,
+): SubjectRow[] {
   const decided = new Map(decisions.map(decision => [decision.subjectId, decision]));
-  const rows: SubjectRow[] = forecast.subjects.filter(subject => !subject.excluded && !subject.semesterTypeExcluded).map(subject => ({
-    subjectId: subject.subjectId, subjectCode: subject.subjectCode, subjectName: subject.subjectName, creditHours: subject.creditHours, classType: subject.classType,
-    status: decided.get(subject.subjectId)?.status ?? 'PENDING', inForecast: true, run: subject,
-    notTaken: subject.breakdown ? subject.breakdown.inCurriculum - subject.breakdown.alreadyPassed : null, eligible: subject.supportedEligibleCount,
-  }));
+  const rows: SubjectRow[] = forecast.subjects.filter(subject => !subject.excluded && !subject.semesterTypeExcluded).map(subject => {
+    const decision = decided.get(subject.subjectId);
+    const status = decision?.status ?? 'PENDING';
+    const group: OfferingGroup = status === 'APPROVED' ? (decision?.group ?? null) : null;
+    const subjectCategory = subject.subjectCategory ?? decision?.subjectCategory ?? null;
+    const hasScheduledClass = (subject.hasScheduledClass ?? decision?.hasScheduledClass) !== false;
+    return {
+      subjectId: subject.subjectId, subjectCode: subject.subjectCode, subjectName: subject.subjectName, creditHours: subject.creditHours, classType: subject.classType,
+      status, group, effectiveGroup: status === 'APPROVED' ? effectiveOfferingGroup(group, maxSubjects) : null,
+      subjectCategory, isCore: isCoreSubjectCategory(subjectCategory), hasScheduledClass,
+      inForecast: true, run: subject,
+      notTaken: subject.breakdown ? subject.breakdown.inCurriculum - subject.breakdown.alreadyPassed : null, eligible: subject.supportedEligibleCount,
+    };
+  });
   const listed = new Set(rows.map(row => row.subjectId));
-  for (const decision of decisions) if (!listed.has(decision.subjectId)) rows.push({
-    subjectId: decision.subjectId, subjectCode: decision.subjectCode, subjectName: decision.subjectName, creditHours: decision.creditHours, classType: decision.classType,
-    status: decision.status, inForecast: false, run: null, notTaken: null, eligible: null,
-  });
+  for (const decision of decisions) if (!listed.has(decision.subjectId)) {
+    const group: OfferingGroup = decision.status === 'APPROVED' ? (decision.group ?? null) : null;
+    const subjectCategory = decision.subjectCategory ?? null;
+    rows.push({
+      subjectId: decision.subjectId, subjectCode: decision.subjectCode, subjectName: decision.subjectName, creditHours: decision.creditHours, classType: decision.classType,
+      status: decision.status, group, effectiveGroup: decision.status === 'APPROVED' ? effectiveOfferingGroup(group, maxSubjects) : null,
+      subjectCategory, isCore: isCoreSubjectCategory(subjectCategory), hasScheduledClass: decision.hasScheduledClass !== false,
+      inForecast: false, run: null, notTaken: null, eligible: null,
+    });
+  }
   // A requested subject missing from the forecast still gets a row, so its requests are visible (S4-P004-004).
-  for (const requested of requestCounts) if (!rows.some(row => row.subjectId === requested.subjectId)) rows.push({
-    subjectId: requested.subjectId, subjectCode: requested.subjectCode, subjectName: requested.subjectName, creditHours: requested.creditHours, classType: requested.classType,
-    status: 'PENDING', inForecast: false, run: null, notTaken: null, eligible: null,
-  });
+  for (const requested of requestCounts) if (!rows.some(row => row.subjectId === requested.subjectId)) {
+    const subjectCategory = requested.subjectCategory ?? null;
+    rows.push({
+      subjectId: requested.subjectId, subjectCode: requested.subjectCode, subjectName: requested.subjectName, creditHours: requested.creditHours, classType: requested.classType,
+      status: 'PENDING', group: null, effectiveGroup: null,
+      subjectCategory, isCore: isCoreSubjectCategory(subjectCategory), hasScheduledClass: requested.hasScheduledClass !== false,
+      inForecast: false, run: null, notTaken: null, eligible: null,
+    });
+  }
   return rows;
 }
 
 const studentsIcon = <svg className="coordinator-count-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>;
-const SORT_LABELS = { eligible: 'Eligible to take', name: 'Subject name', code: 'Subject code' } as const;
+const SORT_LABELS = { eligible: 'Eligible to take', group: 'Group', name: 'Subject name', code: 'Subject code' } as const;
 type SubjectSort = keyof typeof SORT_LABELS;
 interface SubjectFilters { q: string; type: string; status: string; sort: SubjectSort }
 const NO_FILTERS: SubjectFilters = { q: '', type: '', status: '', sort: 'eligible' };
-function matchesFilters(row: SubjectRow, { q, type, status }: SubjectFilters) {
+const isNotOffered = (row: SubjectRow, closed: boolean) => row.status === 'REMOVED' || (closed && row.status === 'PENDING');
+function matchesFilters(row: SubjectRow, { q, type, status }: SubjectFilters, closed: boolean) {
   const term = q.trim().toLowerCase();
   if (term && !row.subjectCode.toLowerCase().includes(term) && !row.subjectName.toLowerCase().includes(term)) return false;
   if (type && (row.classType ?? 'NONE') !== type) return false;
+  if (status === 'REMOVED') return isNotOffered(row, closed);
+  if (status === 'PENDING') return !closed && row.status === 'PENDING';
   if (status && row.status !== status) return false;
   return true;
 }
 const byName = (left: SubjectRow, right: SubjectRow) => left.subjectName.localeCompare(right.subjectName, undefined, { sensitivity: 'base' }) || left.subjectCode.localeCompare(right.subjectCode);
-/** Default order: most eligible students first (subjects outside the forecast last), then by name. */
-function sortRows(list: SubjectRow[], sort: SubjectSort) {
-  return [...list].sort((left, right) => sort === 'code' ? left.subjectCode.localeCompare(right.subjectCode)
-    : sort === 'name' ? byName(left, right) : ((right.eligible ?? -1) - (left.eligible ?? -1)) || byName(left, right));
+const groupSortRank = (row: SubjectRow): number => {
+  if (row.status !== 'APPROVED') return 99;
+  if (typeof row.effectiveGroup === 'number') return row.effectiveGroup;
+  if (row.effectiveGroup === 'NONE') return 20;
+  return 30; // Not set
+};
+/** Default order: active subjects first, Not offered always at the bottom (S4-P004-028); within each section, chosen sort applies. */
+function sortRows(list: SubjectRow[], sort: SubjectSort, closed: boolean) {
+  return [...list].sort((left, right) => {
+    const bucket = (isNotOffered(left, closed) ? 1 : 0) - (isNotOffered(right, closed) ? 1 : 0);
+    if (bucket !== 0) return bucket;
+    return sort === 'code' ? left.subjectCode.localeCompare(right.subjectCode)
+      : sort === 'name' ? byName(left, right)
+      : sort === 'group' ? (groupSortRank(left) - groupSortRank(right)) || byName(left, right)
+      : ((right.eligible ?? -1) - (left.eligible ?? -1)) || byName(left, right);
+  });
 }
 const SUBJECT_PAGE_SIZE = 20;
 const classTypeLabel = (classType: ClassType) => classType === 'LAB' ? 'Lab' : classType === 'LECTURE' ? 'Lecture' : 'Class type not set';
-const restoreIcon = <ActionIcon><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></ActionIcon>;
+const checkIcon = <svg className="coordinator-check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4.5 4.5L19 7"/></svg>;
+const chevronIcon = <svg className="coordinator-chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>;
 
 /**
- * A subject's decision (S4-P004-009): two toggle buttons, Approved and Not offered, applied at once. Pressing the pressed one
- * again sets the subject back to Pending (neither pressed).
+ * A subject's decision (S4-P004-009, S4-P004-027): Approve opens a non-clipped portal menu to pick Group 1..maxSubjects
+ * or No group (no class), or Back to pending when already approved. Not offered toggles REMOVED / PENDING.
  */
-function DecisionToggle({ row, saving, onDecide }: { row: SubjectRow; saving: boolean; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void }) {
-  // While a save runs the buttons are aria-disabled (not disabled), so keyboard focus stays where it was.
-  const button = (status: 'APPROVED' | 'REMOVED') => <button type="button" className={'coordinator-decision-option is-' + status.toLowerCase()} aria-pressed={row.status === status} aria-disabled={saving || undefined}
-    onClick={() => { if (!saving) onDecide(row, row.status === status ? 'PENDING' : status); }}>{status === 'APPROVED' && checkIcon}{statusLabels[status]}</button>;
-  return <div className="coordinator-decision" role="group" aria-label={`Decision for ${row.subjectCode}`}>{button('APPROVED')}{button('REMOVED')}</div>;
+function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
+  row: SubjectRow; maxSubjects: number; saving: boolean;
+  onDecide: (row: SubjectRow, status: OfferingDecisionStatus, group?: OfferingGroup) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
+  const groupCount = Math.max(0, Math.min(Math.floor(maxSubjects), MAX_OFFERING_GROUP));
+  const groups = row.hasScheduledClass ? Array.from({ length: groupCount }, (_, index) => index + 1) : [];
+
+  const closeMenu = (restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  const computeCoords = () => {
+    const el = triggerRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+    const menuWidth = Math.max(210, Math.round(rect.width));
+    const estimatedHeight = (groups.length + (row.status === 'APPROVED' ? 3 : 2)) * 42 + (!row.hasScheduledClass ? 28 : 0) + 16;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+    const top = openUp ? Math.max(12, rect.top - estimatedHeight - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
+    const left = Math.max(16, Math.min(rect.left, window.innerWidth - menuWidth - 16));
+    return { top, left, width: menuWidth };
+  };
+
+  useLayoutEffect(() => {
+    if (!open) { setCoords(null); return; }
+    setCoords(computeCoords());
+  }, [open, groupCount, row.status, row.hasScheduledClass]);
+
+  const mounted = open && coords !== null;
+  useEffect(() => {
+    if (!mounted) return;
+    const first = menuRef.current?.querySelector<HTMLButtonElement>('button[aria-checked="true"], button');
+    first?.focus({ preventScroll: true });
+  }, [mounted]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onViewportChange = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      const next = computeCoords();
+      if (!next) { setOpen(false); return; }
+      setCoords(prev => (prev && prev.top === next.top && prev.left === next.left && prev.width === next.width ? prev : next));
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
+    };
+  }, [open, groupCount, row.status, row.hasScheduledClass]);
+
+  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      setOpen(false);
+      return;
+    }
+    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(index + 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(index - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  }
+
+  const isApproved = row.status === 'APPROVED';
+  const isNotSet = isApproved && row.effectiveGroup === null;
+  const approveLabel = !isApproved ? 'Approve' : isNotSet ? 'Set group' : offeringGroupLabel(row.effectiveGroup, 'coordinator');
+  const approveClass = 'coordinator-decision-option is-approved' + (isNotSet ? ' is-not-set' : '');
+  const portalTarget = typeof document !== 'undefined' ? (document.querySelector('.admin-shell') ?? document.body) : null;
+
+  return <div className="coordinator-decision" role="group" aria-label={`Decision for ${row.subjectCode}`}>
+    <button
+      ref={triggerRef}
+      type="button"
+      className={approveClass}
+      data-approved={isApproved && !isNotSet ? 'true' : undefined}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={open ? menuId : undefined}
+      aria-disabled={saving || undefined}
+      onClick={() => { if (!saving) setOpen(value => !value); }}
+    >
+      {isApproved && !isNotSet && checkIcon}
+      <span>{approveLabel}</span>
+      {chevronIcon}
+    </button>
+    <button
+      type="button"
+      className="coordinator-decision-option is-removed"
+      aria-pressed={row.status === 'REMOVED'}
+      aria-disabled={saving || undefined}
+      onClick={() => { if (!saving) { setOpen(false); onDecide(row, row.status === 'REMOVED' ? 'PENDING' : 'REMOVED', null); } }}
+    >
+      {statusLabels.REMOVED}
+    </button>
+    {open && coords && portalTarget && createPortal(
+      <div
+        ref={menuRef}
+        id={menuId}
+        role="menu"
+        aria-label={`Choose group for ${row.subjectCode}`}
+        className="coordinator-group-menu"
+        style={{ top: `${coords.top}px`, left: `${coords.left}px`, minWidth: `${coords.width}px` }}
+        onKeyDown={onMenuKeyDown}
+      >
+        {!row.hasScheduledClass ? (
+          <div role="group" aria-label="No weekend class">
+            <p className="coordinator-group-menu-note" aria-hidden="true">No weekend class</p>
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={isApproved && row.effectiveGroup === 'NONE'}
+              className="coordinator-group-menu-item"
+              onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', 'NONE'); }}
+            >
+              <span className="coordinator-group-menu-check" aria-hidden="true">{isApproved && row.effectiveGroup === 'NONE' ? checkIcon : null}</span>
+              <span>No group (no class)</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            {groups.map(groupNo => {
+              const checked = isApproved && row.effectiveGroup === groupNo;
+              return <button
+                key={groupNo}
+                type="button"
+                role="menuitemradio"
+                aria-checked={checked}
+                className="coordinator-group-menu-item"
+                onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', groupNo); }}
+              >
+                <span className="coordinator-group-menu-check" aria-hidden="true">{checked ? checkIcon : null}</span>
+                <span>Group {groupNo}</span>
+              </button>;
+            })}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={isApproved && row.effectiveGroup === 'NONE'}
+              className="coordinator-group-menu-item"
+              onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', 'NONE'); }}
+            >
+              <span className="coordinator-group-menu-check" aria-hidden="true">{isApproved && row.effectiveGroup === 'NONE' ? checkIcon : null}</span>
+              <span>No group (no class)</span>
+            </button>
+          </>
+        )}
+        {isApproved && <>
+          <hr className="coordinator-group-menu-sep"/>
+          <button
+            type="button"
+            role="menuitem"
+            className="coordinator-group-menu-item is-pending"
+            onClick={() => { closeMenu(true); onDecide(row, 'PENDING', null); }}
+          >
+            <span className="coordinator-group-menu-check" aria-hidden="true"/>
+            <span>Back to pending</span>
+          </button>
+        </>}
+      </div>,
+      portalTarget,
+    )}
+  </div>;
 }
-const checkIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4.5 4.5L19 7"/></svg>;
+
 /** Read-only status: once selection has closed, a subject still Pending was never offered, so it shows as Not offered. */
-function StatusPill({ status, closed }: { status: OfferingDecisionStatus; closed: boolean }) {
+function StatusPill({ status, group, closed }: { status: OfferingDecisionStatus; group: OfferingGroup; closed: boolean }) {
   const shown = closed && status === 'PENDING' ? 'REMOVED' : status;
+  if (shown === 'APPROVED') {
+    const label = `Approved · ${offeringGroupLabel(group, 'coordinator')}`;
+    return <span className={'admin-pill ' + (group === null ? 'coordinator-pill-warning' : statusClass.APPROVED)}>{label}</span>;
+  }
   return <span className={'admin-pill ' + statusClass[shown]}>{statusLabels[shown]}</span>;
 }
 
@@ -97,21 +339,41 @@ function StatusPill({ status, closed }: { status: OfferingDecisionStatus; closed
  */
 interface Motion { leaving: number | null; arriving: number | null }
 const motionClass = (motion: Motion, row: SubjectRow) => row.subjectId === motion.leaving ? 'is-leaving' : row.subjectId === motion.arriving ? 'is-arriving' : '';
-/** Not offered subjects, beside the Subjects table: name and code only, with an add-back action (back to Pending) while decisions are editable. Always shown, empty or not (owner, S4-P004-010). */
-function RemovedSubjects({ rows, editable, onRestore, picked, requests, motion }: { motion: Motion; rows: SubjectRow[]; editable: boolean; onRestore: (row: SubjectRow) => void; picked?: string | null; requests: (row: SubjectRow) => ReactNode }) {
-  return <aside className="coordinator-removed" aria-labelledby="coordinator-removed-heading">
-    <h3 id="coordinator-removed-heading">Not offered <span className="admin-pill coordinator-pill-muted">{rows.length}</span></h3>
-    {rows.length === 0 ? <p className="coordinator-removed-empty">No subjects</p> : <div className="admin-table-scroll coordinator-table" role="region" aria-label="Not offered table" tabIndex={0}>
-      <table><thead><tr><th scope="col">Subject</th>{SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <th scope="col">Requests</th>}{editable && <th scope="col"><span className="admin-sr-only">Action</span></th>}</tr></thead>
-        <tbody>{rows.map(row => <tr key={row.subjectId} data-subject={row.subjectCode} aria-current={row.subjectCode === picked ? 'true' : undefined} className={[row.subjectCode === picked ? 'coordinator-removed-picked' : '', motionClass(motion, row)].filter(Boolean).join(' ') || undefined}>
-          <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span>{!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}</th>
-          {SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <td className="coordinator-requests-cell">{requests(row)}</td>}
-          {editable && <td><button type="button" className="coordinator-icon-button" aria-label={`Add back ${row.subjectCode}`} title="Add back" onClick={() => onRestore(row)}>{restoreIcon}</button></td>}
-        </tr>)}</tbody></table></div>}
-  </aside>;
+
+function GroupSummaryBar({ rows, maxSubjects, closed }: { rows: SubjectRow[]; maxSubjects: number; closed: boolean }) {
+  const summary = summarizeOfferingGroups(
+    rows.map(row => ({ status: row.status, group: row.effectiveGroup, subjectCategory: row.subjectCategory })),
+    maxSubjects,
+  );
+  return <div className="coordinator-group-summary-wrap">
+    {!closed && summary.notSetCount > 0 && <p className="coordinator-warning coordinator-not-set-banner" role="status">
+      {summary.notSetCount === 1 ? "1 subject needs a group. Students can't pick it yet." : `${summary.notSetCount} subjects need a group. Students can't pick them yet.`}
+    </p>}
+    <div className="coordinator-group-summary" role="region" aria-label="Group summary">
+      {summary.tiles.map(tile => <div
+        key={tile.groupNo}
+        data-group-tile={tile.groupNo}
+        className={'coordinator-group-tile' + (tile.muted ? ' is-muted' : tile.warning ? ' is-warning' : ' is-ok')}
+      >
+        <strong className="coordinator-group-tile-title">Group {tile.groupNo}</strong>
+        <span className="coordinator-group-tile-counts">{plural(tile.total, 'subject')} · {tile.coreCount} core</span>
+        {tile.warningText && <span className="coordinator-group-tile-warning">{tile.warningText}</span>}
+      </div>)}
+      <div className="coordinator-group-tile is-neutral" data-group-tile="NONE">
+        <strong className="coordinator-group-tile-title">No group</strong>
+        <span className="coordinator-group-tile-counts">{plural(summary.noGroupCount, 'subject')}</span>
+      </div>
+    </div>
+  </div>;
 }
 
-function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestCache, editable, closed, pickCounts, requestCounts, onDecide, onApproveAll, search, saving, motion }: { motion: Motion; saving: string | null; search?: { q: string; seq: number } | null; client: CoordinatorClient; scope: ForecastScope; rows: SubjectRow[]; studentCache: StudentListCache; pickerCache: PickerListCache; requestCache: RequestListCache; editable: boolean; closed: boolean; pickCounts: Map<number, number>; requestCounts: Map<number, number>; onDecide: (row: SubjectRow, status: OfferingDecisionStatus) => void; onApproveAll: (rows: SubjectRow[]) => void }) {
+function SubjectTable({ client, scope, rows, maxSubjects, studentCache, pickerCache, requestCache, editable, closed, pickCounts, requestCounts, onDecide, search, saving, motion }: {
+  motion: Motion; saving: string | null; search?: { q: string; seq: number } | null;
+  client: CoordinatorClient; scope: ForecastScope; rows: SubjectRow[]; maxSubjects: number;
+  studentCache: StudentListCache; pickerCache: PickerListCache; requestCache: RequestListCache;
+  editable: boolean; closed: boolean; pickCounts: Map<number, number>; requestCounts: Map<number, number>;
+  onDecide: (row: SubjectRow, status: OfferingDecisionStatus, group?: OfferingGroup) => void;
+}) {
   const [studentsFor, setStudentsFor] = useState<SubjectRow | null>(null), [pickersFor, setPickersFor] = useState<SubjectRow | null>(null), [requestsFor, setRequestsFor] = useState<SubjectRow | null>(null);
   const requestCell = (row: SubjectRow) => {
     const count = requestCounts.get(row.subjectId) ?? 0;
@@ -119,33 +381,26 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
       ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View requests for ${row.subjectCode}`} onClick={() => setRequestsFor(row)}><span className="coordinator-number">{count}</span></button>
       : <span className="coordinator-requests-none">—</span>;
   };
-  // Not offered subjects leave the main table and are listed beside it, where they can be added back. Once selection has closed,
-  // a subject still Pending was never offered, so it is listed there too and the count matches the chip (S4-P004-009 review).
-  const notOffered = (row: SubjectRow) => row.status === 'REMOVED' || (closed && row.status === 'PENDING');
-  const subjects = rows.filter(row => !notOffered(row)), removed = sortRows(rows.filter(notOffered), 'name');
+  // All subjects (including Not offered) stay in the main full-width table, with Not offered sorted at the bottom (S4-P004-028).
   const [filters, setFilters] = useState(NO_FILTERS), [requested, setPage] = useState(1), filtering = filters.q !== '' || filters.type !== '' || filters.status !== '';
-  const matching = sortRows(subjects.filter(row => matchesFilters(row, filters)), filters.sort);
-  // S4-P004-009: approve every pending subject the filters show (all pages), one request each.
-  const pendingShown = matching.filter(row => row.status === 'PENDING' && row.inForecast);
+  const matching = sortRows(rows.filter(row => matchesFilters(row, filters, closed)), filters.sort, closed);
   const pages = Math.max(1, Math.ceil(matching.length / SUBJECT_PAGE_SIZE)), page = Math.min(requested, pages);
   const change = (patch: Partial<SubjectFilters>) => { setFilters(current => ({ ...current, ...patch })); setPage(1); };
   const clear = () => { setFilters(current => ({ ...NO_FILTERS, sort: current.sort })); setPage(1); };
-  const [picked, setPicked] = useState<string | null>(null), removedCodes = removed.map(row => row.subjectCode);
   // A subject picked in the AI advice (S4-P004-001) becomes the table search, whatever page or filter was showing.
   useEffect(() => {
     if (!search) return;
-    // A Removed subject is not in the main table: highlight it in the Removed list instead (review).
-    if (removedCodes.includes(search.q)) {
-      setPicked(search.q);
-      document.querySelector(`.coordinator-removed tr[data-subject="${CSS.escape(search.q)}"]`)?.scrollIntoView({ block: 'center' });
-      return;
-    }
-    setPicked(null);
     setFilters(current => ({ ...NO_FILTERS, sort: current.sort, q: search.q })); setPage(1);
     document.getElementById('coordinator-subjects-heading')?.scrollIntoView({ block: 'start' });
   }, [search]); // runs once per pick
+  const summaryBar = <GroupSummaryBar rows={rows} maxSubjects={maxSubjects} closed={closed}/>;
   const toolbar = <TableToolbar label="Filter and sort subjects">
-    <SegmentedFilter label="Status" value={filters.status} onChange={status => change({ status })} options={[{ value: '', label: 'All' }, ...(closed ? [] : [{ value: 'PENDING', label: 'Pending' }]), { value: 'APPROVED', label: 'Approved' }]}/>
+    <SegmentedFilter label="Status" value={filters.status} onChange={status => change({ status })} options={[
+      { value: '', label: 'All' },
+      ...(closed ? [] : [{ value: 'PENDING', label: 'Pending' }]),
+      { value: 'APPROVED', label: 'Approved' },
+      { value: 'REMOVED', label: 'Not offered' },
+    ]}/>
     <FilterMenu groups={[
       { id: 'type', heading: 'Class type', value: filters.type, onChange: type => change({ type }), options: [{ value: 'LECTURE', label: 'Lecture' }, { value: 'LAB', label: 'Lab' }, { value: 'NONE', label: 'Not set' }] },
     ]}/>
@@ -153,24 +408,25 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
     <SearchField label="Search subjects" value={filters.q} placeholder="Search subject code or name" onChange={q => change({ q })}/>
     {filtering && <ClearFilters onClear={clear}/>}
   </TableToolbar>;
-  const bulk = editable && pendingShown.length > 0 && <div className="coordinator-bulk">
-    <button type="button" className="admin-button coordinator-approve-all" aria-disabled={saving !== null || undefined} onClick={() => { if (saving === null) onApproveAll(pendingShown); }}>{checkIcon}{saving ? `Approving ${saving}…` : `Approve ${pendingShown.length} pending`}</button></div>;
-  const side = <RemovedSubjects motion={motion} rows={removed} editable={editable} onRestore={row => onDecide(row, 'PENDING')} picked={picked} requests={requestCell}/>;
   const requestsDialog = requestsFor && <SubjectRequestsDialog client={client} scope={scope} subjectId={requestsFor.subjectId} subjectCode={requestsFor.subjectCode} editable={editable} approved={requestsFor.status === 'APPROVED'} cache={requestCache} onClose={() => setRequestsFor(null)}/>;
   const pickersDialog = pickersFor && <SubjectPickersDialog client={client} scope={scope} subjectId={pickersFor.subjectId} subjectCode={pickersFor.subjectCode} cache={pickerCache} onClose={() => setPickersFor(null)}/>;
   const studentsDialog = studentsFor && <SubjectStudentsDialog load={signal => client.getLiveSubjectStudents(scope, studentsFor.subjectId, signal)} cacheKey={String(studentsFor.subjectId)} subjectCode={studentsFor.subjectCode} expectedCounted={studentsFor.eligible ?? 0} cache={studentCache} onClose={() => setStudentsFor(null)}/>;
-  if (matching.length === 0) return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}<div className="admin-empty" role="status"><p>{subjects.length === 0 ? 'Every subject is set to not offered.' : 'No subjects match these filters.'}</p>{filtering && <button type="button" onClick={clear}>Clear filters</button>}</div></div>{side}{studentsDialog}{pickersDialog}{requestsDialog}</div>;
-  return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{toolbar}{bulk}<div className="admin-table-scroll coordinator-table coordinator-subjects coordinator-decisions" role="region" aria-label="Subjects table" aria-busy={saving !== null} tabIndex={0}>
+  if (matching.length === 0) return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{summaryBar}{toolbar}<div className="admin-empty" role="status"><p>No subjects match these filters.</p>{filtering && <button type="button" onClick={clear}>Clear filters</button>}</div></div>{studentsDialog}{pickersDialog}{requestsDialog}</div>;
+  return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{summaryBar}{toolbar}<div className="admin-table-scroll coordinator-table coordinator-subjects coordinator-decisions" role="region" aria-label="Subjects table" aria-busy={saving !== null} tabIndex={0}>
     <table><thead><tr><th scope="col">Subject</th><th scope="col"><Help label="Not taken yet" text={HELP.notTakenYet}/></th><th scope="col"><Help label="Eligible to take" text={HELP.eligible}/></th><th scope="col"><Help label="Decision" text={HELP.action}/></th>{SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <th scope="col">Requests</th>}{closed && <th scope="col"><Help label="Registered" text={HELP.picked}/></th>}</tr></thead>
-      <tbody>{matching.slice((page - 1) * SUBJECT_PAGE_SIZE, page * SUBJECT_PAGE_SIZE).map(row => <tr key={row.subjectId} data-subject={row.subjectCode} className={motionClass(motion, row)}>
-        <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span><span className="admin-audit-id">{classTypeLabel(row.classType)} · {row.creditHours} credit hours</span>
-          {!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}</th>
+      <tbody>{matching.slice((page - 1) * SUBJECT_PAGE_SIZE, page * SUBJECT_PAGE_SIZE).map(row => <tr key={row.subjectId} data-subject={row.subjectCode} className={[isNotOffered(row, closed) ? 'is-not-offered' : '', motionClass(motion, row)].filter(Boolean).join(' ') || undefined}>
+        <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span>
+          <div className="coordinator-subject-meta">
+            <span className={'admin-pill ' + (row.isCore ? 'coordinator-pill-info' : 'coordinator-pill-muted')}>{row.isCore ? 'Core' : 'Elective'}</span>
+            <span className="admin-audit-id">{classTypeLabel(row.classType)} · {row.creditHours} credit hours</span>
+            {!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}
+          </div></th>
         <td><CellLabel>Not taken yet</CellLabel><strong className="coordinator-number">{row.notTaken ?? '—'}</strong></td>
         <td><CellLabel>Eligible</CellLabel>{row.run
           ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View students for ${row.subjectCode}`} title="View students" onClick={() => setStudentsFor(row)}>
             <span className="coordinator-number">{row.eligible ?? 0}</span>{studentsIcon}</button>
           : <strong className="coordinator-number">{row.eligible ?? '—'}</strong>}</td>
-        <td className="coordinator-decision-cell">{editable ? <DecisionToggle row={row} saving={saving !== null} onDecide={onDecide}/> : <StatusPill status={row.status} closed={closed}/>}</td>
+        <td className="coordinator-decision-cell">{editable ? <DecisionToggle row={row} maxSubjects={maxSubjects} saving={saving !== null} onDecide={onDecide}/> : <StatusPill status={row.status} group={row.effectiveGroup} closed={closed}/>}</td>
         {SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <td className="coordinator-requests-cell">{requestCell(row)}</td>}
         {closed && <td className="coordinator-picked-cell"><CellLabel>Registered</CellLabel>{row.status === 'APPROVED'
           ? <><strong className="coordinator-number">{pickCounts.get(row.subjectId) ?? 0}</strong>
@@ -178,19 +434,20 @@ function SubjectTable({ client, scope, rows, studentCache, pickerCache, requestC
           : <strong className="coordinator-number">—</strong>}</td>}
       </tr>)}</tbody></table>
   </div>
-  {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${subjects.length}` : matching.length} subjects · Page {page} of {pages}</span><PagerButtons page={page} pages={pages} onPage={setPage}/></div>}</div>{side}{studentsDialog}{pickersDialog}{requestsDialog}</div>;
+  {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${rows.length}` : matching.length} subjects · Page {page} of {pages}</span><PagerButtons page={page} pages={pages} onPage={setPage}/></div>}</div>{studentsDialog}{pickersDialog}{requestsDialog}</div>;
 }
 
-/** Audit history, collapsed until opened (S4-P004-013). */
-function AuditTable({ audit }: { audit: ReturnType<typeof usePagedList<OfferingDecisionAuditEntry>> }) {
+/** Audit history, collapsed until opened (S4-P004-013, S4-P004-027). Shared by Offering Forecast and Offering History. */
+export function AuditTable({ audit }: { audit: ReturnType<typeof usePagedList<OfferingDecisionAuditEntry>> }) {
   const [open, setOpen] = useState(false);
-  return <section className={'admin-card coordinator-audit' + (open ? ' is-open' : '')} aria-labelledby="coordinator-audit-heading">
-    <h2 id="coordinator-audit-heading" className="coordinator-audit-heading"><button type="button" aria-expanded={open} aria-controls={open ? 'coordinator-audit-body' : undefined} onClick={() => setOpen(value => !value)}>
+  const headingId = useId(), bodyId = useId();
+  return <section className={'admin-card coordinator-audit' + (open ? ' is-open' : '')} aria-labelledby={headingId}>
+    <h2 id={headingId} className="coordinator-audit-heading"><button type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => setOpen(value => !value)}>
       Audit history<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button></h2>
-    {open && <div id="coordinator-audit-body"><Panel error={audit.error} retry={audit.retry} label="audit history">{audit.data && (audit.items.length === 0 ? <p className="admin-empty">No decisions recorded yet.</p> :
+    {open && <div id={bodyId}><Panel error={audit.error} retry={audit.retry} label="audit history">{audit.data && (audit.items.length === 0 ? <p className="admin-empty">No decisions recorded yet.</p> :
       <><div className="admin-table-scroll coordinator-table" role="region" aria-label="Audit history table" tabIndex={0}>
         <table><thead><tr><th scope="col">When</th><th scope="col">Change</th><th scope="col">Subject</th><th scope="col">By</th></tr></thead>
-          <tbody>{audit.items.map(entry => <tr key={entry.auditId}><td>{when(entry.recordedAt)}</td><td>{statusLabels[entry.beforeStatus]} → {statusLabels[entry.afterStatus]}</td>
+          <tbody>{audit.items.map(entry => <tr key={entry.auditId}><td>{when(entry.recordedAt)}</td><td>{formatDecisionAuditChange(entry)}</td>
             <th scope="row"><strong>{entry.subjectName}</strong><span className="coordinator-subject-code">{entry.subjectCode}</span></th><td className="admin-actor">{entry.recordedBy}{entry.recordedByAdmin ? ' · Admin' : ''}</td></tr>)}</tbody></table></div>
         {audit.loadMoreError && <p className="admin-form-error" role="alert">{audit.loadMoreError}</p>}
         <LoadMore cursor={audit.cursor} busy={audit.loadingMore} onMore={() => void audit.more()} label="Load older entries"/></>)}
@@ -233,29 +490,45 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   const audit = usePagedList<OfferingDecisionAuditEntry>(signal => client.listDecisionAudit(scope, { limit: 20 }, signal), cursor => client.listDecisionAudit(scope, { limit: 20, cursor }), 'decision-audit|' + scopeKey);
   const studentCache = useRef<StudentListCache>(new Map()), pickerCache = useRef<PickerListCache>(new Map()), requestCache = useRef<RequestListCache>(new Map()), busy = useRef(false);
   const [adviceSearch, setAdviceSearch] = useState<{ q: string; seq: number } | null>(null);
-  /** Null when idle; '' while one decision saves; "3/12" during Approve all (S4-P004-009 review). */
   const [saving, setSaving] = useState<string | null>(null);
   const [motion, setMotion] = useState<Motion>({ leaving: null, arriving: null }), arrivalTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(arrivalTimer.current), []);
-  type Confirm = { kind: 'withdraw'; row: SubjectRow; status: OfferingDecisionStatus; picks: number } | { kind: 'bulk'; rows: SubjectRow[] };
+  type Confirm =
+    | { kind: 'withdraw'; row: SubjectRow; status: OfferingDecisionStatus; picks: number }
+    | { kind: 'move'; row: SubjectRow; targetGroup: number | 'NONE'; impact: MoveImpact };
   const [confirming, setConfirming] = useState<Confirm | null>(null);
   const pickCountOf = (subjectId: number) => decisions.data?.pickCounts.find(item => item.subjectId === subjectId)?.pickCount ?? 0;
-  /** While selection is open, taking away an approved subject that students picked withdraws their picks: ask first. */
-  function request(row: SubjectRow, status: OfferingDecisionStatus) {
+
+  /** Ask before withdrawing a registered subject while open, or before moving an approved subject that students registered. */
+  async function request(row: SubjectRow, status: OfferingDecisionStatus, group: OfferingGroup = null) {
     const picks = pickCountOf(row.subjectId);
-    if (decisions.data?.phase === 'OPEN' && row.status === 'APPROVED' && status !== 'APPROVED' && picks > 0) setConfirming({ kind: 'withdraw', row, status, picks });
-    else void decide(row, status);
-  }
-  function requestAll(list: SubjectRow[]) {
-    if (list.length > 1) setConfirming({ kind: 'bulk', rows: list });
-    else if (list[0]) void decide(list[0], 'APPROVED');
+    if (decisions.data?.phase === 'OPEN' && row.status === 'APPROVED' && status !== 'APPROVED' && picks > 0) {
+      setConfirming({ kind: 'withdraw', row, status, picks });
+      return;
+    }
+    if (row.status === 'APPROVED' && status === 'APPROVED' && group !== null) {
+      if (row.effectiveGroup === group) return;
+      if (picks > 0) {
+        if (busy.current) return;
+        busy.current = true; setSaving('');
+        try {
+          const impact = await client.getMoveImpact(scope, row.subjectId, group);
+          setConfirming({ kind: 'move', row, targetGroup: group, impact });
+        } catch (error) {
+          notify(errorText(error), 'danger');
+        } finally { busy.current = false; setSaving(null); }
+        return;
+      }
+    }
+    void decide(row, status, group);
   }
   const live = forecast.data, set = decisions.data;
+  const maxSubjects = set?.semester.maxSubjects ?? DEFAULT_MAX_GROUPS;
   // Student and picker lists hold personal data: memory only, dropped when the scope changes or the page is left (Refresh clears them too).
   useEffect(() => { const students = studentCache.current, pickers = pickerCache.current, requests = requestCache.current; students.clear(); pickers.clear(); requests.clear(); return () => { students.clear(); pickers.clear(); requests.clear(); }; }, [scopeKey]);
 
-  /** One click applies the change: no dialog, no reason. A toast confirms it; a stale or locked answer reloads the decisions. */
-  async function decide(row: SubjectRow, status: OfferingDecisionStatus) {
+  /** Applies one decision or group move; a toast confirms it and a stale or locked answer reloads decisions. */
+  async function decide(row: SubjectRow, status: OfferingDecisionStatus, group: OfferingGroup = null) {
     if (busy.current) return;
     busy.current = true; setSaving('');
     // Moving between the table and the Not offered list: animate the row out now and in after the reload.
@@ -263,7 +536,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     if (moves) setMotion({ leaving: row.subjectId, arriving: null });
     let arrived = false;
     try {
-      const outcome = await save(row, status);
+      const outcome = await save(row, status, group);
       if (outcome) {
         await Promise.all([decisions.reload(), audit.refresh()]);
         // Only a saved move animates in; a stale or locked answer shows the other session's state without motion (review).
@@ -271,31 +544,40 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       }
     } finally { busy.current = false; setSaving(null); if (!arrived) setMotion({ leaving: null, arriving: null }); }
   }
-  /** Approves the given pending subjects one by one (S4-P004-009), stopping at the first failure; one reload at the end. */
-  async function approveAll(list: SubjectRow[]) {
-    if (busy.current) return;
-    busy.current = true;
-    let done = 0;
+  /** One decision; false when it failed in a way that needs no reload. */
+  async function save(row: SubjectRow, status: OfferingDecisionStatus, group: OfferingGroup): Promise<'saved' | 'reload' | false> {
     try {
-      for (const row of list) { setSaving(`${done + 1}/${list.length}`); if (await save(row, 'APPROVED', true) !== 'saved') break; done++; }
-      if (done > 0) notify(`${plural(done, 'subject')} approved.`);
-      await Promise.all([decisions.reload(), audit.refresh()]);
-    } finally { busy.current = false; setSaving(null); }
-  }
-  /** One decision; false when it failed in a way that needs no reload. `quiet` skips the success toast (bulk approval). */
-  async function save(row: SubjectRow, status: OfferingDecisionStatus, quiet = false): Promise<'saved' | 'reload' | false> {
-    try {
-      const result = await client.decide({ scope, subjectId: row.subjectId, status, expectedStatus: row.status, importBatchId: null });
-      // While selection is open, taking an approved subject away withdraws it from the students who picked it.
-      if (quiet) return 'saved';
-      if (result.phase === 'OPEN' && result.beforeStatus === 'APPROVED' && result.afterStatus !== 'APPROVED') notify(result.affectedPicks > 0 ? `${row.subjectCode} withdrawn. ${plural(result.affectedPicks, 'student')} who registered it will see a note.` : `${row.subjectCode} withdrawn.`);
-      else if (result.beforeStatus !== result.afterStatus) notify(result.afterStatus === 'APPROVED' ? `${row.subjectCode} approved.` : result.afterStatus === 'REMOVED' ? `${row.subjectCode} not offered.`
-        : result.beforeStatus === 'REMOVED' ? `${row.subjectCode} added back.` : `${row.subjectCode} set back to pending.`);
+      const result = await client.decide({
+        scope, subjectId: row.subjectId, status, expectedStatus: row.status,
+        group: status === 'APPROVED' ? group : null,
+        expectedGroup: row.status === 'APPROVED' ? row.effectiveGroup : null,
+        importBatchId: null,
+      });
+      // While selection is open, taking an approved subject away withdraws it from the students who registered it.
+      if (result.phase === 'OPEN' && result.beforeStatus === 'APPROVED' && result.afterStatus !== 'APPROVED') {
+        notify(result.affectedPicks > 0 ? `${row.subjectCode} withdrawn. ${plural(result.affectedPicks, 'student')} who registered it will see a note.` : `${row.subjectCode} withdrawn.`);
+      } else if (result.beforeStatus === 'APPROVED' && result.afterStatus === 'APPROVED' && result.beforeGroup !== result.afterGroup) {
+        const targetLabel = offeringGroupLabel(result.afterGroup ?? group, 'coordinator');
+        const clashes = result.clashingStudents ?? 0;
+        if (clashes > 0) {
+          notify(
+            `${row.subjectCode} moved to ${targetLabel}. ${plural(clashes, 'student')} now ${clashes === 1 ? 'has' : 'have'} a clash.`,
+            'warning',
+            { label: 'Student Registrations', href: scopeHref('/coordinator/student-picks', scope) },
+          );
+        } else {
+          notify(`${row.subjectCode} moved to ${targetLabel}.`, 'success');
+        }
+      } else if (result.beforeStatus !== result.afterStatus) {
+        notify(result.afterStatus === 'APPROVED' ? `${row.subjectCode} approved (${offeringGroupLabel(result.afterGroup ?? group, 'coordinator')}).`
+          : result.afterStatus === 'REMOVED' ? `${row.subjectCode} not offered.`
+          : result.beforeStatus === 'REMOVED' ? `${row.subjectCode} added back.` : `${row.subjectCode} set back to pending.`);
+      }
     } catch (error) {
       if (error instanceof CoordinatorApiError && error.code === 'DECISION_STALE') notify('This subject was changed by someone else; reloaded.', 'warning');
       else if (error instanceof CoordinatorApiError && ['SEMESTER_READ_ONLY', 'SELECTION_CLOSED'].includes(error.code)) notify(error.message, 'warning');
       else { notify(errorText(error), 'danger'); return false; }
-      return 'reload'; // stale or locked: stop a bulk run; the caller reloads
+      return 'reload';
     }
     return 'saved';
   }
@@ -303,11 +585,11 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
 
   // The server forecasts the next Normal semester at the time of the read; decisions use the semester the page opened with.
   const shifted = live !== undefined && live !== null && live.targetSemesterId !== scope.targetSemesterId;
-  const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_COORDINATOR_VISIBLE ? set.requestCounts : []) : null;
+  const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_COORDINATOR_VISIBLE ? set.requestCounts : [], maxSubjects) : null;
   // S4-P004-012 (owner): AI advice sits above the one card (scope, state and subjects) and only once the table has subjects.
   return <>
     {coordinatorAdviceEnabled() && set?.editable && rows && rows.length > 0 && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
-      decide={subjectId => { const row = rows?.find(item => item.subjectId === subjectId); return row ? <DecisionToggle row={row} saving={saving !== null} onDecide={request}/> : null; }}/>}
+      decide={subjectId => { const row = rows?.find(item => item.subjectId === subjectId); return row ? <DecisionToggle row={row} maxSubjects={maxSubjects} saving={saving !== null} onDecide={request}/> : null; }}/>}
     <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
       <div className="coordinator-forecast-scope">{scopeFields}</div>
       {set && rows && live && <div className="coordinator-forecast-state"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
@@ -317,16 +599,16 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       <Panel error={forecast.error ?? decisions.error} retry={() => { forecast.retry(); decisions.retry(); }} label="forecast">{rows && live && set && <>
         {live.studentsInScope === 0 && <p className="admin-empty">No students in this programme and learning centre yet.</p>}
         {rows.length === 0 ? live.studentsInScope > 0 && <p className="admin-empty">No subjects are forecast for this scope.</p>
-        : <SubjectTable client={client} scope={scope} rows={rows} studentCache={studentCache.current} pickerCache={pickerCache.current} requestCache={requestCache.current} editable={set.editable} closed={set.phase === 'CLOSED'} pickCounts={new Map(set.pickCounts.map(item => [item.subjectId, item.pickCount]))} requestCounts={new Map(set.requestCounts.map(item => [item.subjectId, item.requestCount]))} onDecide={request} onApproveAll={requestAll} saving={saving} search={adviceSearch} motion={motion}/>}</>}
+        : <SubjectTable client={client} scope={scope} rows={rows} maxSubjects={maxSubjects} studentCache={studentCache.current} pickerCache={pickerCache.current} requestCache={requestCache.current} editable={set.editable} closed={set.phase === 'CLOSED'} pickCounts={new Map(set.pickCounts.map(item => [item.subjectId, item.pickCount]))} requestCounts={new Map(set.requestCounts.map(item => [item.subjectId, item.requestCount]))} onDecide={request} saving={saving} search={adviceSearch} motion={motion}/>}</>}
       </Panel>
     </section>
     <AuditTable audit={audit}/>
     {confirming?.kind === 'withdraw' && <ActionDialog title={`Withdraw ${confirming.row.subjectCode}?`} confirmLabel="Withdraw" danger reasonLabel={null}
       description={`${plural(confirming.picks, 'student')} registered it. They will see a note.`} onCancel={() => setConfirming(null)}
-      onSubmit={async () => { const { row, status } = confirming; setConfirming(null); await decide(row, status); }}/>}
-    {confirming?.kind === 'bulk' && <ActionDialog title={`Approve ${confirming.rows.length} subjects?`} confirmLabel="Approve" reasonLabel={null}
-      description={decisions.data?.phase === 'OPEN' ? 'Students can pick them straight away.' : confirming.rows.map(row => row.subjectCode).join(', ')} onCancel={() => setConfirming(null)}
-      onSubmit={async () => { const { rows } = confirming; setConfirming(null); await approveAll(rows); }}/>}
+      onSubmit={async () => { const { row, status } = confirming; setConfirming(null); await decide(row, status, null); }}/>}
+    {confirming?.kind === 'move' && <ActionDialog title={`Move ${confirming.row.subjectCode} to ${offeringGroupLabel(confirming.targetGroup, 'coordinator')}?`} confirmLabel="Move" reasonLabel={null}
+      description={`${plural(confirming.impact.pickedCount, 'student')} registered it. ${confirming.impact.clashingStudents > 0 ? `${confirming.impact.clashingStudents} will have a clash.` : 'No student will have a clash.'}`} onCancel={() => setConfirming(null)}
+      onSubmit={async () => { const { row, targetGroup } = confirming; setConfirming(null); await decide(row, 'APPROVED', targetGroup); }}/>}
     <ToastStack toasts={toasts} onDismiss={dismissToast} onExitAnimationEnd={onToastAnimationEnd}/>
   </>;
 }

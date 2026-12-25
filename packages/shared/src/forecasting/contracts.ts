@@ -43,6 +43,8 @@ export interface SemesterOption {
   semesterId: Int32Id; academicYear: string; semesterNumber: 1 | 2 | 3;
   /** Admin-set Normal or Short type; coordinators skip Short semesters (S3-P004-031). Absent means Normal. */
   semesterType?: 'NORMAL' | 'SHORT';
+  /** Admin-set semester pick limits; maxSubjects also sets the upper bound for offering groups (S4-P004-027). */
+  maxSubjects?: number; maxCredits?: number;
   /** Admin-set selection window (UTC ISO); null when not scheduled. */
   selectionOpensAt?: string | null; selectionClosesAt?: string | null;
 }
@@ -65,7 +67,10 @@ export interface ForecastSubjectOption {
   subjectName: string;
   creditHours: number;
   classType: ClassType;
+  subjectCategory?: string | null;
   includeInOfferingForecast: boolean;
+  /** False when the subject has no scheduled weekend class (locks offering approval to No group; S4-P004-028). */
+  hasScheduledClass?: boolean;
   exclusionReason: string | null;
   prerequisiteLinks: SubjectPrerequisiteLink[];
   conditionalPrerequisites: ConditionalPrerequisiteAvailability;

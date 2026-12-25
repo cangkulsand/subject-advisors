@@ -7,8 +7,9 @@ import type {
   SystemSnapshotRequest,
 } from '../../../../../packages/shared/src/forecasting/contracts';
 import type {
-  DecideOfferingRequest, DecideOfferingResult, DecisionPickers, OfferingDecisionAuditEntry, OfferingDecisionSet, SubjectRequestList, SubjectRequestReply, RequestReplyInput,
+  DecideOfferingRequest, DecideOfferingResult, DecisionPickers, MoveImpact, OfferingDecisionAuditEntry, OfferingDecisionSet, SubjectRequestList, SubjectRequestReply, RequestReplyInput,
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import { MAX_OFFERING_GROUP } from '../../../../../packages/shared/src/offerings/groups';
 import type { StudentPicksList } from '../../../../../packages/shared/src/forecasting/student-picks';
 import type {
   ForecastRunDetail, GenerateRunRequest, RunSubjectStudents,
@@ -55,8 +56,10 @@ export interface CoordinatorClient {
   getLiveSubjectStudents(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<LiveSubjectStudents>;
   /** Decisions (Approved / Removed; no row is Pending) of one scope, with the selection phase of its semester. */
   getDecisions(scope: ForecastScope, signal?: AbortSignal): Promise<OfferingDecisionSet>;
-  /** One click, no reason: sets a subject to Pending, Approved or Removed. 409 DECISION_STALE when the stored status differs from `expectedStatus`. */
+  /** One click, no reason: sets a subject to Pending, Approved (with group) or Removed. 409 DECISION_STALE when stored status or group differs. */
   decide(input: DecideOfferingRequest): Promise<DecideOfferingResult>;
+  /** Dry-run count of registered students and potential clashes before moving an approved subject to a group (S4-P004-027). */
+  getMoveImpact(scope: ForecastScope, subjectId: number, group: number | 'NONE', signal?: AbortSignal): Promise<MoveImpact>;
   listDecisionAudit(scope: ForecastScope, page?: PageQuery, signal?: AbortSignal): Promise<Paginated<OfferingDecisionAuditEntry>>;
   /** Students who picked one decided subject (personal data, served no-store); 404 OFFERING_DECISION_NOT_FOUND when the subject has no decision. */
   getPickers(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<DecisionPickers>;
@@ -104,15 +107,38 @@ function offeringAdvice(value: unknown) {
 }
 function liveSubjectStudents(value: unknown) { requireKeys(value, ['subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as LiveSubjectStudents; }
 function subjectStudents(value: unknown) { requireKeys(value, ['forecastRunId', 'subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as RunSubjectStudents; }
+function checkOptionalGroup(value: unknown) {
+  if (value === undefined || value === null || value === 'NONE') return;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_OFFERING_GROUP) return;
+  invalid();
+}
+function checkAssignedGroup(value: unknown) {
+  if (value === 'NONE') return;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_OFFERING_GROUP) return;
+  invalid();
+}
 function decisionSet(value: unknown) {
   const item = requireKeys(value, [], ['phase', 'asOf'], ['decisions', 'pickCounts', 'requestCounts']);
   object(item.scope); object(item.semester);
   if (typeof item.editable !== 'boolean') invalid();
+  for (const decision of item.decisions as unknown[]) {
+    const row = object(decision);
+    checkOptionalGroup(row.group);
+  }
   return item as unknown as OfferingDecisionSet;
 }
 function decideResult(value: unknown) {
   const item = requireKeys(value, ['subjectId', 'affectedPicks'], ['beforeStatus', 'afterStatus', 'phase'], []);
+  checkOptionalGroup(item.beforeGroup);
+  checkOptionalGroup(item.afterGroup);
+  if (item.clashingStudents !== undefined && (typeof item.clashingStudents !== 'number' || !Number.isInteger(item.clashingStudents) || item.clashingStudents < 0)) invalid();
   return item as unknown as DecideOfferingResult;
+}
+function moveImpact(value: unknown) {
+  const item = requireKeys(value, ['subjectId', 'pickedCount', 'clashingStudents'], ['subjectCode'], []);
+  object(item.scope);
+  checkAssignedGroup(item.group);
+  return item as unknown as MoveImpact;
 }
 function studentPicksList(value: unknown) {
   const item = requireKeys(value, [], ['asOf', 'phase'], ['students']);
@@ -121,7 +147,10 @@ function studentPicksList(value: unknown) {
   if (item.limits !== null) requireKeys(item.limits, ['maxSubjects', 'maxCredits'], [], []);
   for (const student of item.students as unknown[]) {
     const row = requireKeys(student, ['studentId'], ['studentName'], ['picks']);
-    for (const pick of row.picks as unknown[]) requireKeys(pick, ['subjectId', 'creditHours'], ['subjectCode', 'subjectName'], []);
+    for (const pick of row.picks as unknown[]) {
+      const p = requireKeys(pick, ['subjectId', 'creditHours'], ['subjectCode', 'subjectName'], []);
+      checkOptionalGroup(p.group);
+    }
   }
   return item as unknown as StudentPicksList;
 }
@@ -129,7 +158,10 @@ function decisionPickers(value: unknown) {
   const item = requireKeys(value, ['subjectId', 'pickCount'], ['subjectCode', 'subjectName'], ['pickers']);
   object(item.scope);
   if (typeof item.emailsAvailable !== 'boolean') invalid();
-  for (const picker of item.pickers as unknown[]) requireKeys(picker, ['studentId'], ['studentName'], []);
+  for (const picker of item.pickers as unknown[]) {
+    const p = requireKeys(picker, ['studentId'], ['studentName'], []);
+    if (p.clash !== undefined && typeof p.clash !== 'boolean') invalid();
+  }
   return item as unknown as DecisionPickers;
 }
 function requestList(value: unknown) {
@@ -267,10 +299,20 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     getLiveSubjectStudents: async (scope, subjectId, signal) => liveSubjectStudents((await request(prefix + 'forecast-live/subjects/' + subjectId + '/students' + liveQuery(scope), { method: 'GET' }, signal)).data),
     getDecisions: async (scope, signal) => decisionSet((await request(prefix + 'offering-decisions' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     decide: async input => {
-      const body: DecideOfferingRequest = { scope: plainScope(input.scope), subjectId: input.subjectId, status: input.status, expectedStatus: input.expectedStatus, importBatchId: input.importBatchId };
+      const body: DecideOfferingRequest = {
+        scope: plainScope(input.scope), subjectId: input.subjectId, status: input.status, expectedStatus: input.expectedStatus,
+        group: input.group ?? null, expectedGroup: input.expectedGroup ?? null, importBatchId: input.importBatchId,
+      };
       return decideResult((await request(prefix + 'offering-decisions', { method: 'POST', headers: jsonHeaders(), body: json(body) })).data);
     },
-    listDecisionAudit: async (scope, paging, signal) => page<OfferingDecisionAuditEntry>((await request(prefix + 'offering-decisions/audit' + scopeQuery(scope, paging), { method: 'GET' }, signal)).data, item => requireKeys(item, ['auditId'], ['beforeStatus', 'afterStatus', 'recordedAt'], [])),
+    getMoveImpact: async (scope, subjectId, group, signal) => moveImpact((await request(prefix + 'offering-decisions/' + subjectId + '/move-impact' + query({
+      programmeId: scope.programmeId, learningCentreId: scope.learningCentreId, targetSemesterId: scope.targetSemesterId, group,
+    }), { method: 'GET' }, signal)).data),
+    listDecisionAudit: async (scope, paging, signal) => page<OfferingDecisionAuditEntry>((await request(prefix + 'offering-decisions/audit' + scopeQuery(scope, paging), { method: 'GET' }, signal)).data, item => {
+      const entry = requireKeys(item, ['auditId'], ['beforeStatus', 'afterStatus', 'recordedAt'], []);
+      checkOptionalGroup(entry.beforeGroup);
+      checkOptionalGroup(entry.afterGroup);
+    }),
     getPickers: async (scope, subjectId, signal) => decisionPickers((await request(prefix + 'offering-decisions/' + subjectId + '/pickers' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     getStudentPicks: async (scope, signal) => studentPicksList((await request(prefix + 'offering-decisions/students' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     getRequests: async (scope, subjectId, signal) => requestList((await request(prefix + 'offering-decisions/' + subjectId + '/requests' + scopeQuery(scope), { method: 'GET' }, signal)).data),

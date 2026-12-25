@@ -1,7 +1,7 @@
 import { SearchField, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { useEffect, useRef, useState } from 'react';
 import type { OfferingPageData, OfferingSubject, OfferingsClient, OfferingWindow, OfferingWindowStatus } from '../../../../../packages/shared/src/offerings/offerings';
-import { pickLimitMessage } from '../../../../../packages/shared/src/offerings/offerings';
+import { applyStudentGroupPick, clashingGroups, offeringGroupLabel, type OfferingGroup, type StudentGroupPickSubject } from '../../../../../packages/shared/src/offerings/groups';
 import { evaluateOfferingEligibility, OFFERING_ELIGIBILITY_LABELS, type OfferingEligibility } from '../../../../../packages/shared/src/offerings/eligibility';
 import { selectionPhase } from '../../../../../packages/shared/src/forecasting/selection-window';
 import { OfferingApiError } from './client';
@@ -26,6 +26,23 @@ function errorMessage(error: unknown): string {
 function historyLabel(subject: OfferingSubject, data: OfferingPageData): string {
   const state = offeringHistoryState(subject, data.academicHistory);
   return state === 'taken' ? 'Taken' : state === 'exempted' ? 'Exempted' : state === 'ambiguous' ? 'History ambiguous' : state === 'unknown' ? 'History unknown' : 'Remaining';
+}
+/** Legacy demo/test fixtures without a group field behave as No class checkboxes; explicit null is Not set. */
+function subjectGroupOf(subject: OfferingSubject): OfferingGroup {
+  return subject.group === undefined ? 'NONE' : subject.group;
+}
+function SelectionTotals({ count, credits, limits }: {
+  count: number; credits: number; limits: OfferingPageData['limits'];
+}) {
+  return <div className="offerings-totals">
+    {[{ label: 'Subjects', value: count, max: limits?.maxSubjects },
+      { label: 'Credits', value: credits, max: limits?.maxCredits }].map(({ label, value, max }) =>
+      <div key={label}>
+        <div>{label} <strong>{value}{max != null && <>/{max}</>}</strong></div>
+        {max != null && max > 0 && <meter aria-label={label} min={0} max={max} value={value}
+          aria-valuetext={value + ' of ' + max + ' ' + label.toLowerCase()} />}
+      </div>)}
+  </div>;
 }
 
 function formatWhen(iso: string): string {
@@ -70,24 +87,30 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   const [query, setQuery] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [limitMessage, setLimitMessage] = useState('');
+  const [clashNotice, setClashNotice] = useState<string | null>(null);
   const now = useNow();
   const reloadedOpening = useRef<string | null>(null);
   const { toasts, notify, dismissToast, onToastAnimationEnd } = useToastNotifications();
   const heading = useRef<HTMLHeadingElement>(null);
   const errorPanel = useRef<HTMLDivElement>(null);
-  const summaryPanel = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setLoading(true); setLoadError(null); setSaveError('');
+    setLoading(true); setLoadError(null); setSaveError(''); setClashNotice(null);
     client.load(undefined, controller.signal).then(result => {
       if (!active) return;
       setData(result);
       const persistedIds = result.selection?.curriculumSubjectIds ?? [];
       setDraft(persistedIds);
       setHasSavedList(persistedIds.length > 0);
-      setMode(persistedIds.length > 0 ? 'saved' : 'select'); setConfirmed(false); setLoading(false);
+      const persistedClashes = clashingGroups(
+        result.subjects
+          .filter(item => persistedIds.includes(item.curriculumSubjectId))
+          .map(item => ({ group: subjectGroupOf(item) })),
+      );
+      setMode(persistedIds.length > 0 && persistedClashes.size === 0 ? 'saved' : 'select');
+      setConfirmed(false); setLoading(false);
     }, error => {
       if (active) { setLoadError(error); setLoading(false); }
     });
@@ -99,7 +122,8 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   const mode = closed ? 'saved' : modeState;
   const limits = data?.limits;
   const saved = data?.selection?.curriculumSubjectIds ?? [];
-  const dirty = !sameSet(draft, saved);
+  const displayedIds = mode === 'saved' ? saved : draft;
+  const dirty = !closed && !sameSet(draft, saved);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -107,7 +131,14 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     window.addEventListener('beforeunload', warn);
     return () => { release(); window.removeEventListener('beforeunload', warn); };
   }, [dirty]);
-  useEffect(() => { if (mode !== 'select') heading.current?.focus(); }, [mode]);
+  const previousMode = useRef<typeof mode | null>(null);
+  useEffect(() => {
+    // Initial loads and advice actions keep their own focus.
+    if (previousMode.current && previousMode.current !== mode && !document.activeElement?.closest('.offerings-advice')) {
+      heading.current?.focus();
+    }
+    previousMode.current = loading ? null : mode;
+  }, [mode, loading]);
   // The opening time passed while a NOT_OPEN snapshot was cached: fetch the approved subjects once.
   useEffect(() => {
     const opensAt = data?.window?.selectionOpensAt ?? null;
@@ -117,26 +148,43 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   }, [client, data, status]);
   useEffect(() => { if (saveError || loadError) errorPanel.current?.focus(); }, [saveError, loadError]);
 
-  function cancel() {
-    setDraft([...saved]); setMode(hasSavedList ? 'saved' : 'select'); setConfirmed(false); setSaveError(''); setLimitMessage('');
-  }
-  function toggle(id: string) {
-    const adding = !draft.includes(id);
-    if (adding && limits && data) {
-      const subject = data.subjects.find(item => item.curriculumSubjectId === id);
-      const credits = data.subjects.filter(item => draft.includes(item.curriculumSubjectId)).reduce((total, item) => total + item.creditHours, 0);
-      if (draft.length + 1 > limits.maxSubjects || credits + (subject?.creditHours ?? 0) > limits.maxCredits) {
-        setLimitMessage(pickLimitMessage(limits)); return;
-      }
-    }
+  const subjectsById = new Map<string, StudentGroupPickSubject>(
+    (data?.subjects ?? []).map(item => [item.curriculumSubjectId, { creditHours: item.creditHours, effectiveGroup: subjectGroupOf(item) }]),
+  );
+
+  function updateDraft(nextDraft: string[]) {
     setLimitMessage('');
-    setDraft(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
-    setSaveError(''); setConfirmed(false);
+    setDraft(nextDraft);
+    setSaveError('');
+    setConfirmed(false);
+    const remainingClashes = clashingGroups(nextDraft.map(id => ({ group: subjectsById.get(id)?.effectiveGroup ?? 'NONE' })));
+    if (clashNotice && remainingClashes.size === 0) setClashNotice(null);
+  }
+  function cancel() {
+    setDraft([...saved]);
+    const savedClashes = clashingGroups(saved.map(id => ({ group: subjectsById.get(id)?.effectiveGroup ?? 'NONE' })));
+    setMode(hasSavedList && savedClashes.size === 0 ? 'saved' : 'select');
+    setConfirmed(false); setSaveError(''); setLimitMessage(''); setClashNotice(null);
+  }
+  function chooseSubject(id: string) {
+    const outcome = applyStudentGroupPick({ draftIds: draft, targetId: id, action: 'pick', subjectsById, limits });
+    if (!outcome.ok) { setLimitMessage(outcome.error); return; }
+    updateDraft(outcome.nextDraft);
+  }
+  function clearGroup(groupNo: number) {
+    updateDraft(draft.filter(id => subjectsById.get(id)?.effectiveGroup !== groupNo));
+  }
+  function keepSubject(id: string) {
+    const outcome = applyStudentGroupPick({ draftIds: draft, targetId: id, action: 'keep', subjectsById, limits });
+    if (!outcome.ok) { setLimitMessage(outcome.error); return; }
+    updateDraft(outcome.nextDraft);
+  }
+  function removeSubject(id: string) {
+    updateDraft(draft.filter(value => value !== id));
   }
   /** AI advice "Use these picks" (S4-P004-002, S4-P004-017): replace the draft and return to choosing; never saves. */
   function selectAdvised(ids: string[]) {
-    setDraft(ids); setMode('select'); setConfirmed(false); setLimitMessage(''); setSaveError('');
-    requestAnimationFrame(() => summaryPanel.current?.scrollIntoView({ block: 'nearest' }));
+    setDraft(ids); setMode('select'); setConfirmed(false); setLimitMessage(''); setSaveError(''); setClashNotice(null);
   }
   async function save() {
     if (!confirmed || saving) return;
@@ -144,10 +192,57 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     try {
       const selection = await client.save({ semesterId: data?.currentSemesterId ?? '', curriculumSubjectIds: draft });
       setData(previous => previous ? { ...previous, selection } : previous);
-      setDraft(selection.curriculumSubjectIds); setHasSavedList(true); setMode('saved'); setConfirmed(false);
+      setDraft(selection.curriculumSubjectIds); setHasSavedList(true); setMode('saved'); setConfirmed(false); setClashNotice(null);
       notify('Your picks were saved.', 'success');
     } catch (error) {
-      if (error instanceof OfferingApiError && REFRESH_CODES.includes(error.code)) {
+      if (error instanceof OfferingApiError && (error.code === 'PICK_GROUP_CLASH' || error.code === 'OFFERING_NO_GROUP')) {
+        // Coordinator moved or unset a subject while this tab was open: reload offerings while keeping the student's draft.
+        const previousSubjects = new Map((data?.subjects ?? []).map(item => [item.curriculumSubjectId, item]));
+        const currentDraft = [...draft];
+        client.refresh?.();
+        try {
+          const fresh = await client.load();
+          const freshMap = new Map(fresh.subjects.map(item => [item.curriculumSubjectId, item]));
+          const savedSet = new Set(fresh.selection?.curriculumSubjectIds ?? []);
+          const moved: string[] = [];
+          const unset: string[] = [];
+          const nextDraft: string[] = [];
+          for (const subjectId of currentDraft) {
+            const nextSubject = freshMap.get(subjectId);
+            if (!nextSubject) continue;
+            const prevSubject = previousSubjects.get(subjectId);
+            const prevGroup = prevSubject ? subjectGroupOf(prevSubject) : undefined;
+            const nextGroup = subjectGroupOf(nextSubject);
+            if (prevGroup !== undefined && prevGroup !== nextGroup) {
+              if (nextGroup === null) unset.push(nextSubject.code);
+              else moved.push(`${nextSubject.code} moved to ${offeringGroupLabel(nextGroup, 'student')}`);
+            }
+            if (nextGroup === null && !savedSet.has(subjectId)) continue;
+            nextDraft.push(subjectId);
+          }
+          const nextClashes = clashingGroups(nextDraft.map(subjectId => {
+            const item = freshMap.get(subjectId);
+            return { group: item ? subjectGroupOf(item) : 'NONE' };
+          }));
+          const parts: string[] = [];
+          if (moved.length > 0) parts.push(`${moved.join(', ')}.`);
+          if (unset.length > 0) parts.push(`${unset.join(', ')} no longer ${unset.length === 1 ? 'has' : 'have'} a group.`);
+          if (nextClashes.size > 0) parts.push('Keep one subject per group before reviewing.');
+          const notice = parts.join(' ') || error.message;
+          setData(fresh);
+          setDraft(nextDraft);
+          setHasSavedList((fresh.selection?.curriculumSubjectIds.length ?? 0) > 0);
+          setMode('select');
+          setConfirmed(false);
+          setLimitMessage('');
+          setSaveError('');
+          setClashNotice(notice);
+          notify(notice, 'warning');
+        } catch {
+          setAttempt(value => value + 1);
+          notify(error.message, 'danger');
+        }
+      } else if (error instanceof OfferingApiError && REFRESH_CODES.includes(error.code)) {
         // The server answer wins: drop the cached snapshot and show what is offered now.
         client.refresh?.(); setAttempt(value => value + 1); notify(error.message, 'danger');
       } else { setSaveError(errorMessage(error)); notify('Save was not confirmed. Your draft is still available.', 'danger'); }
@@ -162,12 +257,23 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   if (data) {
     const history = data.academicHistory ?? { status: 'unavailable' as const };
     for (const subject of data.subjects) {
-      eligibility.set(subject.curriculumSubjectId, evaluateOfferingEligibility({ subject, catalogue, history, pickedCurriculumSubjectIds: draft }));
+      eligibility.set(subject.curriculumSubjectId, evaluateOfferingEligibility({ subject, catalogue, history, pickedCurriculumSubjectIds: displayedIds }));
     }
   }
-  const hasIneligiblePick = draft.some(id => eligibility.get(id)?.status === 'NOT_ELIGIBLE');
-  const selected = data?.subjects.filter(subject => draft.includes(subject.curriculumSubjectId)) ?? [];
+  const hasIneligiblePick = displayedIds.some(id => eligibility.get(id)?.status === 'NOT_ELIGIBLE');
+  const selected = data?.subjects.filter(subject => displayedIds.includes(subject.curriculumSubjectId)) ?? [];
   const totalCredits = selected.reduce((total, subject) => total + subject.creditHours, 0);
+  const clashingGroupNos = clashingGroups(selected.map(subject => ({ group: subjectGroupOf(subject) })));
+  const hasClash = clashingGroupNos.size > 0;
+  const highestNumberedGroup = (data?.subjects ?? []).reduce((max, subject) => (
+    typeof subject.group === 'number' && subject.group > max ? subject.group : max
+  ), 0);
+  const groupCount = highestNumberedGroup > 0 || (limits?.maxSubjects ?? 0) > 0
+    ? Math.max(limits?.maxSubjects ?? 0, highestNumberedGroup)
+    : 0;
+  const numberedGroups = Array.from({ length: groupCount }, (_, index) => index + 1);
+  const clashGroupsText = [...clashingGroupNos].sort((a, b) => a - b).map(n => `Group ${n}`).join(', ');
+  const activeClashBanner = clashNotice ?? (hasClash ? `Two or more of your picks are in ${clashGroupsText}. Keep one subject per group before reviewing.` : null);
   const blocked = loadError instanceof OfferingApiError && [401, 403].includes(loadError.status);
   const selectionWindow = data?.window;
   const stateCard: { title: string; text: string; profileLink?: boolean } | null =
@@ -183,6 +289,13 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     return state !== 'taken' && state !== 'exempted';
   }));
   const hiddenSelected = selected.filter(subject => !remaining.some(visibleSubject => visibleSubject.curriculumSubjectId === subject.curriculumSubjectId));
+
+  const searchHidden = hiddenSelected.filter(subject => !searched.includes(subject)).length;
+  const hiddenReason = searchHidden === hiddenSelected.length ? 'search'
+    : searchHidden ? 'search or display rules' : 'semester or history rules';
+  const hiddenNotice = hiddenSelected.length > 0 && <div className="offerings-hidden-selection" role="status">
+    {hiddenSelected.length} {hiddenSelected.length === 1 ? 'pick' : 'picks'} hidden by {hiddenReason}. {hiddenSelected.length === 1 ? 'It still counts.' : 'They still count.'}
+  </div>;
 
   return <div className="offerings" aria-busy={loading || saving}>
     <h1 className="offerings-page-title">Semester offerings</h1>
@@ -215,8 +328,20 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
         </ol>}
 
         {status === 'OPEN' && client.advise && <OfferingsAdvicePanel client={{ advise: client.advise.bind(client) }} draft={draft} unsaved={dirty} onSelect={selectAdvised} />}
-        <div className="offerings-grid">
-          <section className="offerings-card offerings-catalogue" aria-label={mode === 'select' ? 'Curriculum subjects' : 'Review offerings'}>
+        <div className={mode === 'select' ? 'offerings-grid' : 'offerings-combined'}>
+          <section className="offerings-card offerings-catalogue" aria-labelledby="offerings-stage">
+            <header className="offerings-stage-head">
+              <div>
+                <h2 id="offerings-stage" ref={heading} tabIndex={-1}>{mode === 'select' ? 'Available subjects' : mode === 'review' ? 'Review your selections' : 'Selected subjects'}</h2>
+                {mode !== 'select' && <p>Semester {semester.semesterNo} · {semester.academicYear}</p>}
+              </div>
+              {mode === 'saved' && !closed && <>
+                <span className="offerings-save-state" role="status">✓ Saved</span>
+                {demonstration && <span>Demo · this browser only</span>}
+                <button type="button" className="offerings-edit" onClick={() => setMode('select')}>Edit offerings</button>
+              </>}
+              {mode !== 'select' && <SelectionTotals count={selected.length} credits={totalCredits} limits={limits} />}
+            </header>
             <div className="offerings-section-heading">
               <div className="offerings-category-summary" aria-label="Recorded subjects by category">
                 <p className="offerings-eyebrow">Recorded subjects by category</p>
@@ -232,84 +357,231 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
               </div>
            </div>
             {closed && <div className="offerings-success" role="status"><strong>Selection closed on {closesLabel ?? 'the closing time'}. Your picks are read-only.</strong></div>}
-            {!closed && mode === 'saved' && <div className="offerings-success" role="status"><strong>{demonstration ? 'Saved in this browser for demonstration.' : 'Your picks were saved.'}</strong>
-              <p>You can return to edit your picks whenever you need.</p></div>}
+            {closed && hasClash && <p className="offerings-clash-banner" role="alert">Timetable clash in {clashGroupsText}. Contact your coordinator.</p>}
             {!closed && closesLabel && <p className="offerings-deadline-hint"><span className="offerings-chip">Closes {closesLabel}</span></p>}
             {mode === 'select' ? <>
               <div className="offerings-filters">
                 <div className="offerings-search"><TableToolbar label="Subject search"><SearchField label="Find a subject" value={query} onChange={setQuery} placeholder="Search by subject code or name"/></TableToolbar>
                   {query && <div className="offerings-search-count"><span>{remaining.length} {remaining.length === 1 ? 'subject' : 'subjects'}</span><button type="button" onClick={() => setQuery('')}>Clear search</button></div>}</div>
-                {/* <div className="offerings-field"><label htmlFor="offerings-category">Category</label>
-                  <select id="offerings-category" value={category} onChange={event => setCategory(event.target.value)}>
-                    <option value="all">All categories</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}
-                  </select>
-                </div> */}
               </div>
+              {activeClashBanner && <div className="offerings-clash-banner" role="alert">
+                <strong>{hasClash ? 'Timetable clash' : 'Offerings updated'}</strong>
+                <p>{activeClashBanner}</p>
+              </div>}
               {limitMessage && <p className="offerings-limit-message" role="alert">{limitMessage}</p>}
 
-              {data.academicHistory?.status === 'unavailable' && <p className="offerings-data-note" role="status"><a href="/student/records">Add or reload your academic records so eligibility can be checked.</a></p>}
+              {data.academicHistory?.status !== 'available' && <p className="offerings-data-note" role="status">
+                Academic history unavailable. Completed and exempted subjects may appear. <a href="/student/records">Add or reload records to check eligibility.</a>
+              </p>}
               {hasIneligiblePick && <p className="offerings-limit-message" role="alert">{NOT_ELIGIBLE_SAVE_MESSAGE}</p>}
-              {data.academicHistory?.status !== 'available' && <p className="offerings-data-note">Academic history is unavailable. Subjects with a recorded completed or exempted status cannot be identified.</p>}
-              {!data.subjects.length && <div className="offerings-empty"><h3>No subjects are offered yet</h3><p>Nothing confirmed yet.</p></div>}
+              {!data.subjects.length && <div className="offerings-empty"><h3>No subjects offered yet.</h3></div>}
               {data.subjects.length > 0 && !remaining.length && <div className="offerings-empty"><h3>No matches</h3></div>}
-              <p className="offerings-table-hint">Scroll the subject table to see category and credits.</p>
-              <div className="offerings-table-scroll" role="region" aria-label="Subject catalogue table; scroll horizontally" tabIndex={0}>
-              <table className="offerings-subject-table"><thead><tr><th scope="col">Select</th><th scope="col">Subject</th><th className="offerings-prerequisites-column" scope="col">Prerequisites</th><th scope="col">Category</th><th scope="col">Credits</th></tr></thead><tbody>{remaining.map(subject => {
-                const checked = draft.includes(subject.curriculumSubjectId);
-                const state = offeringHistoryState(subject, data.academicHistory);
-                const subjectEligibility = eligibility.get(subject.curriculumSubjectId);
-                const blockedPick = subjectEligibility?.status === 'NOT_ELIGIBLE' && !checked;
-                return <tr key={subject.curriculumSubjectId} className={(checked ? 'is-selected ' : '') + (state === 'ambiguous' ? 'is-ambiguous' : '')}>
-                  <td><input type="checkbox" checked={checked} disabled={saving || blockedPick} onChange={() => toggle(subject.curriculumSubjectId)} aria-label={`${subject.code} ${subject.name}`} /></td>
-                  <td><div className="offerings-subject-copy"><strong>{subject.name}</strong><span className="offerings-subject-code">{subject.code}</span>
-                    {state === 'ambiguous' && <small>History ambiguous</small>}
-                    <EligibilityStatus eligibility={subjectEligibility} />
-                    <div className="offerings-prerequisite-inline"><PrerequisiteDisplay subject={subject} catalogue={catalogue} /></div>
-                  </div></td>
-                  <td className="offerings-prerequisites-column"><PrerequisiteDisplay subject={subject} catalogue={catalogue} /></td>
-                  <td><span className={`offerings-category-pill offerings-category-pill-${offeringCategoryGroup(subject).toLowerCase()}`}>{offeringCategoryPillLabel(subject)}</span>{!subject.subjectCategory?.trim() && <small>Not recorded</small>}</td>
-                  <td>{subject.creditHours}</td>
-                </tr>;
-              })}</tbody></table>
-              </div>
+              {data.subjects.length > 0 && remaining.length > 0 && <>
+                {groupCount > 0 && <p id="offerings-group-rule" className="offerings-group-helper">Choose up to one per group.</p>}
+                <div className="offerings-groups">
+                  {numberedGroups.map(groupNo => {
+                    const groupSubjects = remaining.filter(subject => subjectGroupOf(subject) === groupNo);
+                    const pickedInGroup = selected.filter(subject => subjectGroupOf(subject) === groupNo);
+                    const isGroupClashing = pickedInGroup.length >= 2;
+                    if (query.trim() && groupSubjects.length === 0) return null;
+                    return <fieldset aria-describedby="offerings-group-rule" key={groupNo} data-offering-group={groupNo} className={'offerings-group' + (isGroupClashing ? ' is-clash' : '')}>
+                      <legend className="offerings-group-legend">
+                        <span className="offerings-group-title">
+                          <strong>Group {groupNo}</strong>
+                          {isGroupClashing
+                            ? <span className="offerings-group-clash-note">These now clash. Keep one.</span>
+                            : null}
+                        </span>
+                        {pickedInGroup.length === 1 && !saving && <button type="button" className="offerings-clear-button" aria-label={`Clear Group ${groupNo}`} onClick={() => clearGroup(groupNo)}>Clear</button>}
+                      </legend>
+                      {groupSubjects.length === 0 ? <p className="offerings-group-empty">No subjects in this group.</p> : <div className="offerings-group-rows">
+                        {groupSubjects.map(subject => {
+                          const checked = draft.includes(subject.curriculumSubjectId);
+                          const state = offeringHistoryState(subject, data.academicHistory);
+                          const subjectEligibility = eligibility.get(subject.curriculumSubjectId);
+                          const blockedPick = subjectEligibility?.status === 'NOT_ELIGIBLE' && !checked;
+                          const inputId = `offering-subject-${subject.curriculumSubjectId}`;
+                          return <div key={subject.curriculumSubjectId} data-subject={subject.code} className={'offerings-subject-row' + (checked ? ' is-selected' : '') + (isGroupClashing && checked ? ' is-clash' : '') + (state === 'ambiguous' ? ' is-ambiguous' : '')}>
+                            {!isGroupClashing && <div className="offerings-subject-input">
+                              <input id={inputId} type="radio" name={`offerings-group-${groupNo}`} checked={checked} disabled={saving || blockedPick} onChange={() => chooseSubject(subject.curriculumSubjectId)} aria-label={`${subject.code} ${subject.name}`} />
+                            </div>}
+                            <div className="offerings-subject-copy">
+                              <label htmlFor={!isGroupClashing ? inputId : undefined} className="offerings-subject-title">
+                                <strong>{subject.name}</strong>
+                                <span className="offerings-subject-code">{subject.code}</span>
+                              </label>
+                              <div className="offerings-subject-badges">
+                                <span className={`offerings-category-pill offerings-category-pill-${offeringCategoryGroup(subject).toLowerCase()}`}>{offeringCategoryPillLabel(subject)}</span>
+                                {!subject.subjectCategory?.trim() && <small className="offerings-subject-note">Not recorded</small>}
+                                <span className="offerings-subject-credits">{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</span>
+                                {state === 'ambiguous' && <small className="offerings-subject-note is-warning">History ambiguous</small>}
+                              </div>
+                              <EligibilityStatus eligibility={subjectEligibility} />
+                              <PrerequisiteDisplay subject={subject} catalogue={catalogue} />
+                            </div>
+                            {isGroupClashing && checked && <div className="offerings-subject-action">
+                              <button type="button" className="offerings-keep-button" disabled={saving} aria-label={`Keep ${subject.code} in Group ${groupNo}`} onClick={() => keepSubject(subject.curriculumSubjectId)}>Keep this one</button>
+                            </div>}
+                          </div>;
+                        })}
+                      </div>}
+                    </fieldset>;
+                  })}
+                  {(() => {
+                    const noClassSubjects = remaining.filter(subject => subjectGroupOf(subject) === 'NONE');
+                    if (noClassSubjects.length === 0) return null;
+                    return <fieldset data-offering-group="NONE" className="offerings-group offerings-group-noclass">
+                      <legend className="offerings-group-legend">
+                        <span className="offerings-group-title">
+                          <strong>No class</strong>
+                          {groupCount > 0 && <span className="offerings-group-hint">No timetable clash. Limits still apply.</span>}
+                        </span>
+                      </legend>
+                      <div className="offerings-group-rows">
+                        {noClassSubjects.map(subject => {
+                          const checked = draft.includes(subject.curriculumSubjectId);
+                          const state = offeringHistoryState(subject, data.academicHistory);
+                          const subjectEligibility = eligibility.get(subject.curriculumSubjectId);
+                          const blockedPick = subjectEligibility?.status === 'NOT_ELIGIBLE' && !checked;
+                          const inputId = `offering-subject-${subject.curriculumSubjectId}`;
+                          return <div key={subject.curriculumSubjectId} data-subject={subject.code} className={'offerings-subject-row' + (checked ? ' is-selected' : '') + (state === 'ambiguous' ? ' is-ambiguous' : '')}>
+                            <div className="offerings-subject-input">
+                              <input id={inputId} type="checkbox" checked={checked} disabled={saving || blockedPick} onChange={() => chooseSubject(subject.curriculumSubjectId)} aria-label={`${subject.code} ${subject.name}`} />
+                            </div>
+                            <div className="offerings-subject-copy">
+                              <label htmlFor={inputId} className="offerings-subject-title">
+                                <strong>{subject.name}</strong>
+                                <span className="offerings-subject-code">{subject.code}</span>
+                              </label>
+                              <div className="offerings-subject-badges">
+                                <span className={`offerings-category-pill offerings-category-pill-${offeringCategoryGroup(subject).toLowerCase()}`}>{offeringCategoryPillLabel(subject)}</span>
+                                {!subject.subjectCategory?.trim() && <small className="offerings-subject-note">Not recorded</small>}
+                                <span className="offerings-subject-credits">{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</span>
+                                {state === 'ambiguous' && <small className="offerings-subject-note is-warning">History ambiguous</small>}
+                              </div>
+                              <EligibilityStatus eligibility={subjectEligibility} />
+                              <PrerequisiteDisplay subject={subject} catalogue={catalogue} />
+                            </div>
+                          </div>;
+                        })}
+                      </div>
+                    </fieldset>;
+                  })()}
+                  {(() => {
+                    const notSetSubjects = remaining.filter(subject => subjectGroupOf(subject) === null);
+                    if (notSetSubjects.length === 0) return null;
+                    return <section data-offering-group="NOT_SET" className="offerings-group offerings-group-notset" aria-label="Subjects without a group">
+                      <div className="offerings-group-legend">
+                        <span className="offerings-group-title">
+                          <strong>Not ready yet</strong>
+                        </span>
+                      </div>
+                      <div className="offerings-group-rows">
+                        {notSetSubjects.map(subject => {
+                          const checked = draft.includes(subject.curriculumSubjectId);
+                          const state = offeringHistoryState(subject, data.academicHistory);
+                          const subjectEligibility = eligibility.get(subject.curriculumSubjectId);
+                          return <div key={subject.curriculumSubjectId} data-subject={subject.code} className={'offerings-subject-row is-not-set' + (checked ? ' is-selected' : '') + (state === 'ambiguous' ? ' is-ambiguous' : '')}>
+                            <div className="offerings-subject-copy">
+                              <div className="offerings-subject-title">
+                                <strong>{subject.name}</strong>
+                                <span className="offerings-subject-code">{subject.code}</span>
+                              </div>
+                              <div className="offerings-subject-badges">
+                                <span className={`offerings-category-pill offerings-category-pill-${offeringCategoryGroup(subject).toLowerCase()}`}>{offeringCategoryPillLabel(subject)}</span>
+                                {!subject.subjectCategory?.trim() && <small className="offerings-subject-note">Not recorded</small>}
+                                <span className="offerings-subject-credits">{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</span>
+                                {state === 'ambiguous' && <small className="offerings-subject-note is-warning">History ambiguous</small>}
+                              </div>
+                              <EligibilityStatus eligibility={subjectEligibility} />
+                              <PrerequisiteDisplay subject={subject} catalogue={catalogue} />
+                            </div>
+                            <div className="offerings-subject-action">
+                              {checked
+                                ? <div className="offerings-not-set-picked">
+                                  <span className="offerings-not-ready">Picked earlier · Not ready for new picks</span>
+                                  <button type="button" className="offerings-clear-button" disabled={saving} aria-label={`Remove ${subject.code}`} onClick={() => removeSubject(subject.curriculumSubjectId)}>Remove</button>
+                                </div>
+                                : <span className="offerings-not-ready">Not ready yet.</span>}
+                            </div>
+                          </div>;
+                        })}
+                      </div>
+                    </section>;
+                  })()}
+                </div>
+              </>}
             </> : <>
-              {mode === 'review' && hiddenSelected.length > 0 && <div className="offerings-hidden-selection" role="status">{hiddenSelected.length} selected {hiddenSelected.length === 1 ? 'subject is' : 'subjects are'} hidden by the current search or semester/history display rule. They remain in this review and will be included in the save.</div>}
+              {mode === 'review' && hiddenNotice}
+              {selected.length > 0 && <div className="offerings-columns" aria-hidden="true"><span>Subject</span><span>Group</span><span>Credits</span></div>}
               <ul className="offerings-review-list">{selected.map(subject => <li key={subject.curriculumSubjectId}>
-                <div><strong>{subject.code}</strong><span>{subject.name}</span><small>{offeringCategoryLabel(subject)} · {historyLabel(subject, data)}</small><PrerequisiteDisplay subject={subject} catalogue={catalogue} /><EligibilityStatus eligibility={eligibility.get(subject.curriculumSubjectId)} /></div><span>{subject.creditHours} credits</span></li>)}</ul>
-              {!selected.length && <p className="offerings-empty">No picks yet.</p>}
+                <div>
+                  <strong>{subject.code}</strong>
+                  <span>{subject.name}</span>
+                  <small>{offeringCategoryLabel(subject)} · {historyLabel(subject, data)}</small>
+                  <PrerequisiteDisplay subject={subject} catalogue={catalogue} />
+                  <EligibilityStatus eligibility={eligibility.get(subject.curriculumSubjectId)} />
+                </div>
+                <span className={subject.group === null ? 'offerings-unassigned' : undefined}>
+                  {subject.group !== undefined && offeringGroupLabel(subject.group, 'student')}
+                </span>
+                <span>{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</span>
+              </li>)}</ul>
+              {!selected.length && <p className="offerings-empty">{closed ? 'No picks were saved for this semester' : 'No picks yet.'}</p>}
               {mode === 'review' && hasIneligiblePick && <p className="offerings-limit-message" role="alert">{NOT_ELIGIBLE_SAVE_MESSAGE}</p>}
+              {mode === 'review' && hasClash && <p className="offerings-limit-message" role="alert">Keep one subject per group before reviewing.</p>}
               {mode === 'review' && <label className="offerings-confirm"><input type="checkbox" checked={confirmed} disabled={saving}
                 onChange={event => setConfirmed(event.target.checked)} />
-                <span>I confirm these are my picks for {semester.academicYear}, Semester {semester.semesterNo}. A pick is not a registration.</span></label>}
-              {saveError && <div role="alert" tabIndex={-1} ref={errorPanel} className="offerings-error"><strong>Save was not confirmed</strong><p>{saveError}</p>
+                <span>I confirm my picks for Semester {semester.semesterNo}, {semester.academicYear}.<br />Saving does not register you for classes.</span></label>}
+              {saveError && !closed && <div role="alert" tabIndex={-1} ref={errorPanel} className="offerings-error"><strong>Save was not confirmed</strong><p>{saveError}</p>
                 <p>Your draft is still here. Retry, or return to edit it.</p></div>}
+              {mode === 'review' ? <footer className="offerings-review-actions">
+                <button type="button" disabled={saving} onClick={() => { setMode('select'); setConfirmed(false); }}>Back to selection</button>
+                {dirty && <button className="offerings-cancel" type="button" disabled={saving} onClick={cancel}>Cancel changes</button>}
+                <button className="offerings-primary" type="button" disabled={!confirmed || saving || hasIneligiblePick || hasClash} onClick={() => { void save(); }}>{saving ? 'Saving…' : saveError ? 'Retry save' : 'Confirm and save'}</button>
+              </footer> : <p className="offerings-reminder">Saving does not register you for classes.</p>}
             </>}
           </section>
-          <aside className="offerings-summary" ref={summaryPanel}>
+          {mode === 'select' && <aside className="offerings-summary" aria-label="My selections">
             <section className="offerings-card">
-              <h2>Semester {semester.semesterNo} <span className="offerings-summary-year">{semester.academicYear}</span></h2>
-              <div className="offerings-metrics"><div><strong>{selected.length}</strong><span>subjects selected</span></div><div><strong>{totalCredits}</strong><span>credits represented</span></div></div>
-              {limits && !closed && <p className="offerings-limit-counter">{selected.length} of {limits.maxSubjects} subjects · {totalCredits} of {limits.maxCredits} credits</p>}
-              {mode === 'select' && hiddenSelected.length > 0 && <div className="offerings-hidden-selection" role="status">{hiddenSelected.length} selected subject(s) hidden by filters; retained here and in review.</div>}
+              <h2>My selections</h2>
+              <p>Semester {semester.semesterNo} · {semester.academicYear}</p>
+              {dirty && <span className="offerings-unsaved">Unsaved changes</span>}
+              <SelectionTotals count={selected.length} credits={totalCredits} limits={limits} />
+              {hiddenNotice}
               {!selected.length ? <div className="offerings-empty"><strong>No picks yet</strong></div> :
-                <ul className="offerings-selected-list">{selected.map(subject => <li key={subject.curriculumSubjectId}><span>{subject.code}</span>
-                  {mode === 'select' ? <button type="button" aria-label={`Remove ${subject.code}`} onClick={() => toggle(subject.curriculumSubjectId)}>Remove</button> : <span>{subject.creditHours} credits.</span>}</li>)}</ul>}
+                <ul className="offerings-selected-list">{selected.map(subject => {
+                  const clash = typeof subject.group === 'number' && clashingGroupNos.has(subject.group);
+                  return <li key={subject.curriculumSubjectId} className={clash ? 'is-clash' : undefined}>
+                    <div><strong>{subject.code}</strong>
+                      <div>{clash && 'Clash · '}{subject.group !== undefined && offeringGroupLabel(subject.group, 'student') + ' · '}{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</div>
+                    </div>
+                    <button type="button" aria-label={'Remove ' + subject.code} onClick={() => removeSubject(subject.curriculumSubjectId)}>×</button>
+                  </li>;
+                })}</ul>}
               <div className="offerings-summary-actions">
-                {mode === 'select' && <><button className="offerings-primary" type="button" disabled={!data.subjects.length && !saved.length}
+                {hasClash && <p className="offerings-clash-hint" role="status">Keep one subject per group before reviewing.</p>}
+                <button className="offerings-primary" type="button" disabled={hasClash || (!data.subjects.length && !saved.length)}
                   onClick={() => { setMode('review'); setConfirmed(false); }}>Review offerings <span aria-hidden="true">→</span></button>
-                  {dirty && <button className="offerings-cancel" type="button" onClick={cancel}>Cancel changes</button>}
-                {draft.length > 0 && <button className="offerings-text-button" type="button" disabled={saving} onClick={() => { setDraft([]); }}>Clear selection</button>}</>}
-                {mode === 'review' && <><button className="offerings-primary" type="button" disabled={!confirmed || saving || hasIneligiblePick} onClick={() => { void save(); }}>{saving ? 'Saving…' : saveError ? 'Retry save' : 'Confirm and save'}</button>
-                  {!confirmed && <p className="offerings-caption">Tick the confirmation before saving.</p>}
-                  <button type="button" disabled={saving} onClick={() => { setMode('select'); setConfirmed(false); }}>Back to selection</button>
-                  <button className="offerings-cancel" type="button" disabled={saving} onClick={cancel}>Cancel changes</button></>}
-                {mode === 'saved' && !closed && <button className="offerings-primary" type="button" onClick={() => { setMode('select'); heading.current?.focus(); }}>Edit offerings</button>}
+                {dirty && <button className="offerings-cancel" type="button" onClick={cancel}>Cancel changes</button>}
+                {draft.length > 0 && <button className="offerings-text-button" type="button" disabled={saving} onClick={() => { updateDraft([]); }}>Clear selection</button>}
               </div>
-              {(closed || mode === 'saved' || dirty) && <p className="offerings-save-state">{closed ? (saved.length ? 'Read-only · picks as saved' : 'No picks were saved for this semester') : mode === 'saved' ? '✓ Saved' : '● Unsaved changes'}</p>}
             </section>
-
-         </aside>
+          </aside>}
         </div>
+        {!closed && mode === 'select' && data.subjects.length > 0 && <div className="offerings-mobile-bar" role="region" aria-label="Selection summary">
+          <div className="offerings-mobile-bar-meta">
+            {hasClash
+              ? <strong className="offerings-mobile-bar-clash">Resolve clash</strong>
+              : <strong>{selected.length}{limits ? ` / ${limits.maxSubjects}` : ''} {selected.length === 1 ? 'subject' : 'subjects'} · {totalCredits} {totalCredits === 1 ? 'credit' : 'credits'}</strong>}
+          </div>
+          <button
+            className="offerings-primary offerings-mobile-bar-review"
+            type="button"
+            disabled={hasClash || (!data.subjects.length && !saved.length)}
+            onClick={() => { setMode('review'); setConfirmed(false); }}
+          >Review</button>
+        </div>}
       </>}
     </>}
   </div>;

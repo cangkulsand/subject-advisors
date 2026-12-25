@@ -181,14 +181,9 @@
 .admin-shell .coordinator-meta-hint { color: var(--color-muted-text); }
 
 
-/* Subjects table with the Not offered table beside it (stacked below 1100px). */
+/* Full-width Subjects table layout (S4-P004-028: Not offered rows stay inside the main table). */
 .coordinator-subjects-layout { display: grid; gap: 20px; align-items: start; }
 .coordinator-subjects-main { min-width: 0; }
-@media (min-width: 1100px) { .coordinator-subjects-layout:has(> .coordinator-removed) { grid-template-columns: minmax(0, 1fr) 22rem; } }
-/* The side table is narrow on purpose: no shared 640px minimum, so it never scrolls sideways. */
-.coordinator-removed table { min-width: 0; width: 100%; }
-.admin-shell .coordinator-removed h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: var(--font-size-body); }
-.admin-shell .coordinator-removed td { width: 1%; text-align: right; }
 .admin-shell .coordinator-icon-button-danger:hover { border-color: var(--coord-danger-text); background: var(--coord-danger-bg); color: var(--coord-danger-text); }
 
 /* Subject action dropdown (ActionMenu): the decision pill is the button face; the popover has no helper lines. */
@@ -197,7 +192,6 @@
 .admin-shell .coordinator-decisions :is(th, td):nth-child(n+2):nth-child(-n+3) { text-align: right; }
 .admin-shell .coordinator-decisions :is(th, td):nth-child(4):nth-child(n) { text-align: left; }
 .admin-shell .coordinator-decisions th[scope="row"] .coordinator-pill-muted { display: inline-block; margin-top: 6px; }
-.admin-shell .coordinator-removed th[scope="row"] .coordinator-pill-muted { display: inline-block; margin-top: 6px; }
 .coordinator-snapshot-field { max-width: 40rem; }
 .coordinator-snapshot-field .coordinator-field-label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-label); font-weight: 600; color: var(--color-body); }
 .admin-shell .coordinator-phase { margin: 16px 0 0; font-size: var(--font-size-body); font-weight: 600; color: var(--color-heading); }
@@ -328,7 +322,6 @@
   .coordinator-advice-body, .coordinator-advice-toggle svg { transition: none; }
 }
 @media (max-width: 640px) { .coordinator-advice-skeleton { grid-template-columns: 1fr; } .coordinator-advice-skeleton span:nth-child(n+2) { display: none; } }
-.coordinator-removed tr.coordinator-removed-picked > * { background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface)); }
 
 /* Subject requests (S4-P004-004): request cards and the decline message inside the requests dialog. */
 .admin-shell .coordinator-requests-cell { white-space: nowrap; }
@@ -369,12 +362,39 @@
 .admin-shell .coordinator-decision-option { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 120px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--color-muted-text); font: inherit; font-size: var(--font-size-small); font-weight: 650; white-space: nowrap; cursor: pointer; }
 .admin-shell .coordinator-decision-option:hover { background: transparent; color: var(--color-heading); }
 .admin-shell .coordinator-decision-option svg { display: none; }
-.admin-shell .coordinator-decision-option.is-approved[aria-pressed="true"] { color: #fff; background: var(--coord-success-strong); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.15); }
-.admin-shell .coordinator-decision-option.is-approved[aria-pressed="true"] svg { display: block; }
+.admin-shell .coordinator-decision-option svg.coordinator-chevron-icon { display: block; flex: none; }
+.admin-shell .coordinator-decision-option.is-approved[data-approved="true"] { color: #fff; background: var(--coord-success-strong); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.15); }
+.admin-shell .coordinator-decision-option.is-approved[data-approved="true"] svg.coordinator-check-icon { display: block; flex: none; }
+.admin-shell .coordinator-decision-option.is-approved.is-not-set { color: var(--coord-warning-text); background: var(--coord-warning-soft); box-shadow: inset 0 0 0 1px var(--coord-warning-border); }
 .admin-shell .coordinator-decision-option.is-removed[aria-pressed="true"] { color: var(--color-heading); background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1), 0 1px 3px rgba(16, 24, 40, 0.08); }
 .admin-shell .coordinator-decision-option:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
-.coordinator-bulk { display: flex; justify-content: flex-end; margin: -4px 0 12px; }
-.admin-shell .coordinator-approve-all { display: inline-flex; align-items: center; gap: 8px; }
+.coordinator-group-menu { position: fixed; z-index: 1200; display: grid; gap: 2px; padding: 6px; border: 1px solid var(--color-outline); border-radius: 10px; background: #fff; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18); }
+.coordinator-group-menu-note { margin: 2px 10px 4px; font-size: var(--font-size-small); font-weight: 600; color: var(--color-muted-text); }
+.admin-shell .coordinator-group-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--color-heading); font: inherit; font-size: var(--font-size-control); font-weight: 500; text-align: left; cursor: pointer; white-space: nowrap; }
+.admin-shell .coordinator-group-menu-item:hover, .admin-shell .coordinator-group-menu-item:focus-visible { border: 0; background: var(--color-surface-subtle); color: var(--color-heading); outline: none; }
+.admin-shell .coordinator-group-menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--color-focus); }
+.admin-shell .coordinator-group-menu-item[aria-checked="true"] { font-weight: 700; color: var(--coord-success-text); background: var(--coord-success-bg); }
+.admin-shell .coordinator-group-menu-item.is-pending { color: var(--coord-warning-text); }
+.coordinator-group-menu-check { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; }
+.coordinator-group-menu-sep { width: 100%; height: 1px; margin: 4px 0; border: 0; background: var(--color-outline); }
+.admin-shell .coordinator-subjects tbody tr.is-not-offered > * { background: var(--coord-neutral-bg); }
+.admin-shell .coordinator-subjects tbody tr.is-not-offered th strong { color: var(--color-muted-text); }
+.coordinator-group-summary-wrap { display: grid; gap: 10px; margin-bottom: 14px; }
+.admin-shell .coordinator-not-set-banner { margin: 0 !important; }
+.coordinator-group-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.coordinator-group-tile { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--color-outline); border-radius: 10px; background: #fff; }
+.coordinator-group-tile.is-ok { border-color: var(--coord-success-border); background: var(--coord-success-bg); }
+.coordinator-group-tile.is-warning { border-color: var(--coord-warning-border); background: var(--coord-warning-bg); }
+.coordinator-group-tile.is-muted, .coordinator-group-tile.is-neutral { background: var(--coord-neutral-bg); border-color: var(--color-outline); }
+.coordinator-group-tile-title { font-size: var(--font-size-label); color: var(--color-heading); }
+.coordinator-group-tile-counts { font-size: var(--font-size-small); color: var(--color-body); font-variant-numeric: tabular-nums; }
+.coordinator-group-tile-warning { font-size: var(--font-size-small); font-weight: 650; color: var(--coord-warning-text); }
+.coordinator-group-tile.is-muted .coordinator-group-tile-warning { color: var(--color-muted-text); font-weight: 500; }
+.coordinator-subject-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.coordinator-subjects th[scope="row"] .coordinator-subject-meta span { display: inline-flex; }
+.admin-shell .coordinator-pick-chip.is-clash { border-color: var(--coord-danger-strong); color: var(--coord-danger-deep); background: var(--coord-danger-soft); }
+.coordinator-clash-inline { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.coordinator-overview-warning { margin: 10px 0 0 !important; }
 .coordinator-cell-label { display: none; }
 @media (max-width: 760px) {
   .coordinator-subjects.coordinator-decisions table { min-width: 0; }
@@ -382,6 +402,8 @@
   .coordinator-decisions tbody { display: grid; gap: 10px; }
   .admin-shell .coordinator-decisions tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; border: 1px solid var(--color-outline); border-radius: 12px; background: #fff; }
   .admin-shell .coordinator-table.coordinator-decisions tbody tr:not(.coordinator-row-pending):nth-child(even), .admin-shell .coordinator-table.coordinator-decisions tbody tr:not(.coordinator-row-pending):hover { background: #fff; }
+  .admin-shell .coordinator-table.coordinator-decisions tbody tr.is-not-offered:is(:nth-child(n), :hover) { background: var(--coord-neutral-bg); }
+  .admin-shell .coordinator-table.coordinator-decisions tbody tr.is-not-offered > * { background: transparent; }
   .admin-shell .admin-table-scroll.coordinator-decisions { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
   .admin-shell .coordinator-decision-cell .coordinator-decision-option { min-width: 0; }
   .admin-shell .coordinator-decisions tbody th[scope="row"], .admin-shell .coordinator-decisions tbody td { padding: 0; border: 0; }
@@ -397,8 +419,7 @@
 }
 .admin-shell .coordinator-decision-option[aria-disabled="true"], .admin-shell .coordinator-approve-all[aria-disabled="true"] { cursor: progress; opacity: 0.6; }
 
-/* S4-P004-010: Not offered list always shown; tables that become cards on phones (History, snapshots). */
-.coordinator-removed-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--color-outline); border-radius: 8px; color: var(--color-muted-text); font-size: var(--font-size-table); text-align: center; }
+/* S4-P004-010: tables that become cards on phones (History, snapshots). */
 .coordinator-number-zero { color: var(--color-muted-text); font-weight: 400; }
 .coordinator-action-text { display: none; }
 @media (max-width: 760px) {
@@ -441,7 +462,8 @@
 .coordinator-decision { gap: 6px; padding: 0; background: transparent; }
 .admin-shell .coordinator-decision-option { border: 2px solid var(--coord-decision-border); background: #fff; color: var(--color-heading); }
 .admin-shell .coordinator-decision-option:hover { border-color: var(--color-brand); background: #fff; color: var(--color-brand); }
-.admin-shell .coordinator-decision-option.is-approved[aria-pressed="true"] { border-color: var(--coord-success-strong); }
+.admin-shell .coordinator-decision-option.is-approved[data-approved="true"] { border-color: var(--coord-success-strong); }
+.admin-shell .coordinator-decision-option.is-approved.is-not-set { border-color: var(--coord-warning-strong); }
 .admin-shell .coordinator-decision-option.is-removed[aria-pressed="true"] { border-color: var(--coord-neutral-strong); background: var(--coord-neutral-strong); color: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.15); }
 /* One forecast card: scope, state, then subjects (S4-P004-012). */
 .coordinator-forecast-scope { margin-bottom: 16px; }

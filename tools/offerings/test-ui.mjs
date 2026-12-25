@@ -31,7 +31,6 @@ const base = 'http://127.0.0.1:' + server.address().port;
 const storageKey = 'p002.uc08.fictional-demo.v2';
 const semester1 = '201';
 const semester2 = '202';
-const semester3 = '203';
 let browser;
 let passed = 0;
 const consoleErrors = [];
@@ -50,7 +49,7 @@ try {
     catch (error) { await page.screenshot({ path: resolve(artifacts, 'failure.png'), fullPage: true }); throw error; }
     finally { await context.close(); }
   }
-  const subject = (page, code = 'DEMO101') => page.getByRole('checkbox', { name: new RegExp('^' + code + ' ') });
+  const subject = (page, code = 'DEMO101') => page.locator('input[type="radio"], input[type="checkbox"]').and(page.getByLabel(new RegExp('^' + code + ' ')));
   async function open(page, path = '/student/offerings') {
     await page.goto(base + path);
     await subject(page).waitFor();
@@ -140,12 +139,14 @@ try {
     await subject(page).first().waitFor();
     assert.equal(await page.getByRole('link', { name: 'Request a subject' }).getAttribute('href'), '/student/subject-requests');
   });
+  const totals = page => page.locator('.offerings-totals meter').evaluateAll(items =>
+    items.map(item => item.getAttribute('aria-valuetext')).join(' · '));
   async function review(page) {
     await page.getByRole('button', { name: 'Review offerings' }).click();
-    await page.getByRole('checkbox', { name: /I confirm these are my picks/ }).waitFor();
+    await page.getByRole('checkbox', { name: /I confirm my picks/ }).waitFor();
     assert.equal(await page.locator('.offerings-review-help').count(), 0);
   }
-  const confirmation = page => page.getByRole('checkbox', { name: /I confirm these are my picks/ });
+  const confirmation = page => page.getByRole('checkbox', { name: /I confirm my picks/ });
   async function save(page) {
     await review(page); await confirmation(page).check();
     await page.getByRole('button', { name: /^(Confirm and save|Retry save)$/ }).click();
@@ -177,7 +178,7 @@ try {
     assert.match(normalSummary, /E2\s+0 \/ 1/);
     assert.equal(await page.getByRole('columnheader', { name: 'History' }).count(), 0, 'History is not a catalogue table column');
     assert.equal(await subject(page).count(), 0, 'saved list opens in summary mode');
-    assert.equal(await page.locator('.offerings-selected-list').getByText('DEMO204', { exact: true }).count(), 1);
+    assert.equal(await page.locator('.offerings-review-list').getByText('DEMO204', { exact: true }).count(), 1);
     await page.getByRole('button', { name: 'Edit offerings' }).click();
     await page.getByLabel('Find a subject').waitFor();
     assert.equal(await page.locator('.offerings-degree-progress').count(), 0);
@@ -190,9 +191,8 @@ try {
     await page.getByRole('button', { name: 'Remove DEMO204' }).waitFor();
     assert.equal(await subject(page, 'DEMO206').count(), 1, 'unknown category remains selectable as Other / unknown');
     assert.match(normalSummary, /Some history is ambiguous and is not included in the recorded counts/);
-    assert.match(await subject(page, 'DEMO206').evaluate(input => input.closest('tr').innerText), /History ambiguous/);
-    assert.deepEqual(await page.locator('.offerings-subject-table th:visible').allTextContents(), ['Select', 'Subject', 'Prerequisites', 'Category', 'Credits'], 'desktop catalogue adds a dedicated prerequisite column and no History column');
-    const categoryRanks = await page.locator('.offerings-subject-table tbody tr').evaluateAll(rows => rows.map(row => {
+    assert.match(await subject(page, 'DEMO206').evaluate(input => input.closest('.offerings-subject-row').innerText), /History ambiguous/);
+    const categoryRanks = await page.locator('.offerings-subject-row').evaluateAll(rows => rows.map(row => {
       const category = [...row.querySelector('.offerings-category-pill').classList].find(name => name.startsWith('offerings-category-pill-'))?.slice('offerings-category-pill-'.length);
       const rank = ['core', 'e1', 'e2', 'u1', 'u2'].indexOf(category ?? '');
       return rank < 0 ? 5 : rank;
@@ -207,9 +207,9 @@ try {
     assert.equal(await subject(page, 'DEMO204').count(), 0, 'search hides rows without changing saved selection');
     assert.match(await page.locator('.offerings-category-summary').innerText(), /Core\s+4 \/ 7 · 1 unclear/, 'category summary is independent of search');
     await page.getByRole('button', { name: 'Review offerings' }).click();
-    await page.getByText(/selected subjects? are hidden by the current search/).waitFor();
+    await page.getByText(/picks? hidden by/).waitFor();
     assert.equal(await page.locator('.offerings-review-list').getByText('DEMO204', { exact: true }).count(), 1);
-    await page.getByRole('checkbox', { name: /I confirm these are my picks/ }).check();
+    await page.getByRole('checkbox', { name: /I confirm my picks/ }).check();
     await page.getByRole('button', { name: 'Confirm and save' }).click();
     const calls = await page.evaluate(() => window.__offeringSaveCalls);
     assert.deepEqual(calls[0], { semesterId: '201', curriculumSubjectIds: ['507', '509', '512'] }, 'PUT retains curriculumSubjectId values');
@@ -218,11 +218,10 @@ try {
     await page.goto(base + '/test?scenario=rich');
     await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
     await page.getByRole('button', { name: 'Edit offerings' }).click();
-    const source = page.locator('.offerings-subject-table tbody tr').filter({ has: subject(page, 'DEMO201') });
-    assert.deepEqual(await page.locator('.offerings-subject-table th:visible').allTextContents(), ['Select', 'Subject', 'Prerequisites', 'Category', 'Credits']);
-    const desktopMetadata = source.locator('td.offerings-prerequisites-column:visible .offerings-prerequisites');
+    const source = page.locator('.offerings-subject-row[data-subject="DEMO201"]');
+    const desktopMetadata = source.locator('.offerings-prerequisites');
     assert.deepEqual(await desktopMetadata.locator('.offerings-prerequisite-label').allTextContents(), ['Prerequisites', 'Corequisites', 'Recommended preparation']);
-    assert.equal(await source.locator('.offerings-prerequisite-inline:visible').count(), 0, 'inline duplicate is removed from desktop layout and accessibility tree');
+    assert.equal(await desktopMetadata.count(), 1, 'single prerequisite rendering without desktop/mobile duplicates');
     assert.deepEqual((await desktopMetadata.locator('.offerings-prerequisite-group').first().locator('li').allTextContents()).map(text => text.trim()), [
       'DEMO207Unknown category', 'DEMO209Unclassified two-credit elective',
     ], 'hidden semester target resolves from the full catalogue and targets sort by subject code');
@@ -253,8 +252,8 @@ try {
   await check('known-empty metadata is distinct from unavailable in narrow catalogue layout', async page => {
     await page.goto(base + '/test?scenario=rich-short');
     await page.getByLabel('Find a subject').waitFor();
-    const row = page.locator('.offerings-subject-table tbody tr').filter({ has: subject(page, 'DEMO209') });
-    await row.locator('.offerings-prerequisite-inline:visible').getByText('-', { exact: true }).waitFor();
+    const row = page.locator('.offerings-subject-row[data-subject="DEMO209"]');
+    await row.locator('.offerings-prerequisites').getByText('-', { exact: true }).waitFor();
     assert.equal(await subject(page, 'DEMO209').getAttribute('aria-label'), 'DEMO209 Unclassified two-credit elective');
     await noOverflow(page);
     await page.screenshot({ path: resolve(artifacts, 'prerequisites-mobile.png'), fullPage: true });
@@ -277,23 +276,14 @@ try {
     await noOverflow(page);
     await page.screenshot({ path: resolve(artifacts, 'prerequisites-saved-mobile-320.png'), fullPage: true });
   }, 320);
-  await check('responsive prerequisite column switches at 900px with one visible rendering', async page => {
+  await check('responsive grouped layout keeps one prerequisite rendering with no overflow across desktop and phone widths', async page => {
     await page.goto(base + '/test?scenario=rich');
     await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
     await page.getByRole('button', { name: 'Edit offerings' }).click();
-    const source = page.locator('.offerings-subject-table tbody tr').filter({ has: subject(page, 'DEMO201') });
+    const source = page.locator('.offerings-subject-row[data-subject="DEMO201"]');
     for (const width of [1280, 1024, 901, 900, 360, 320]) {
       await page.setViewportSize({ width, height: 1000 });
-      const headers = page.locator('.offerings-subject-table th:visible');
-      if (width > 900) {
-        assert.deepEqual(await headers.allTextContents(), ['Select', 'Subject', 'Prerequisites', 'Category', 'Credits'], `${width}px uses five table columns`);
-        assert.equal(await source.locator('td.offerings-prerequisites-column:visible .offerings-prerequisites').count(), 1, `${width}px shows prerequisites in the dedicated column`);
-        assert.equal(await source.locator('.offerings-prerequisite-inline:visible').count(), 0, `${width}px hides the inline duplicate accessibly`);
-      } else {
-        assert.deepEqual(await headers.allTextContents(), ['Select', 'Subject', 'Category', 'Credits'], `${width}px keeps four visible table columns`);
-        assert.equal(await source.locator('td.offerings-prerequisites-column:visible').count(), 0, `${width}px hides the dedicated column accessibly`);
-        assert.equal(await source.locator('.offerings-prerequisite-inline:visible .offerings-prerequisites').count(), 1, `${width}px shows prerequisites beneath the name`);
-      }
+      assert.equal(await source.locator('.offerings-prerequisites:visible').count(), 1, `${width}px keeps one visible prerequisite rendering`);
       await noOverflow(page);
       if (width === 1280) await page.screenshot({ path: resolve(artifacts, 'prerequisites-column-desktop.png'), fullPage: true });
       if (width === 1024) await page.screenshot({ path: resolve(artifacts, 'prerequisites-column-1024.png'), fullPage: true });
@@ -328,7 +318,7 @@ try {
     await page.getByRole('button', { name: 'Edit offerings' }).click();
     assert.match(await page.locator('.offerings-category-summary').innerText(), /Core\s+History unavailable/);
     assert.doesNotMatch(await page.locator('.offerings-category-summary').innerText(), /Core\s+0 \/ 7/);
-    await page.getByText('Academic history is unavailable. Subjects with a recorded completed or exempted status cannot be identified.', { exact: true }).waitFor();
+    await page.getByText(/Academic history unavailable. Completed and exempted subjects may appear/).waitFor();
     assert.equal(await page.getByRole('progressbar', { name: 'Recorded credit progress' }).count(), 0);
     await subject(page, 'DEMO101').waitFor();
     assert.equal(await page.getByRole('columnheader', { name: 'History' }).count(), 0);
@@ -347,8 +337,8 @@ try {
     await page.getByLabel('Find a subject').waitFor();
     await page.getByLabel('Find a subject').fill('DEMO207');
     await page.getByRole('button', { name: 'Review offerings' }).click();
-    await page.getByText(/selected subjects? are hidden by the current search/).waitFor();
-    await page.getByRole('checkbox', { name: /I confirm these are my picks/ }).check();
+    await page.getByText(/picks? hidden by/).waitFor();
+    await page.getByRole('checkbox', { name: /I confirm my picks/ }).check();
     await page.getByRole('button', { name: 'Confirm and save' }).click();
     await page.getByRole('alert').waitFor();
     assert.equal(await page.getByText('Your draft is still here.', { exact: false }).count(), 1);
@@ -377,7 +367,7 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Confirm and save' }).isDisabled(), true);
     await confirmation(page).focus(); await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'Confirm and save' }).focus(); await page.keyboard.press('Enter');
-    await page.getByText('Saved in this browser for demonstration.', { exact: true }).waitFor();
+    await page.getByText('Demo · this browser only', { exact: true }).waitFor();
     assert.equal((await stored(page))[semester1].length, 1);
     await page.reload(); await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
     assert.equal(await page.locator('.offerings-save-state').innerText(), '✓ Saved');
@@ -390,7 +380,7 @@ try {
     await subject(page, 'DEMO102').check();
     await page.getByRole('button', { name: 'Cancel changes' }).click();
     await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
-    assert.equal(await page.locator('.offerings-selected-list').getByText('DEMO101', { exact: true }).count(), 1);
+    assert.equal(await page.locator('.offerings-review-list').getByText('DEMO101', { exact: true }).count(), 1);
     await page.getByRole('button', { name: 'Edit offerings' }).click();
     assert.equal(await subject(page).isChecked(), true);
     assert.equal(await subject(page, 'DEMO102').isChecked(), false);
@@ -438,7 +428,7 @@ try {
   await check('eligibility: status labels, disabled ineligible pick, saved ineligible pick blocks save, records-unavailable notice', async page => {
     await page.goto(base + '/test?scenario=eligibility');
     await subject(page, 'ELIG101').waitFor();
-    const row = code => page.locator('.offerings-subject-table tbody tr').filter({ has: subject(page, code) });
+    const row = code => page.locator('.offerings-subject-row[data-subject="' + code + '"]');
     assert.match(await row('ELIG101').locator('.offerings-eligibility').innerText(), /Eligible/);
     const blocked = row('ELIG201').locator('.offerings-eligibility');
     assert.match(await blocked.innerText(), /Not eligible/);
@@ -447,7 +437,7 @@ try {
     assert.equal(await subject(page, 'ELIG201').isDisabled(), true, 'a not-eligible subject cannot be picked');
     assert.equal(await subject(page, 'ELIG101').isEnabled(), true);
     assert.equal(await subject(page, 'ELIG301').isEnabled(), true, 'CHECK stays pickable');
-    assert.equal(await page.getByText('Add or reload your academic records so eligibility can be checked.').count(), 0, 'no notice while records load');
+    assert.equal(await page.getByText('Add or reload records to check eligibility.').count(), 0, 'no notice while records load');
     await noOverflow(page);
     await page.screenshot({ path: resolve(artifacts, 'eligibility-desktop.png'), fullPage: true });
     // A saved pick that is no longer eligible can be unticked and blocks saving until it is.
@@ -467,7 +457,7 @@ try {
     // Unavailable records: notice linking to /student/records, nothing is hard-blocked.
     await page.goto(base + '/test?scenario=eligibility-no-records');
     await subject(page, 'ELIG101').waitFor();
-    const notice = page.getByRole('link', { name: 'Add or reload your academic records so eligibility can be checked.' });
+    const notice = page.getByRole('link', { name: 'Add or reload records to check eligibility.' });
     assert.equal(await notice.getAttribute('href'), '/student/records');
     assert.equal(await subject(page, 'ELIG201').isEnabled(), true);
     assert.match(await row('ELIG201').locator('.offerings-eligibility').innerText(), /Check with your coordinator/);
@@ -512,7 +502,7 @@ try {
     ['no-centre', async page => {
       await page.getByText('Choose it in your profile.', { exact: true }).waitFor();
       assert.equal(await page.getByRole('link', { name: 'Open profile' }).getAttribute('href'), '/student/profile');
-      assert.equal(await page.getByText('No subjects are offered yet').count(), 0, 'never an empty no-subjects list');
+      assert.equal(await page.getByText('No subjects offered yet.').count(), 0, 'never an empty no-subjects list');
     }],
     ['no-next', async page => {
       await page.getByText('No next semester yet.', { exact: true }).waitFor();
@@ -523,23 +513,22 @@ try {
     }],
     ['limits', async page => {
       await subject(page).waitFor();
-      const counter = page.locator('.offerings-limit-counter');
-      assert.equal((await counter.innerText()).trim(), '0 of 2 subjects · 0 of 6 credits');
+      assert.equal(await totals(page), '0 of 2 subjects · 0 of 6 credits');
       await subject(page, 'DEMO101').check(); await subject(page, 'DEMO102').check();
-      assert.equal((await counter.innerText()).trim(), '2 of 2 subjects · 6 of 6 credits');
-      await subject(page, 'DEMO201').click();
+      assert.equal(await totals(page), '2 of 2 subjects · 6 of 6 credits');
+      await subject(page, 'DEMO202').click();
       await page.getByRole('alert').filter({ hasText: 'You can pick at most 2 subjects and 6 credits for this semester.' }).waitFor();
-      assert.equal(await subject(page, 'DEMO201').isChecked(), false, 'a pick beyond the limit is blocked');
-      assert.equal((await counter.innerText()).trim(), '2 of 2 subjects · 6 of 6 credits');
-      await subject(page, 'DEMO101').uncheck();
-      assert.equal((await counter.innerText()).trim(), '1 of 2 subjects · 3 of 6 credits');
+      assert.equal(await subject(page, 'DEMO202').isChecked(), false, 'a pick beyond the limit is blocked');
+      assert.equal(await totals(page), '2 of 2 subjects · 6 of 6 credits');
+      await page.getByRole('button', { name: 'Clear Group 1' }).click();
+      assert.equal(await totals(page), '1 of 2 subjects · 3 of 6 credits');
     }],
     ['closed', async page => {
       await page.getByText(/^Selection closed on .*Your picks are read-only\./).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Edit offerings' }).count(), 0);
       assert.equal(await page.getByRole('button', { name: 'Review offerings' }).count(), 0);
-      assert.equal(await page.getByRole('checkbox').count(), 0);
-      assert.equal(await page.locator('.offerings-selected-list').getByText('DEMO101', { exact: true }).count(), 1, 'saved picks stay visible');
+      assert.equal(await page.locator('input[type="radio"], input[type="checkbox"]').count(), 0);
+      assert.equal(await page.locator('.offerings-review-list').getByText('DEMO101', { exact: true }).count(), 1, 'saved picks stay visible');
       assert.equal(await page.locator('.offerings-steps').count(), 0);
     }],
     ['withdrawn', async page => {
@@ -578,7 +567,7 @@ try {
     await page.goto(base + '/test?scenario=loading');
     await page.getByRole('status').filter({ hasText: 'Loading…' }).waitFor();
     await page.goto(base + '/test?scenario=empty-catalogue');
-    await page.getByRole('heading', { name: 'No subjects are offered yet' }).waitFor();
+    await page.getByRole('heading', { name: 'No subjects offered yet.' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Review offerings' }).isDisabled(), true);
     await page.goto(base + '/test?scenario=empty-semesters');
     await page.getByRole('heading', { name: 'No semesters configured' }).waitFor();
@@ -586,12 +575,12 @@ try {
   for (const width of [320, 375, 768, 800, 1024, 1440]) {
     await check('responsive selection and review at ' + width + 'px', async page => {
       await open(page); await noOverflow(page);
-      if (width === 800) assert.equal(await page.locator('.offerings-table-scroll').evaluate(element => element.scrollWidth > element.clientWidth), true, 'tablet table scroll stays inside its labeled region');
+      if (width <= 740) await page.locator('.offerings-mobile-bar').waitFor();
       await subject(page).check(); await review(page); await noOverflow(page);
       if (width === 375) await page.screenshot({ path: resolve(artifacts, 'mobile.png'), fullPage: true });
     }, width);
   }
-  await check('category summary and table fit mobile 375px without page overflow', async page => {
+  await check('category summary and grouped list fit mobile 375px without page overflow', async page => {
     await page.goto(base + '/test?scenario=rich');
     await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
     await page.getByRole('button', { name: 'Edit offerings' }).click();
@@ -599,9 +588,7 @@ try {
     await noOverflow(page);
     assert.equal(await page.locator('.offerings-category-summary').isVisible(), true);
     assert.equal(await page.getByRole('columnheader', { name: 'History' }).count(), 0);
-    const tableScroller = page.locator('.offerings-table-scroll');
-    assert.equal(await tableScroller.evaluate(element => element.scrollWidth > element.clientWidth), true, 'table uses a local horizontal scroller');
-    assert.equal(await tableScroller.getAttribute('tabindex'), '0', 'table scroller is keyboard focusable');
+    assert.equal(await page.locator('.offerings-groups').evaluate(element => element.scrollWidth <= element.clientWidth + 1), true, 'grouped list fits mobile width without horizontal scroll');
     await page.screenshot({ path: resolve(artifacts, 'mobile-guided-375.png'), fullPage: true });
     await page.getByLabel('Find a subject').fill('programming');
     await noOverflow(page);
@@ -705,6 +692,69 @@ try {
     assert.equal(await subject(page).isChecked(), false);
   });
   // Redesigned panel (S4-P004-017, fable mock): one card, a tile with the set and one button, one subject list; no Other options.
+  await check('Combined selection cards preserve saved groups and totals at each width', async page => {
+    await page.goto(base + '/test?scenario=saved-example');
+    await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
+    await page.getByText('Semester 2 · 2026/2027', { exact: true }).waitFor();
+    for (const stage of ['saved', 'select', 'review']) {
+      if (stage === 'select') await page.getByRole('button', { name: 'Edit offerings' }).click();
+      if (stage === 'review') await review(page);
+      assert.equal(await totals(page), '3 of 3 subjects · 8 of 12 credits');
+      assert.equal(await page.locator('.offerings-summary').count(), stage === 'select' ? 1 : 0);
+      if (stage !== 'select') {
+        assert.equal(await page.locator('.offerings-review-list > li').count(), 3);
+        assert.deepEqual(await page.locator('.offerings-review-list > li > span:first-of-type').allTextContents(), ['Group 2', 'No class', 'Group 3']);
+      }
+      for (const width of [320, 375, 768, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await noOverflow(page);
+        await assertReadable(page, stage + width);
+        await page.screenshot({ path: resolve(artifacts, stage + width + '.png'), fullPage: true });
+      }
+    }
+  });
+  await check('Closed view discards unsaved display changes', async page => {
+    await page.clock.install();
+    await page.goto(base + '/test?scenario=closing-edit');
+    await page.getByRole('button', { name: 'Edit offerings' }).click();
+    await subject(page, 'DEMO102').check();
+    await page.clock.fastForward(91000);
+    await page.getByText(/Your picks are read-only/).waitFor();
+    assert.equal(await page.locator('.offerings-review-list > li').count(), 1);
+    await page.locator('.offerings-review-list').getByText('DEMO101', { exact: true }).waitFor();
+    await page.screenshot({ path: resolve(artifacts, 'closed.png'), fullPage: true });
+  });
+  await check('AI advice: slow feedback, failed refresh and retry', async page => {
+    await page.clock.install();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(base + '/test?scenario=advice-slow');
+    await page.getByRole('button', { name: 'Advise me' }).click();
+    await page.getByText('Finding your best subject combination…').waitFor();
+    await subject(page).check();
+    assert.equal(await page.locator('.offerings-advice-track').evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.equal(await page.locator('.offerings-advice-track').evaluate(el => getComputedStyle(el, '::before').animationName), 'advice-travel');
+    await page.screenshot({ path: resolve(artifacts, 'advice-wait.png'), fullPage: true });
+    await page.clock.fastForward(5010);
+    await page.getByText('Still working…').waitFor();
+    assert.equal(await page.getByText('Finding your best subject combination…').count(), 0);
+    await subject(page).focus();
+    await page.clock.fastForward(2000);
+    await page.getByText('Best for next semester').waitFor();
+    assert.equal(await subject(page).isChecked(), true);
+    assert.equal(await subject(page).evaluate(input => input === document.activeElement), true, 'advice does not steal focus');
+    await page.goto(base + '/test?scenario=advice-retry');
+    await page.getByRole('button', { name: 'Advise me' }).click();
+    await page.getByRole('button', { name: 'Use these picks' }).click();
+    await page.getByRole('button', { name: 'Refresh advice' }).click();
+    await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+    await page.getByText('Previous advice').waitFor();
+    await page.getByRole('button', { name: 'Undo' }).waitFor();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh advice' }).waitFor();
+    await page.clock.fastForward(6000);
+    assert.equal(await page.getByText('Still working…').count(), 0);
+  });
   await check('AI advice: one card with the set, Use these picks with Undo, short warning, model credit, offline and none states (S4-P004-017)', async page => {
     await page.goto(base + '/test?scenario=advice');
     await subject(page).waitFor();
@@ -713,7 +763,7 @@ try {
     await panel.getByRole('button', { name: 'Advise me', exact: true }).waitFor();
     // Two presses in the same moment send one request.
     await page.evaluate(() => { const button = document.querySelector('.offerings-advice-run'); button.click(); button.click(); });
-    await panel.getByRole('button', { name: 'Thinking…' }).waitFor();
+    await panel.getByText('Finding your best subject combination…').waitFor();
     await panel.getByText('Best for next semester', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__offeringAdviceCalls.length), 1, 'one request at a time');
     await panel.getByText('3 subjects', { exact: true }).waitFor();
@@ -729,6 +779,9 @@ try {
     const rows = panel.getByRole('list', { name: 'Suggested subjects' }).getByRole('listitem');
     assert.equal(await rows.count(), 3);
     const first = rows.filter({ hasText: 'Programming foundations' });
+    await first.getByText('Group 1', { exact: true }).waitFor();
+    await rows.filter({ hasText: 'Discrete structures' }).getByText('Group 2', { exact: true }).waitFor();
+    await rows.filter({ hasText: 'Database fundamentals' }).getByText('Group 3', { exact: true }).waitFor();
     await first.getByText("Don't postpone", { exact: true }).waitFor();
     await first.getByText('Skip it and you finish 2028/2029 – Semester 1.', { exact: true }).waitFor();
     assert.equal(await panel.getByText(/If you do not take/).count(), 0, 'no long warning sentence');
@@ -739,13 +792,12 @@ try {
     // A different pick, then Review, then Use these picks: the advised set replaces the picks; Undo brings the old picks back.
     await subject(page, 'DEMO304').check();
     await page.getByRole('button', { name: 'Review offerings' }).click();
-    await page.getByRole('checkbox', { name: /I confirm these are my picks/ }).waitFor();
+    await page.getByRole('checkbox', { name: /I confirm my picks/ }).waitFor();
     await panel.getByRole('button', { name: 'Use these picks' }).click();
     await subject(page, 'DEMO101').waitFor();
     for (const code of ['DEMO101', 'DEMO102', 'DEMO202']) assert.equal(await subject(page, code).isChecked(), true, code + ' ticked');
     assert.equal(await subject(page, 'DEMO304').isChecked(), false, 'previous pick replaced');
-    await panel.getByText('Added to your picks', { exact: true }).waitFor();
-    await panel.getByText('Not saved yet.', { exact: true }).waitFor();
+    await panel.getByText('Added to draft', { exact: true }).waitFor();
     // Review fix: focus moves to Undo instead of falling to the page.
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Undo', 'focus on Undo after applying');
     assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0, 'nothing saved');
@@ -757,13 +809,16 @@ try {
     assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0, 'still nothing saved');
     // Review fix: a hand edit after applying ends the applied state, so Undo can't throw it away.
     await panel.getByRole('button', { name: 'Use these picks' }).click();
-    await subject(page, 'DEMO202').uncheck();
+    await page.getByRole('button', { name: 'Clear Group 3' }).click();
     assert.equal(await panel.getByRole('button', { name: 'Undo' }).count(), 0, 'no Undo once the picks were edited');
     await panel.getByRole('button', { name: 'Use these picks' }).waitFor();
-    // Review fix: after saving, the panel no longer says "Not saved yet." or offers Undo.
+    // Review fix: after saving, the panel no longer says "Added to draft" or offers Undo; Saved view shows each subject's group.
     await panel.getByRole('button', { name: 'Use these picks' }).click();
     await save(page);
-    assert.equal(await panel.getByText('Not saved yet.').count(), 0, 'saved');
+    await page.locator('.offerings-review-list > li').filter({ hasText: 'DEMO101' }).getByText('Group 1', { exact: true }).waitFor();
+    await page.locator('.offerings-review-list > li').filter({ hasText: 'DEMO102' }).getByText('Group 2', { exact: true }).waitFor();
+    await page.locator('.offerings-review-list > li').filter({ hasText: 'DEMO202' }).getByText('Group 3', { exact: true }).waitFor();
+    assert.equal(await panel.getByText('Added to draft').count(), 0, 'saved');
     assert.equal(await panel.getByRole('button', { name: 'Undo' }).count(), 0, 'nothing to undo after saving');
     await page.goto(base + '/test?scenario=advice-unavailable');
     await page.locator('section.offerings-advice').getByRole('button', { name: 'Advise me', exact: true }).click();
@@ -840,7 +895,129 @@ try {
     const tile = await page.locator('.offerings-advice-plan').boundingBox(), list = await page.getByRole('list', { name: 'Suggested subjects' }).boundingBox();
     assert.ok(tile.y + tile.height <= list.y + 1, 'tile above the list');
     await page.screenshot({ path: resolve(artifacts, dark ? 'advice-mobile-dark.png' : 'advice-mobile.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Use these picks' }).click();
+    const undo = page.getByRole('button', { name: 'Undo' });
+    await undo.waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+    assert.ok(await undo.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return document.activeElement === el && rect.top >= 0 && rect.bottom <= innerHeight;
+    }), 'Undo stays focused and visible after applying advice');
   }, 375);
+  await check('offering groups: grouped fieldsets, radio swap at max limit, Clear button, No class checkbox, and Not ready yet (S4-P004-027)', async page => {
+    await page.goto(base + '/test?scenario=groups');
+    await subject(page, 'DEMO101').waitFor();
+    await page.getByText('Choose up to one per group.', { exact: true }).waitFor();
+    assert.equal(await page.locator('fieldset[data-offering-group="1"]').count(), 1);
+    assert.equal(await page.locator('fieldset[data-offering-group="2"]').count(), 1);
+    assert.equal(await page.locator('fieldset[data-offering-group="3"]').count(), 1);
+    assert.equal(await page.locator('fieldset[data-offering-group="NONE"]').count(), 1);
+    // Not set subject renders without an input and displays "Not ready yet."
+    const notSetRow = page.locator('.offerings-subject-row[data-subject="DEMO304"]');
+    await notSetRow.getByText('Not ready yet.', { exact: true }).waitFor();
+    assert.equal(await notSetRow.locator('input').count(), 0, 'no pick control for Not set');
+
+    // Fill all 3 slots: Group 1 (DEMO101), Group 2 (DEMO102), Group 3 (DEMO202).
+    await subject(page, 'DEMO101').check();
+    await subject(page, 'DEMO102').check();
+    await subject(page, 'DEMO202').check();
+    assert.equal(await totals(page), '3 of 3 subjects · 9 of 10 credits');
+
+    // Swapping within Group 1 at 3/3 subjects succeeds (net change 0, not blocked as 4/3).
+    await subject(page, 'DEMO203').check();
+    assert.equal(await subject(page, 'DEMO203').isChecked(), true);
+    assert.equal(await subject(page, 'DEMO101').isChecked(), false);
+    assert.equal(await totals(page), '3 of 3 subjects · 9 of 10 credits');
+
+    // No class checkbox counts toward the 3-subject limit.
+    await subject(page, 'SECJ3032').click();
+    await page.getByRole('alert').filter({ hasText: 'You can pick at most 3 subjects and 10 credits for this semester.' }).waitFor();
+    assert.equal(await subject(page, 'SECJ3032').isChecked(), false);
+
+    // Clear Group 3, then pick No class (SECJ3032) cleanly.
+    await page.getByRole('button', { name: 'Clear Group 3' }).click();
+    assert.equal(await subject(page, 'DEMO202').isChecked(), false);
+    await subject(page, 'SECJ3032').check();
+    assert.equal(await subject(page, 'SECJ3032').isChecked(), true);
+    assert.equal(await totals(page), '3 of 3 subjects · 9 of 10 credits');
+
+    // Review and Saved show each subject's group pill.
+    await review(page);
+    await page.locator('.offerings-review-list > li').filter({ hasText: 'DEMO203' }).getByText('Group 1', { exact: true }).waitFor();
+    await page.locator('.offerings-review-list > li').filter({ hasText: 'SECJ3032' }).getByText('No class', { exact: true }).waitFor();
+    await page.screenshot({ path: resolve(artifacts, 'groups-review-desktop.png'), fullPage: true });
+    await confirmation(page).check();
+    await page.getByRole('button', { name: 'Confirm and save' }).click();
+    await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
+  });
+
+  await check('offering groups: saved clash shows red group, blocks Review with reason, and Keep this one resolves it (S4-P004-027)', async page => {
+    await page.goto(base + '/test?scenario=group-clash');
+    await page.locator('fieldset[data-offering-group="1"].is-clash').waitFor();
+    await page.getByText('These now clash. Keep one.', { exact: true }).waitFor();
+    await page.getByText('Keep one subject per group before reviewing.', { exact: true }).first().waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Review offerings' }).isDisabled(), true, 'Review is blocked while clashing');
+    await page.screenshot({ path: resolve(artifacts, 'groups-clash-desktop.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Keep DEMO101 in Group 1' }).click();
+    assert.equal(await page.locator('fieldset[data-offering-group="1"].is-clash').count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Review offerings' }).isDisabled(), false, 'Review unlocks once resolved');
+    assert.equal(await subject(page, 'DEMO101').isChecked(), true);
+    assert.equal(await subject(page, 'DEMO102').isChecked(), false);
+  });
+
+  await check('offering groups: 409 PICK_GROUP_CLASH reloads groups while preserving draft and names the moved subject (S4-P004-027)', async page => {
+    await page.goto(base + '/test?scenario=stale-group-clash');
+    await subject(page, 'DEMO101').check();
+    await subject(page, 'DEMO201').check();
+    await subject(page, 'DEMO202').check();
+    await review(page);
+    await confirmation(page).check();
+    await page.getByRole('button', { name: 'Confirm and save' }).click();
+    // Reload preserves all 3 drafted picks, returns to select mode, and flags Group 1 clash naming DEMO201.
+    await page.locator('.offerings-clash-banner').getByText(/DEMO201 moved to Group 1/).waitFor();
+    await page.locator('fieldset[data-offering-group="1"].is-clash').waitFor();
+    assert.equal(await subject(page, 'DEMO202').isChecked(), true, 'unrelated draft pick DEMO202 is preserved');
+    await page.getByRole('button', { name: 'Keep DEMO101 in Group 1' }).click();
+    await save(page);
+    const calls = await page.evaluate(() => window.__offeringSaveCalls);
+    assert.deepEqual(calls.at(-1).curriculumSubjectIds.sort(), ['101', '104']);
+  });
+
+  await check('offering groups: retained Not set pick can stay or be removed, and cannot be re-picked once removed (S4-P004-027)', async page => {
+    await page.goto(base + '/test?scenario=group-not-set-saved');
+    await page.getByRole('button', { name: 'Edit offerings' }).click();
+    const notSetRow = page.locator('.offerings-subject-row[data-subject="DEMO304"]');
+    await notSetRow.getByText('Picked earlier · Not ready for new picks', { exact: true }).waitFor();
+    await subject(page, 'DEMO101').check();
+    await save(page);
+    const firstCalls = await page.evaluate(() => window.__offeringSaveCalls);
+    assert.deepEqual(firstCalls.at(-1).curriculumSubjectIds.sort(), ['101', '110']);
+    // Removing DEMO304 turns it into "Not ready yet." with no input so it cannot be re-picked.
+    await page.getByRole('button', { name: 'Edit offerings' }).click();
+    await notSetRow.getByRole('button', { name: 'Remove DEMO304' }).click();
+    await notSetRow.getByText('Not ready yet.', { exact: true }).waitFor();
+    assert.equal(await notSetRow.locator('input').count(), 0);
+  });
+
+  for (const width of [320, 375]) {
+    for (const dark of [false, true]) {
+      await check(`offering groups: phone sticky bottom bar at ${width}px${dark ? ' in dark mode' : ''} (S4-P004-027)`, async page => {
+        await page.goto(base + '/test?scenario=groups');
+        await subject(page, 'DEMO101').waitFor();
+        if (dark) await page.evaluate(() => document.body.classList.add('student-dark'));
+        const mobileBar = page.locator('.offerings-mobile-bar');
+        await mobileBar.waitFor();
+        await subject(page, 'DEMO101').check();
+        await mobileBar.getByText('1 / 3 subject · 3 credits', { exact: true }).waitFor();
+        await noOverflow(page);
+        if (width === 375) await page.screenshot({ path: resolve(artifacts, dark ? 'groups-mobile-dark.png' : 'groups-mobile.png'), fullPage: true });
+        await mobileBar.getByRole('button', { name: 'Review', exact: true }).click();
+        await page.getByRole('checkbox', { name: /I confirm my picks/ }).waitFor();
+        await noOverflow(page);
+      }, width);
+    }
+  }
+
   assert.deepEqual(consoleErrors, []);
   console.log(`${passed} browser checks passed. Screenshots: dist-offerings/review/. Fictional fixtures only.`);
 } finally {

@@ -10,3 +10,5 @@
 .recommend-alternatives { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 16px; }
 .planning-page .recommend-versus { margin-top: 6px; font-weight: 600; color: var(--pl-heading); }
 .planning-page .recommend-versus.planning-later { color: var(--color-danger-text, #b91c1c); }
+.recommend-subject-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.recommend-group-pill { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid var(--pl-outline, var(--color-outline, #ddd3c3)); border-radius: 999px; background: var(--pl-subtle, var(--color-surface-subtle, #f0e9da)); color: var(--pl-heading, var(--color-heading, #1a1a1a)); font-size: var(--font-size-small); font-weight: 600; white-space: nowrap; }

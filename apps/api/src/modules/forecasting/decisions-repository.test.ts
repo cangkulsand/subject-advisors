@@ -44,3 +44,32 @@ describe('subject request SQL (S4-P004-004)', () => {
     expect(del![1]).toEqual([5, 2, 4, 101]);
   });
 });
+
+describe('offering groups SQL (S4-P004-027)', () => {
+  const scope = { programmeId: 5, learningCentreId: 2, targetSemesterId: 4 };
+  it('decide checks both status and group_no, keeps picks on APPROVED -> APPROVED moves, and audits before_group/after_group', async () => {
+    const transaction = vi.fn(async (statements: Array<{ text: string; values: unknown[] }>) =>
+      statements.map((_, idx) => idx === statements.length - 1 ? [{ audit_id: 9, affected_picks: 0, clashing_students: 2 }] : []),
+    );
+    const repository = createOfferingDecisionsRepository(vi.fn() as never, transaction as never);
+    const outcome = await repository.decide({
+      scope, subjectId: 101, expectedStatus: 'APPROVED', status: 'APPROVED',
+      expectedGroup: 2, group: 1, maxSubjects: 3, actor: 'user_coord', importBatchId: null,
+    });
+    expect(outcome).toEqual({
+      beforeStatus: 'APPROVED', afterStatus: 'APPROVED', beforeGroup: 2, afterGroup: 1, affectedPicks: 0, clashingStudents: 2,
+    });
+    const stmts = transaction.mock.calls[0]![0];
+    expect(stmts[1]!.text).toMatch(/cur\.group_no IS NOT DISTINCT FROM \$6::smallint/);
+    expect(stmts[2]!.text).toMatch(/group_no = EXCLUDED\.group_no/);
+    expect(stmts[3]!.text).toMatch(/before_group, after_group/);
+    expect(stmts[3]!.text).not.toMatch(/DELETE FROM public\.semester_offering/);
+  });
+
+  it('moveImpact queries picked_count and clashing_students parameterized for the scope and target group', async () => {
+    const query = vi.fn(async () => [{ picked_count: 14, clashing_students: 3 }]);
+    const repository = createOfferingDecisionsRepository(query as never, vi.fn() as never);
+    expect(await repository.moveImpact(scope, 101, 1)).toEqual({ pickedCount: 14, clashingStudents: 3 });
+    expect((query.mock.calls[0] as unknown[])[1]).toEqual([5, 2, 4, 101, 1]);
+  });
+});

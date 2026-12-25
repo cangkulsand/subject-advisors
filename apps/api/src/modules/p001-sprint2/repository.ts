@@ -10,6 +10,7 @@ export const curriculumJson = `jsonb_build_object(
  'version',c.curriculum_version,'totalCredits',c.total_credit_required,
  'subjects',coalesce((SELECT jsonb_agg(jsonb_build_object('mappingId',cs.curriculum_subject_id,'subjectId',s.subject_id,
    'code',s.subject_code,'name',s.subject_name,'credits',s.credit_hours,'category',cs.subject_category,'compulsory',cs.is_compulsory=1,
+   'hasScheduledClass',s.has_scheduled_class,
    'semesterTypes',coalesce((SELECT jsonb_agg(sr.semester_type ORDER BY sr.semester_type) FROM public.subject_semester_rule sr
      WHERE sr.curriculum_subject_id=cs.curriculum_subject_id),'[]'::jsonb)) ORDER BY cs.curriculum_subject_id)
    FROM public.curriculum_subject cs JOIN public.subject s USING(subject_id) WHERE cs.curriculum_id=c.curriculum_id),'[]'::jsonb),
@@ -93,7 +94,7 @@ export function createSprint2Repository(db: Database): Sprint2Repository {
       const [curricula, subjects] = await Promise.all([
         db.query(`SELECT c.curriculum_id AS "curriculumId",g.programme_code || ' — ' || g.programme_name AS programme,c.curriculum_version AS version
           FROM public.curriculum c JOIN public.programme g USING(programme_id) WHERE $1::integer[] IS NULL OR g.programme_id=ANY($1::integer[]) ORDER BY g.programme_code,c.curriculum_version`,[programmeIds ?? null]),
-        db.query(`SELECT subject_id AS "subjectId",subject_code AS code,subject_name AS name,credit_hours AS credits FROM public.subject ORDER BY subject_code`,[]),
+        db.query(`SELECT subject_id AS "subjectId",subject_code AS code,subject_name AS name,credit_hours AS credits,has_scheduled_class AS "hasScheduledClass" FROM public.subject ORDER BY subject_code`,[]),
       ]);
       return { curricula,subjects } as unknown as Catalogue;
     },
@@ -128,13 +129,13 @@ export function createSprint2Repository(db: Database): Sprint2Repository {
       if (mappingId !== null) {
         operations.push({ text: `SELECT set_config('p001s2.mapping_id',cs.curriculum_subject_id::text,true),set_config('p001s2.subject_id',cs.subject_id::text,true)
           FROM public.curriculum_subject cs WHERE cs.curriculum_id=$1 AND cs.curriculum_subject_id=$2 AND ${permitted}`,params:[id,mappingId] });
-        operations.push({ text: `UPDATE public.subject SET subject_code=$1,subject_name=$2,credit_hours=$3 WHERE subject_id=${subject} AND ${permitted}`,params:[input.code,input.name,input.credits] });
+        operations.push({ text: `UPDATE public.subject SET subject_code=$1,subject_name=$2,credit_hours=$3,has_scheduled_class=coalesce($4,has_scheduled_class) WHERE subject_id=${subject} AND ${permitted}`,params:[input.code,input.name,input.credits,input.hasScheduledClass ?? null] });
         operations.push({ text: `UPDATE public.curriculum_subject SET subject_category=$1,is_compulsory=$2 WHERE curriculum_subject_id=${mapping} AND ${permitted}`,params:[input.category,input.compulsory?1:0] });
       } else {
         operations.push(input.existingSubjectId === null ?
-          { text: `WITH inserted AS (INSERT INTO public.subject(subject_code,subject_name,credit_hours,subject_category)
-              SELECT $1,$2,$3,$4 WHERE ${permitted} RETURNING subject_id)
-            SELECT set_config('p001s2.subject_id',subject_id::text,true) FROM inserted`,params:[input.code,input.name,input.credits,input.category] } :
+          { text: `WITH inserted AS (INSERT INTO public.subject(subject_code,subject_name,credit_hours,subject_category,has_scheduled_class)
+              SELECT $1,$2,$3,$4,$5 WHERE ${permitted} RETURNING subject_id)
+            SELECT set_config('p001s2.subject_id',subject_id::text,true) FROM inserted`,params:[input.code,input.name,input.credits,input.category,input.hasScheduledClass ?? true] } :
           { text: `SELECT set_config('p001s2.subject_id',subject_id::text,true) FROM public.subject WHERE subject_id=$1 AND ${permitted}`,params:[input.existingSubjectId] });
         operations.push({ text: `WITH inserted AS (INSERT INTO public.curriculum_subject(curriculum_id,subject_id,subject_category,is_compulsory)
           SELECT $1,${subject},$2,$3 WHERE ${subject} IS NOT NULL AND ${permitted} RETURNING curriculum_subject_id)
