@@ -195,8 +195,8 @@
 .offerings-summary-actions { display: grid; gap: 10px; margin-top: 20px; }
 .offerings .offerings-primary { display: flex; align-items: center; justify-content: center; gap: 16px; background: var(--off-brand); color: white; border-color: var(--off-brand); }
 .offerings .offerings-primary:hover { background: var(--off-brand-hover); }
-.offerings .offerings-cancel { color: #fff; border-color: var(--off-danger-text); background: var(--off-danger-text); }
-.offerings .offerings-cancel:hover { color: #fff; background: #991b1b; }
+.offerings .offerings-cancel { color: var(--off-brand); border-color: var(--off-outline); }
+.offerings .offerings-cancel:hover { background: var(--off-subtle); }
 .offerings .offerings-text-button { border: 0; background: transparent; font-size: var(--font-size-small); color: var(--off-muted); }
 .offerings-next { padding: 24px 12px; font-size: var(--font-size-small); color: var(--off-muted); }
 .offerings-next strong { display: block; margin-bottom: 8px; font-size: var(--font-size-small); }
@@ -298,6 +298,10 @@
   .offerings-subject-action { width: 100%; margin-left: 0; justify-content: flex-start; }
   .offerings-not-set-picked { justify-content: flex-start; }
   .offerings-mobile-bar { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px -16px -88px; padding: 12px 16px; border-top: 1px solid var(--off-outline); background: var(--off-surface); box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08); }
+  .offerings-summary-actions .offerings-cancel { display: none; }
+  .offerings-mobile-bar:has(.offerings-cancel) { flex-wrap: wrap; gap: 6px 12px; }
+  .offerings-mobile-bar:has(.offerings-cancel) .offerings-mobile-bar-meta { flex-basis: 100%; }
+  .offerings .offerings-mobile-bar:has(.offerings-cancel) button { flex: 1; }
   .offerings-mobile-bar-meta { min-width: 0; font-size: var(--font-size-label); color: var(--off-heading); font-variant-numeric: tabular-nums; }
   .offerings-mobile-bar-clash { color: var(--off-danger-text); }
   .offerings .offerings-mobile-bar-review { flex: 0 0 auto; min-height: 44px; padding: 10px 18px; }

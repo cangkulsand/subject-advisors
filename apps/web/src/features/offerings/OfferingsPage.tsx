@@ -265,6 +265,10 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
   const totalCredits = selected.reduce((total, subject) => total + subject.creditHours, 0);
   const clashingGroupNos = clashingGroups(selected.map(subject => ({ group: subjectGroupOf(subject) })));
   const hasClash = clashingGroupNos.size > 0;
+  // A saved clash opens directly in conflict resolution, with no Saved screen to return to.
+  const cancelButton = hasSavedList && (dirty || !hasClash) && (
+    <button className="offerings-cancel" type="button" disabled={saving} onClick={cancel}>Cancel</button>
+  );
   const highestNumberedGroup = (data?.subjects ?? []).reduce((max, subject) => (
     typeof subject.group === 'number' && subject.group > max ? subject.group : max
   ), 0);
@@ -537,7 +541,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                 <p>Your draft is still here. Retry, or return to edit it.</p></div>}
               {mode === 'review' ? <footer className="offerings-review-actions">
                 <button type="button" disabled={saving} onClick={() => { setMode('select'); setConfirmed(false); }}>Back to selection</button>
-                {dirty && <button className="offerings-cancel" type="button" disabled={saving} onClick={cancel}>Cancel changes</button>}
+                {cancelButton}
                 <button className="offerings-primary" type="button" disabled={!confirmed || saving || hasIneligiblePick || hasClash} onClick={() => { void save(); }}>{saving ? 'Saving…' : saveError ? 'Retry save' : 'Confirm and save'}</button>
               </footer> : <p className="offerings-reminder">Saving does not register you for classes.</p>}
             </>}
@@ -563,18 +567,19 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                 {hasClash && <p className="offerings-clash-hint" role="status">Keep one subject per group before reviewing.</p>}
                 <button className="offerings-primary" type="button" disabled={hasClash || (!data.subjects.length && !saved.length)}
                   onClick={() => { setMode('review'); setConfirmed(false); }}>Review offerings <span aria-hidden="true">→</span></button>
-                {dirty && <button className="offerings-cancel" type="button" onClick={cancel}>Cancel changes</button>}
+                {cancelButton}
                 {draft.length > 0 && <button className="offerings-text-button" type="button" disabled={saving} onClick={() => { updateDraft([]); }}>Clear selection</button>}
               </div>
             </section>
           </aside>}
         </div>
-        {!closed && mode === 'select' && data.subjects.length > 0 && <div className="offerings-mobile-bar" role="region" aria-label="Selection summary">
+        {!closed && mode === 'select' && (data.subjects.length > 0 || hasSavedList) && <div className="offerings-mobile-bar" role="region" aria-label="Selection summary">
           <div className="offerings-mobile-bar-meta">
             {hasClash
               ? <strong className="offerings-mobile-bar-clash">Resolve clash</strong>
               : <strong>{selected.length}{limits ? ` / ${limits.maxSubjects}` : ''} {selected.length === 1 ? 'subject' : 'subjects'} · {totalCredits} {totalCredits === 1 ? 'credit' : 'credits'}</strong>}
           </div>
+          {cancelButton}
           <button
             className="offerings-primary offerings-mobile-bar-review"
             type="button"

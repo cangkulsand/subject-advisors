@@ -374,11 +374,37 @@ try {
     await page.getByRole('button', { name: 'Edit offerings' }).click();
     await subject(page).waitFor(); assert.equal(await subject(page).isChecked(), true);
   });
+  for (const width of [1280, 320]) {
+    await check('Cancel returns to Saved with or without edits at ' + width, async page => {
+      const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+      await page.goto(base + '/test?scenario=groups');
+      await subject(page).check();
+      assert.equal(await cancel.count(), 0, 'no saved picks to restore');
+      await page.goto(base + '/test?scenario=saved-example');
+      const edit = page.getByRole('button', { name: 'Edit offerings' });
+      for (const fromReview of [false, true]) for (const changed of [false, true]) {
+        await edit.click();
+        if (changed) await page.getByRole('button', { name: 'Remove SECJ3032' }).click();
+        assert.equal(await cancel.count(), 1);
+        if (width === 320) await page.locator('.offerings-mobile-bar').getByRole('button', { name: 'Cancel' }).waitFor();
+        if (fromReview) {
+          await review(page);
+          await page.locator('.offerings-review-actions').getByRole('button', { name: 'Cancel' }).waitFor();
+        }
+        await noOverflow(page);
+        await cancel.click();
+        await edit.waitFor();
+        assert.equal(await totals(page), '3 of 3 subjects · 8 of 12 credits');
+        await page.locator('.offerings-review-list').getByText('SECJ3032', { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.__offeringSaveCalls.length), 0);
+      }
+    }, width);
+  }
   await check('cancel edit returns to the saved view and preserves the saved set', async page => {
     await open(page); await subject(page).check(); await save(page);
     await page.getByRole('button', { name: 'Edit offerings' }).click();
     await subject(page, 'DEMO102').check();
-    await page.getByRole('button', { name: 'Cancel changes' }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
     assert.equal(await page.locator('.offerings-review-list').getByText('DEMO101', { exact: true }).count(), 1);
     await page.getByRole('button', { name: 'Edit offerings' }).click();
