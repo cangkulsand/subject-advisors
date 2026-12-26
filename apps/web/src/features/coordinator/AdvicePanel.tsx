@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { AdviceLoading } from '../../components/offerings/AdviceLoading';
 import type { AdviceGroup, AdviceSubject, OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { CoordinatorClient } from './client';
@@ -77,17 +78,20 @@ export function AdvicePanel({ client, scope, editable, onPick, decide }: { clien
     catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Try again.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
   };
-  return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading" aria-busy={loading}>
-    <div className="coordinator-advice-head">
+  return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading">
+    <div className="coordinator-advice-head" aria-busy={loading}>
       <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><HandIcon/></span>System advice</h2>
       <button type="button" className="admin-button coordinator-advice-run" disabled={loading || !editable} onClick={() => void run()}>
-        <span className={loading ? 'coordinator-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Getting advice…' : 'Advise me'}</button>
+        <span className={loading ? 'coordinator-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Getting advice…' : error ? 'Retry' : 'Advise me'}</button>
       <button type="button" className="coordinator-advice-toggle" aria-expanded={open} aria-controls="coordinator-advice-body"
         aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
     <div id="coordinator-advice-body" className="coordinator-advice-body" data-open={open} inert={!open}><div className="coordinator-advice-inner">
     {error && <p className="admin-form-error" role="alert">{error}</p>}
-    {loading && !advice && <div className="coordinator-advice-skeleton" aria-hidden="true"><span/><span/><span/></div>}
+    <div role="status" aria-atomic="true">
+      {loading && <AdviceLoading message="Checking demand and class sizes…" />}
+    </div>
+    {advice && (loading || error) && <strong className="coordinator-previous">Previous advice</strong>}
     {advice && <div className="coordinator-advice-result" role="status">
       <p className="coordinator-advice-summary">{advice.summaryAi && <AiLabel/>}<span>{advice.summary}</span></p>
       <div className="coordinator-advice-lanes">{GROUPS.filter(({ group }) => advice.ranking.counts[group] > 0).map(({ group, title, hint, icon }) =>

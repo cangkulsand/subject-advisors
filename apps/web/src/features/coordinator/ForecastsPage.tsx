@@ -233,6 +233,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
       ref={triggerRef}
       type="button"
       className={approveClass}
+      data-offering-group={isApproved ? row.effectiveGroup ?? undefined : undefined}
       data-approved={isApproved && !isNotSet ? 'true' : undefined}
       aria-haspopup="menu"
       aria-expanded={open}
@@ -271,6 +272,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
               role="menuitemradio"
               aria-checked={isApproved && row.effectiveGroup === 'NONE'}
               className="coordinator-group-menu-item"
+              data-offering-group={'NONE'}
               onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', 'NONE'); }}
             >
               <span className="coordinator-group-menu-check" aria-hidden="true">{isApproved && row.effectiveGroup === 'NONE' ? checkIcon : null}</span>
@@ -287,6 +289,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
                 role="menuitemradio"
                 aria-checked={checked}
                 className="coordinator-group-menu-item"
+                data-offering-group={groupNo}
                 onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', groupNo); }}
               >
                 <span className="coordinator-group-menu-check" aria-hidden="true">{checked ? checkIcon : null}</span>
@@ -298,6 +301,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
               role="menuitemradio"
               aria-checked={isApproved && row.effectiveGroup === 'NONE'}
               className="coordinator-group-menu-item"
+              data-offering-group={'NONE'}
               onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', 'NONE'); }}
             >
               <span className="coordinator-group-menu-check" aria-hidden="true">{isApproved && row.effectiveGroup === 'NONE' ? checkIcon : null}</span>
@@ -328,7 +332,7 @@ function StatusPill({ status, group, closed }: { status: OfferingDecisionStatus;
   const shown = closed && status === 'PENDING' ? 'REMOVED' : status;
   if (shown === 'APPROVED') {
     const label = `Approved · ${offeringGroupLabel(group, 'coordinator')}`;
-    return <span className={'admin-pill ' + (group === null ? 'coordinator-pill-warning' : statusClass.APPROVED)}>{label}</span>;
+    return <span data-offering-group={group ?? undefined} className={'admin-pill ' + (group === null ? 'coordinator-pill-warning' : statusClass.APPROVED)}>{label}</span>;
   }
   return <span className={'admin-pill ' + statusClass[shown]}>{statusLabels[shown]}</span>;
 }
@@ -352,15 +356,15 @@ function GroupSummaryBar({ rows, maxSubjects, closed }: { rows: SubjectRow[]; ma
     <div className="coordinator-group-summary" role="region" aria-label="Group summary">
       {summary.tiles.map(tile => <div
         key={tile.groupNo}
-        data-group-tile={tile.groupNo}
+        data-group-tile={tile.groupNo} data-offering-group={tile.groupNo}
         className={'coordinator-group-tile' + (tile.muted ? ' is-muted' : tile.warning ? ' is-warning' : ' is-ok')}
       >
         <strong className="coordinator-group-tile-title">Group {tile.groupNo}</strong>
         <span className="coordinator-group-tile-counts">{plural(tile.total, 'subject')} · {tile.coreCount} core</span>
         {tile.warningText && <span className="coordinator-group-tile-warning">{tile.warningText}</span>}
       </div>)}
-      <div className="coordinator-group-tile is-neutral" data-group-tile="NONE">
-        <strong className="coordinator-group-tile-title">No group</strong>
+      <div className="coordinator-group-tile is-neutral" data-group-tile="NONE" data-offering-group="NONE">
+        <strong className="coordinator-group-tile-title">No class</strong>
         <span className="coordinator-group-tile-counts">{plural(summary.noGroupCount, 'subject')}</span>
       </div>
     </div>
@@ -414,11 +418,12 @@ function SubjectTable({ client, scope, rows, maxSubjects, studentCache, pickerCa
   if (matching.length === 0) return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{summaryBar}{toolbar}<div className="admin-empty" role="status"><p>No subjects match these filters.</p>{filtering && <button type="button" onClick={clear}>Clear filters</button>}</div></div>{studentsDialog}{pickersDialog}{requestsDialog}</div>;
   return <div className="coordinator-subjects-layout"><div className="coordinator-subjects-main">{summaryBar}{toolbar}<div className="admin-table-scroll coordinator-table coordinator-subjects coordinator-decisions" role="region" aria-label="Subjects table" aria-busy={saving !== null} tabIndex={0}>
     <table><thead><tr><th scope="col">Subject</th><th scope="col"><Help label="Not taken yet" text={HELP.notTakenYet}/></th><th scope="col"><Help label="Eligible to take" text={HELP.eligible}/></th><th scope="col"><Help label="Decision" text={HELP.action}/></th>{SUBJECT_REQUESTS_COORDINATOR_VISIBLE && <th scope="col">Requests</th>}{closed && <th scope="col"><Help label="Registered" text={HELP.picked}/></th>}</tr></thead>
-      <tbody>{matching.slice((page - 1) * SUBJECT_PAGE_SIZE, page * SUBJECT_PAGE_SIZE).map(row => <tr key={row.subjectId} data-subject={row.subjectCode} className={[isNotOffered(row, closed) ? 'is-not-offered' : '', motionClass(motion, row)].filter(Boolean).join(' ') || undefined}>
-        <th scope="row"><strong>{row.subjectName}</strong><span className="coordinator-subject-code">{row.subjectCode}</span>
+      <tbody>{matching.slice((page - 1) * SUBJECT_PAGE_SIZE, page * SUBJECT_PAGE_SIZE).map(row => <tr key={row.subjectId} data-subject={row.subjectCode} data-offering-group={row.status === 'APPROVED' ? row.effectiveGroup ?? undefined : undefined} className={[isNotOffered(row, closed) ? 'is-not-offered' : '', motionClass(motion, row)].filter(Boolean).join(' ') || undefined}>
+        <th scope="row"><strong>{row.subjectName}</strong>
           <div className="coordinator-subject-meta">
+            <span className="coordinator-subject-code">{row.subjectCode}</span>
             <span className={'admin-pill ' + (row.isCore ? 'coordinator-pill-info' : 'coordinator-pill-muted')}>{row.isCore ? 'Core' : 'Elective'}</span>
-            <span className="admin-audit-id">{classTypeLabel(row.classType)} · {row.creditHours} credit hours</span>
+            <span className="admin-audit-id">{classTypeLabel(row.classType)} · {plural(row.creditHours, 'credit')}</span>
             {!row.inForecast && <span className="admin-pill coordinator-pill-muted">not in the forecast</span>}
           </div></th>
         <td><CellLabel>Not taken yet</CellLabel><strong className="coordinator-number">{row.notTaken ?? '—'}</strong></td>
@@ -437,7 +442,7 @@ function SubjectTable({ client, scope, rows, maxSubjects, studentCache, pickerCa
   {pages > 1 && <div className="admin-pagination"><span>{filtering ? `${matching.length} of ${rows.length}` : matching.length} subjects · Page {page} of {pages}</span><PagerButtons page={page} pages={pages} onPage={setPage}/></div>}</div>{studentsDialog}{pickersDialog}{requestsDialog}</div>;
 }
 
-/** Audit history, collapsed until opened (S4-P004-013, S4-P004-027). Shared by Offering Forecast and Offering History. */
+/** Audit history, collapsed until opened (S4-P004-013, S4-P004-027). Shared by Subjects Offered and Offering History. */
 export function AuditTable({ audit }: { audit: ReturnType<typeof usePagedList<OfferingDecisionAuditEntry>> }) {
   const [open, setOpen] = useState(false);
   const headingId = useId(), bodyId = useId();
@@ -478,6 +483,11 @@ export function StateBar({ set, rows, calculatedAt }: { set: OfferingDecisionSet
       </ul>
     </div>
     {calculatedAt && <span className="coordinator-updated">Updated {when(calculatedAt)}</span>}
+    {calculatedAt && !closed && rows.length > 0 && <div className="coordinator-progress">
+      <span>Decisions made</span>
+      <strong>{rows.length - pending} / {rows.length}</strong>
+      <progress aria-label="Decisions made" value={rows.length - pending} max={rows.length}/>
+    </div>}
   </div>;
 }
 /** The live forecast of one scope, with the decision of every subject (S3-P004-032). The semester is always the next Normal one (`targetSemesterId`); there is no snapshot or semester choice. */
@@ -591,9 +601,11 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     {coordinatorAdviceEnabled() && set?.editable && rows && rows.length > 0 && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
       decide={subjectId => { const row = rows?.find(item => item.subjectId === subjectId); return row ? <DecisionToggle row={row} maxSubjects={maxSubjects} saving={saving !== null} onDecide={request}/> : null; }}/>}
     <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
-      <div className="coordinator-forecast-scope">{scopeFields}</div>
-      {set && rows && live && <div className="coordinator-forecast-state"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
-      <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Subjects</h2></div>
+      <div className="coordinator-offered-header">
+        <div className="coordinator-forecast-scope">{scopeFields}</div>
+        {set && rows && live && <div className="coordinator-forecast-state"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
+      </div>
+      <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Demand forecast</h2></div>
         <IconButton icon="refresh" label="Refresh" onClick={refresh}/></div>
       {shifted && <p className="admin-form-error" role="alert">The target semester changed since this page was opened. Reload the page to see the new semester.</p>}
       <Panel error={forecast.error ?? decisions.error} retry={() => { forecast.retry(); decisions.retry(); }} label="forecast">{rows && live && set && <>
@@ -619,7 +631,7 @@ export function ForecastsPage({ client, search }: { client: CoordinatorClient; s
   const scope = context.data ? chooseScope(context.data, programmeId, learningCentreId) : null;
   const fields = (data: ForecastContext) => <ScopeFields context={data} path="/coordinator/forecasts" programmeId={programmeId} learningCentreId={learningCentreId}/>;
   return <>
-    <PageHeading title="Offering Forecast" text="Decide which subjects run next semester."/>
+    <PageHeading title="Subjects Offered" text="Review demand and assign groups for next semester."/>
     <Panel error={context.error} retry={context.retry} label="forecast scope">{context.data && (scope
       ? <Forecast key={`${scope.programmeId}-${scope.learningCentreId}`} client={client} scope={scope} scopeFields={fields(context.data)}/>
       : <section className="admin-card coordinator-setup" aria-label="Forecast scope">

@@ -2,40 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { OfferingsClient } from '../../../../../packages/shared/src/offerings/offerings';
 import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
 import type { OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
+import { AdviceLoading } from '../../components/offerings/AdviceLoading';
 import { OfferingApiError } from './client';
 
 const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) =>
   <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 /** Raised hand: "advise me" (hotfix 2026-12-05; replaces the AI sparkle). */
 const HandIcon = ({ size = 18 }: { size?: number }) => <svg data-icon="hand" aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>;
-/** Decorative companion. The adjacent live status carries the progress message. */
-function AdviceRobot() {
-  return <svg className="offerings-robot" viewBox="0 0 88 84" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="advice-shell" x2="0" y2="1">
-        <stop stopColor="#fff"/><stop offset=".66" stopColor="#dbeafe"/><stop offset="1" stopColor="#86b7ed"/>
-      </linearGradient>
-    </defs>
-    <ellipse cx="44" cy="78" rx="23" ry="3" fill="#07172f" opacity=".38"/>
-    <path d="M29 74Q29 59 44 59T59 74Q44 80 29 74" fill="url(#advice-shell)"/>
-    <rect x="38" y="68" width="12" height="4" rx="2" fill="#137a89"/>
-    <g className="offerings-robot-head">
-      <path d="M44 22V12" stroke="#b6d9ff" strokeWidth="4"/>
-      <circle cx="44" cy="10" r="7" fill="#5eead4" opacity=".18"/>
-      <circle cx="44" cy="10" r="4" fill="#5eead4"/>
-      <rect x="8" y="33" width="72" height="20" rx="8" fill="#71c7ff"/>
-      <rect x="14" y="18" width="60" height="46" rx="18" fill="url(#advice-shell)"/>
-      <rect x="19" y="25" width="50" height="33" rx="13" fill="#10284c" stroke="#93c5fd" strokeWidth="2"/>
-      <g className="offerings-robot-eyes" fill="#68ffe0">
-        <rect x="29" y="34" width="7" height="11" rx="3.5"/>
-        <rect x="52" y="34" width="7" height="11" rx="3.5"/>
-      </g>
-      <path d="M39 48Q44 53 49 48" stroke="#a5f3fc" strokeWidth="2.4" strokeLinecap="round" fill="none"/>
-      <path d="M26 47h5m26 0h5" stroke="#fda4af" strokeWidth="2.5" strokeLinecap="round"/>
-    </g>
-  </svg>;
-}
-
 const SpinIcon = ({ size = 16 }: { size?: number }) => <Svg size={size}><path d="M21 12a9 9 0 1 1-6.2-8.56"/></Svg>;
 const ChevronIcon = () => <Svg><path d="m6 9 6 6 6-6"/></Svg>;
 const RefreshIcon = () => <Svg size={16}><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></Svg>;
@@ -87,12 +60,6 @@ const sameSet = (left: readonly string[], right: readonly string[]) => left.leng
 export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { client: Required<Pick<OfferingsClient, 'advise'>>; draft: readonly string[]; unsaved: boolean; onSelect: (curriculumSubjectIds: string[]) => void }) {
   const [advice, setAdvice] = useState<OfferingsAdvice | null>(null);
   const [loading, setLoading] = useState(false);
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!loading) return;
-    const timer = window.setTimeout(() => setSlow(true), 5000);
-    return () => window.clearTimeout(timer);
-  }, [loading]);
   const [error, setError] = useState<string | null>(null);
   const [previous, setPrevious] = useState<string[] | null>(null);
   const [open, setOpenState] = useState(storedOpen);
@@ -106,7 +73,7 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
   const run = async () => {
     if (controller.current) return;
     const current = new AbortController(); controller.current = current;
-    setSlow(false); setLoading(true); setError(null); setOpen(true);
+    setLoading(true); setError(null); setOpen(true);
     focusNext.current = document.activeElement === runRef.current ? 'run' : null;
     // A failed Refresh keeps the old advice and its Undo; a new result starts fresh (review).
     try { const data = await client.advise(current.signal); if (!current.signal.aborted) { setAdvice(data); setPrevious(null); } }
@@ -153,11 +120,7 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
       {!advice && !loading && !error && <p className="offerings-advice-intro">See the fastest way to graduate.</p>}
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}
       <div role="status" aria-atomic="true">
-        {loading && <div className="offerings-advice-wait">
-          <AdviceRobot />
-          <strong>{slow ? 'Still working…' : 'Finding your best subject combination…'}</strong>
-          <div className="offerings-advice-track" aria-hidden="true" />
-        </div>}
+        {loading && <AdviceLoading message="Finding your best subject combination…" />}
       </div>
       {advice && (loading || error) && <strong>Previous advice</strong>}
       {advice && <div className="offerings-advice-result" role="status">

@@ -18,7 +18,7 @@ const groups: StaffNavigationGroup[] = [
   { label: 'Workspace', links: [{ href: '/coordinator', label: 'Overview', icon: 'overview' }] },
   // Data Imports left the menu (S3-P004-032): the forecast reads live student data. The page stays reachable by its URL for the hidden CSV import.
   // One link per group: single-link groups render as plain menu links with no group heading.
-  { label: 'Offering Forecast', links: [{ href: '/coordinator/forecasts', label: 'Offering Forecast', icon: 'forecast' }] },
+  { label: 'Subjects Offered', links: [{ href: '/coordinator/forecasts', label: 'Subjects Offered', icon: 'forecast' }] },
   // S4-P004-015: who picked what for the target semester.
   { label: 'Student Registrations', links: [{ href: '/coordinator/student-picks', label: 'Student Registrations', icon: 'picks' }] },
   { label: 'Offering History', links: [{ href: '/coordinator/history', label: 'Offering History', icon: 'history' }] },
@@ -28,7 +28,7 @@ const groups: StaffNavigationGroup[] = [
 // Page titles for the main landmark label; each page renders its own heading and description.
 const pages: Record<string, { title: string }> = {
   '/coordinator/imports': { title: 'Data Imports' },
-  '/coordinator/forecasts': { title: 'Offering Forecast' },
+  '/coordinator/forecasts': { title: 'Subjects Offered' },
   '/coordinator/student-picks': { title: 'Student Registrations' },
   '/coordinator/history': { title: 'Offering History' },
   '/coordinator/curriculum': { title: 'Curriculum & Subjects' },

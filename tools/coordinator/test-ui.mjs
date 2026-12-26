@@ -136,7 +136,7 @@ else {
       const sidebar = page.locator('.admin-sidebar');
       assert.equal(await sidebar.getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption above the menu');
       assert.equal(await sidebar.getByText('Forecast planning').count(), 0, 'no Forecast planning group heading');
-      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Offering Forecast', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
+      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
       assert.equal(await page.getByText('Forecast data setup', { exact: true }).count(), 0, 'no repeated setup card title');
       // S4-P004-019: the role lives in the account button, as on the student bar.
       assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
@@ -422,6 +422,46 @@ else {
       assert.equal(state.runs.size, 1, 'a repeat reuses the same forecast');
     });
 
+    await check('Subjects Offered: shared loading motion, scope totals and group colours', async page => {
+      await page.clock.install();
+      await mock(page, { seed: 'decided', phase: 'open' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      await page.getByRole('heading', { name: 'Subjects Offered', level: 1 }).waitFor();
+      await page.getByRole('heading', { name: 'Demand forecast' }).waitFor();
+      const progress = page.getByRole('progressbar', { name: 'Decisions made' });
+      assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), [3, 5]);
+      const groups = page.locator('[data-group-tile]');
+      assert.equal(new Set(await groups.evaluateAll(items => items.map(el => getComputedStyle(el).backgroundColor))).size, 4);
+      await page.screenshot({ path: shots + 'subjects-offered.png', fullPage: true });
+      await page.setViewportSize({ width: 375, height: 900 });
+      await page.screenshot({ path: shots + 'subjects-offered-mobile.png', fullPage: true });
+      await page.setViewportSize({ width: 1440, height: 960 });
+      let releaseAdvice;
+      const waiting = new Promise(resolve => { releaseAdvice = resolve; });
+      await page.route('**/forecast-live/advice*', async route => {
+        await waiting;
+        await route.fallback();
+      }, { times: 1 });
+      await page.getByRole('button', { name: 'Advise me' }).click();
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByText('Checking demand and class sizes…').waitFor();
+      const head = panel.locator('.offerings-robot-head');
+      assert.equal(await head.evaluate(el => getComputedStyle(el).animationName), 'advice-nod');
+      await panel.screenshot({ path: shots + 'subjects-offered-advice.png' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      assert.equal(await head.evaluate(el => getComputedStyle(el).animationName), 'none');
+      await page.clock.fastForward(5100);
+      await panel.getByText('Still working…').waitFor();
+      releaseAdvice();
+      await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
+      assert.equal(await head.count(), 0);
+      await page.getByRole('button', { name: 'Pending', exact: true }).click();
+      assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), [3, 5], 'filters do not change scope totals');
+      await page.setViewportSize({ width: 375, height: 900 });
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.screenshot({ path: shots + 'subjects-offered-results-mobile.png', fullPage: true });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    });
     await check('forecast: the page reads the live forecast with no snapshot step, and subjects are sorted by eligible students (S3-P004-032)', async page => {
       const state = await mock(page, { seed: 'empty' }); await page.goto(base + forecastUrl); await forecastReady(page);
       assert.equal(state.bodies.filter(item => item.path === '/api/coordinator/forecast-runs').length, 0, 'no forecast run is created');
@@ -433,7 +473,7 @@ else {
       const table = page.getByRole('region', { name: 'Subjects table', exact: true });
       assert.deepEqual(await table.locator('thead th').allInnerTexts(), ['Subject', 'Not taken yet', 'Eligible to take', 'Decision', 'Requests'], 'no Uncertain column in the main table');
       assert.deepEqual(await table.locator('tr[data-subject="SCSJ1013"] .coordinator-number').allInnerTexts(), ['78', '71'], 'not taken yet = in curriculum minus passed; eligible to take');
-      assert.deepEqual(await page.locator('tr[data-subject="SECJ1013"] th > *').evaluateAll(items => items.map(item => item.textContent.trim())), ['Programming Technique I', 'SECJ1013', 'CoreLab · 3 credit hours'], 'name first, then code, Core/Elective pill and class type');
+      assert.deepEqual(await page.locator('tr[data-subject="SECJ1013"] th > *').evaluateAll(items => items.map(item => item.textContent.trim())), ['Programming Technique I', 'SECJ1013CoreLab · 3 credits'], 'name first, then code, Core/Elective pill and class type');
       assert.ok(!(await page.locator('body').innerText()).includes('Potential demand'), 'the potential demand label is gone');
       assert.equal(await decisionOf(page, 'SECJ1013'), 'Pending', 'neither button pressed');
       // S4-P004-012 (owner): the decision buttons have a clear border even when not chosen.
@@ -1361,7 +1401,7 @@ else {
 
     const noAssignmentText = 'You are not assigned to any programme and learning centre yet. Ask a system administrator to assign you in Coordinators.';
     const noSemesterText = 'No current semester is set. Ask a system administrator to set it in Semesters.';
-    for (const [path, heading, shot] of [['/coordinator/imports', 'Data Imports', 'imports'], ['/coordinator/forecasts', 'Offering Forecast', 'forecasts']]) {
+    for (const [path, heading, shot] of [['/coordinator/imports', 'Data Imports', 'imports'], ['/coordinator/forecasts', 'Subjects Offered', 'forecasts']]) {
       await check(`${shot}: a coordinator without assignments sees the empty state and no actions`, async page => {
         const state = await mock(page, { noAssignments: true }); await page.goto(base + path);
         await page.getByRole('heading', { name: heading, exact: true }).first().waitFor();
@@ -1600,6 +1640,7 @@ else {
       await page.keyboard.press('Enter');
       await page.getByText('SECJ1013 approved (Group 1).').waitFor();
       // Group 1 has 1 core, 0 elective -> Needs an elective.
+      assert.equal(await decision(page, 'SECJ1013').locator('button.is-approved').getAttribute('data-offering-group'), '1');
       await summary.locator('[data-group-tile="1"].is-warning').getByText('Needs an elective', { exact: true }).waitFor();
 
       // Approve SECD2523 (Elective) into Group 1 -> Group 1 becomes healthy (2 subjects, 1 core, 1 elective).
@@ -1732,7 +1773,7 @@ else {
         await page.getByRole('heading', { name: 'Page not found' }).first().waitFor();
       }
       const links = await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link').allInnerTexts();
-      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Offering Forecast', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
+      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
     });
 
     console.log('PASS ' + passed + ' coordinator browser checks');

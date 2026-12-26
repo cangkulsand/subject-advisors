@@ -397,10 +397,10 @@ function ImportWorkspace({ client, context, scope, programmeId, learningCentreId
         catch (error) { if (error instanceof CoordinatorApiError && error.code === 'IMPORT_REVISION_MISMATCH') { setSubset(false); setOutcome(null); setNotice({ kind: 'warning', text: error.message }); return; } throw error; }
       }}/>}
     {scope && generate && <ActionDialog title="Generate forecast" confirmLabel="Generate forecast" reasonLabel={null}
-      description={<>Create the forecast from "{generate.label}" for {scope.programmeLabel} at {scope.centreLabel} and open it in the Class Offering Forecast, where you approve or remove subjects. The result is potential demand for planning, not student registration.</>}
+      description={<>Create the forecast from "{generate.label}" for {scope.programmeLabel} at {scope.centreLabel} and open it in Subjects Offered, where you approve or remove subjects. The result is potential demand for planning, not student registration.</>}
       onCancel={() => setGenerate(null)} onSubmit={() => generateRun(generate.importBatchId)}/>}
     {scope && removing && <ActionDialog title="Delete snapshot" confirmLabel="Delete snapshot" danger reasonLabel={null}
-      description={<>Delete "{removing.label}" (import #{removing.importBatchId})? It disappears from Data Imports and from the Class Offering Forecast, and cannot be used for a new forecast. Subject decisions you already made stay as they are. This cannot be undone.</>}
+      description={<>Delete "{removing.label}" (import #{removing.importBatchId})? It disappears from Data Imports and from Subjects Offered, and cannot be used for a new forecast. Subject decisions you already made stay as they are. This cannot be undone.</>}
       onCancel={() => setRemoving(null)} onSubmit={() => removeSnapshot(removing)}/>}
   </>;
 }
