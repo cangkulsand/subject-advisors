@@ -8,11 +8,10 @@ import { createForecastingRepository } from './repository';
 import { createOfferingDecisionsRepository } from './decisions-repository';
 import { createForecastRunsRepository } from './runs-repository';
 import { handleForecastingRequest } from './routes';
-import { createOpenRouterAdviceWriter } from './ai-advice';
 import type { PortalContact } from './contracts';
 export { handleForecastingRequest } from './routes';
 
-export function createForecastingHandler(env: Pick<AuthBindings, 'DATABASE_URL' | 'CLERK_SECRET_KEY' | 'OPENROUTER_API_KEY' | 'AI_ADVICE_MODELS'>, auth: AuthDependencies) {
+export function createForecastingHandler(env: Pick<AuthBindings, 'DATABASE_URL' | 'CLERK_SECRET_KEY'>, auth: AuthDependencies) {
   const sql = neon(env.DATABASE_URL);
   // sql.transaction submits the statements as one non-interactive HTTP transaction (BEGIN ... COMMIT, rolled back on any error).
   const query = async (text: string, values: unknown[]) => await sql.query(text, values) as Record<string, unknown>[];
@@ -48,6 +47,6 @@ export function createForecastingHandler(env: Pick<AuthBindings, 'DATABASE_URL' 
     } catch { return { contacts, emailsAvailable: false }; }
     return { contacts, emailsAvailable: true };
   };
-  return (request: Request) => handleForecastingRequest(request, { auth, repository, runs, decisions, scopes, portalContacts,
-    adviceWriter: createOpenRouterAdviceWriter({ apiKey: env.OPENROUTER_API_KEY, models: env.AI_ADVICE_MODELS }) });
+  // Omit the optional writer so coordinator advice always uses the built-in rules, even with AI credentials present.
+  return (request: Request) => handleForecastingRequest(request, { auth, repository, runs, decisions, scopes, portalContacts });
 }

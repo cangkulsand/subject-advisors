@@ -1,5 +1,4 @@
 import { AdvicePanel } from './AdvicePanel';
-import { coordinatorAdviceEnabled } from './advice-visibility';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -127,7 +126,8 @@ const chevronIcon = <svg className="coordinator-chevron-icon" width="14" height=
  * A subject's decision (S4-P004-009, S4-P004-027): Approve opens a non-clipped portal menu to pick Group 1..maxSubjects
  * or No group (no class), or Back to pending when already approved. Not offered toggles REMOVED / PENDING.
  */
-function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
+function DecisionToggle({ row, maxSubjects, saving, onDecide, approveOnly = false }: {
+  approveOnly?: boolean;
   row: SubjectRow; maxSubjects: number; saving: boolean;
   onDecide: (row: SubjectRow, status: OfferingDecisionStatus, group?: OfferingGroup) => void;
 }) {
@@ -226,12 +226,13 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
   const isNotSet = isApproved && row.effectiveGroup === null;
   const approveLabel = !isApproved ? 'Approve' : isNotSet ? 'Set group' : offeringGroupLabel(row.effectiveGroup, 'coordinator');
   const approveClass = 'coordinator-decision-option is-approved' + (isNotSet ? ' is-not-set' : '');
-  const portalTarget = typeof document !== 'undefined' ? (document.querySelector('.admin-shell') ?? document.body) : null;
+  const portalTarget = typeof document !== 'undefined' ? (triggerRef.current?.closest('dialog') ?? document.querySelector('.admin-shell') ?? document.body) : null;
 
   return <div className="coordinator-decision" role="group" aria-label={`Decision for ${row.subjectCode}`}>
     <button
       ref={triggerRef}
       type="button"
+      aria-label={approveOnly ? approveLabel + ' ' + row.subjectCode : undefined}
       className={approveClass}
       data-offering-group={isApproved ? row.effectiveGroup ?? undefined : undefined}
       data-approved={isApproved && !isNotSet ? 'true' : undefined}
@@ -245,7 +246,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
       <span>{approveLabel}</span>
       {chevronIcon}
     </button>
-    <button
+    {!approveOnly && <button
       type="button"
       className="coordinator-decision-option is-removed"
       aria-pressed={row.status === 'REMOVED'}
@@ -253,7 +254,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
       onClick={() => { if (!saving) { setOpen(false); onDecide(row, row.status === 'REMOVED' ? 'PENDING' : 'REMOVED', null); } }}
     >
       {statusLabels.REMOVED}
-    </button>
+    </button>}
     {open && coords && portalTarget && createPortal(
       <div
         ref={menuRef}
@@ -309,7 +310,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide }: {
             </button>
           </>
         )}
-        {isApproved && <>
+        {isApproved && !approveOnly && <>
           <hr className="coordinator-group-menu-sep"/>
           <button
             type="button"
@@ -596,10 +597,17 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   // The server forecasts the next Normal semester at the time of the read; decisions use the semester the page opened with.
   const shifted = live !== undefined && live !== null && live.targetSemesterId !== scope.targetSemesterId;
   const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_COORDINATOR_VISIBLE ? set.requestCounts : [], maxSubjects) : null;
-  // S4-P004-012 (owner): AI advice sits above the one card (scope, state and subjects) and only once the table has subjects.
   return <>
-    {coordinatorAdviceEnabled() && set?.editable && rows && rows.length > 0 && <AdvicePanel client={client} scope={scope} editable={set.editable} onPick={code => setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }))}
-      decide={subjectId => { const row = rows?.find(item => item.subjectId === subjectId); return row ? <DecisionToggle row={row} maxSubjects={maxSubjects} saving={saving !== null} onDecide={request}/> : null; }}/>}
+    {set && rows && rows.length > 0 && <AdvicePanel key={scopeKey} client={client} scope={scope} rows={rows} editable={set.editable}
+      onPick={code => {
+        setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }));
+        document.getElementById('coordinator-subjects-heading')?.scrollIntoView({ block: 'center' });
+      }}
+      decide={(row, status, close) => status === 'APPROVED'
+        ? <DecisionToggle row={row} maxSubjects={maxSubjects} saving={saving !== null} approveOnly
+            onDecide={(target, next, group) => { close?.(); void request(target, next, group); }}/>
+        : <button type="button" className="ra-table" aria-label={"Don't offer " + row.subjectCode} disabled={saving !== null}
+            onClick={() => { close?.(); void request(row, 'REMOVED'); }}>Don’t offer</button>}/>}
     <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
       <div className="coordinator-offered-header">
         <div className="coordinator-forecast-scope">{scopeFields}</div>

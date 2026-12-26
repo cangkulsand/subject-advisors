@@ -8,14 +8,16 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { assertReadable } from '../ui/readability.mjs';
-import { createState, handle, adviceOf } from './fixtures.mjs';
+import { adviceOf, createState, handle } from './fixtures.mjs';
 
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)));
 const output = await build({ entryPoints: ['tools/auth/local/main.tsx'], bundle: true, write: false, outdir: '.wrangler/coordinator-review', jsx: 'automatic', loader: { '.png': 'dataurl' }, alias: { '@clerk/react': resolve('apps/web/src/features/auth/testing/clerk-mock.tsx') }, define: { 'process.env.NODE_ENV': '"development"', 'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': '"TEST_ONLY_PUBLIC_KEY"' } });
 const script = output.outputFiles.find(file => file.path.endsWith('.js')).text;
 const css = output.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
 const serve = process.argv.includes('--serve');
-const serveState = createState({ seed: 'run' });
+const engine = await build({ entryPoints: ['packages/shared/src/forecasting/rule-advice/engine.ts'], bundle: true, platform: 'node', write: false, format: 'esm' });
+const { rank: rankAdvice } = await import('data:text/javascript;base64,' + Buffer.from(engine.outputFiles[0].contents).toString('base64'));
+const serveState = createState({ rankAdvice, seed: 'run' });
 const server = createServer(async (req, res) => {
   if (req.url === '/app.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(script); return; }
   if (req.url?.startsWith('/api/')) {
@@ -39,11 +41,9 @@ else {
   const shots = '.wrangler/coordinator-review/';
   await mkdir(shots, { recursive: true });
   async function mock(page, options = {}) {
-    const state = createState(options);
+    const state = createState({ ...options, rankAdvice });
     // CSV import is hidden in the product for now (S3-P004-020); these tests keep covering it unless a test passes csvImport: false.
     if (options.csvImport !== false) await page.addInitScript(() => { window.__SA_COORDINATOR_CSV_IMPORT__ = true; });
-    // Coordinator AI advice is on in the product (S4-P004-021); aiAdvice: false only drops the test switch.
-    if (options.aiAdvice !== false) await page.addInitScript(() => { window.__SA_COORDINATOR_AI_ADVICE__ = true; });
     await page.route(/\/api\//, async route => {
       const request = route.request(), url = new URL(request.url());
       if (state.delay && url.pathname.startsWith('/api/coordinator')) await new Promise(done => setTimeout(done, state.delay));
@@ -136,7 +136,7 @@ else {
       const sidebar = page.locator('.admin-sidebar');
       assert.equal(await sidebar.getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption above the menu');
       assert.equal(await sidebar.getByText('Forecast planning').count(), 0, 'no Forecast planning group heading');
-      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
+      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Advice Rules', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
       assert.equal(await page.getByText('Forecast data setup', { exact: true }).count(), 0, 'no repeated setup card title');
       // S4-P004-019: the role lives in the account button, as on the student bar.
       assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
@@ -422,36 +422,41 @@ else {
       assert.equal(state.runs.size, 1, 'a repeat reuses the same forecast');
     });
 
-    await check('Subjects Offered: ranking rules, keyboard focus and model credit', async page => {
+    await check('Subjects Offered: ranking rules, keyboard focus and rule engine credit', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open' });
       await page.goto(base + forecastUrl); await forecastReady(page);
       const info = page.getByRole('button', { name: 'How the advice works' });
       await info.focus(); await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog', { name: 'How the advice works' });
       await dialog.waitFor();
-      assert.deepEqual(await dialog.locator('li strong').allInnerTexts(), ['Run first', 'Fills a class', 'Could wait']);
-      await dialog.getByText(/2 semesters at the target credit limit/).waitFor();
+      assert.deepEqual(await dialog.locator('li strong').allInnerTexts(), ['Offer', 'Offer as exception', 'Needs a check', 'Do not offer']);
+      await dialog.getByText(/2 semesters of graduation/).waitFor();
       await dialog.screenshot({ path: shots + 'advice-rules.png' });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
       assert.ok(await info.evaluate(el => el === document.activeElement));
       await page.setViewportSize({ width: 320, height: 680 });
       await info.click();
-      await dialog.getByText('Who counts as eligible?').click();
-      await dialog.getByText('How are class sizes calculated?').click();
+      await dialog.getByRole('link', { name: 'All rules' }).waitFor();
       assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
       await dialog.getByRole('button', { name: /Close/ }).click();
       assert.equal(state.adviceHits ?? 0, 0);
       await page.setViewportSize({ width: 1440, height: 960 });
-      state.advice = adviceOf(true);
-      state.advice.ai.model = '@cf/openai/gpt-oss-120b';
-      await page.getByRole('button', { name: 'Advise me' }).click();
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 2000));
       const panel = page.locator('.coordinator-advice');
-      await panel.getByText('Powered by gpt-oss-120b via Cloudflare AI').waitFor();
-      await panel.screenshot({ path: shots + 'advice-credit.png' });
-      state.advice = { ...adviceOf(false), ai: state.advice.ai };
-      await page.getByRole('button', { name: 'Advise me' }).click();
-      await panel.getByText(/^Powered by/).waitFor({ state: 'detached' });
+      const response = page.waitForResponse(r => r.url().includes('/forecast-live/advice'));
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      await (await response).finished();
+      await panel.getByText('Checking demand and class sizes…').waitFor();
+      await page.clock.fastForward(1400);
+      assert.ok(await panel.locator('.offerings-advice-wait').isVisible(), 'fast responses keep the robot visible');
+      await page.clock.fastForward(150);
+      await panel.getByText('Powered by Sharhan’s rule engine').waitFor();
+      assert.equal(await panel.getByText(/^Powered by/).count(), 1);
+      assert.equal(await panel.getByText(/OpenRouter|Cloudflare AI|Written by AI/).count(), 0);
+      await page.clock.resume();
+      await panel.screenshot({ path: shots + 'advice-credit.png', animations: 'disabled' });
     });
     await check('Subjects Offered: shared loading motion, scope totals and group colours', async page => {
       await page.clock.install();
@@ -484,7 +489,7 @@ else {
       await page.clock.fastForward(5100);
       await panel.getByText('Still working…').waitFor();
       releaseAdvice();
-      await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
+      await panel.getByRole('heading', { name: 'Needs a check' }).waitFor();
       assert.equal(await head.count(), 0);
       await page.getByRole('button', { name: 'Pending', exact: true }).click();
       assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), [3, 5], 'filters do not change scope totals');
@@ -511,13 +516,13 @@ else {
       const option = decision(page, 'SECJ1013').locator('button.is-approved');
       const border = await option.evaluate(element => { const style = getComputedStyle(element); return { width: parseFloat(style.borderTopWidth), colour: style.borderTopColor }; });
       assert.ok(border.width >= 1.5 && !/rgba\(0, 0, 0, 0\)|transparent/.test(border.colour), JSON.stringify(border));
-      // S4-P004-012 (owner): programme and centre sit in the Subjects card; AI advice comes before it.
+      // S4-P004-012 (owner): programme and centre sit in the Subjects card; advice comes before it.
       const subjectsCard = page.locator('section.admin-card:has(#coordinator-subjects-heading)');
       await subjectsCard.getByLabel('Programme', { exact: true }).waitFor();
       await subjectsCard.locator('.coordinator-state').waitFor();
       assert.equal(await page.locator('section[aria-label="Forecast scope"]').count(), 0, 'no separate scope card');
       const order = await page.evaluate(() => { const advice = document.querySelector('.coordinator-advice'), subjects = document.getElementById('coordinator-subjects-heading'); return !!advice && !!subjects && !!(advice.compareDocumentPosition(subjects) & Node.DOCUMENT_POSITION_FOLLOWING); });
-      assert.ok(order, 'AI advice is above the Subjects card');
+      assert.ok(order, 'advice is above the Subjects card');
       await page.screenshot({ path: shots + 'forecast-decisions-desktop.png', fullPage: true });
     });
 
@@ -606,99 +611,158 @@ else {
       await page.getByRole('button', { name: 'Refresh' }).waitFor();
     });
 
-    await check('AI advice: groups in order, AI and rules notes, unavailable notice, pick fills the table search, locked state (S4-P004-001)', async page => {
-      const state = await mock(page, { seed: 'decided', phase: 'open' }); state.delay = 400;
+    await check('Rule advice: long results, failed refresh, safe retry and empty filter', async page => {
+      const state = await mock(page, { seed: 'run', phase: 'open' });
+      const data = adviceOf(state);
+      const first = data.subjects[0];
+      for (let i = 0; i < 12; i++) {
+        data.subjects.push({ ...first, subjectId: 9990+i, subjectCode: 'TEST' + i });
+        data.counts[first.decision]++;
+      }
+      state.advice = data;
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(base + forecastUrl); await forecastReady(page);
-      const panel = page.getByRole('region', { name: 'System advice', exact: true });
-      await panel.getByRole('button', { name: 'Advise me', exact: true }).waitFor();
-      assert.equal(await panel.getByText("Order this semester's subjects", { exact: false }).count(), 0, 'no intro line (S4-P004-011)');
-      assert.equal(await page.getByText('AI advice only. You still decide each subject below.').count(), 0, 'the disclaimer line is gone');
-      const button = panel.getByRole('button', { name: 'Advise me', exact: true });
-      await button.click(); await panel.getByRole('button', { name: 'Getting advice…', exact: true }).click({ force: true, trial: false }).catch(() => {});
-      await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
-      assert.equal(state.adviceHits, 1, 'one request while loading');
-      await panel.getByText('Powered by Claude Haiku 5.5 via OpenRouter', { exact: true }).waitFor();
-      assert.deepEqual((await panel.getByRole('heading', { level: 3 }).allInnerTexts()).map(t => t.replace(/\s*\(\d+\)$/, '').trim()),
-        ['Run first', 'Fills a class', 'Could wait']);
-      assert.equal(await panel.getByText("Order this semester's subjects", { exact: false }).count(), 0, 'the hint goes once advice is shown');
-      assert.equal(await panel.locator('li[data-subject="SECJ1013"] [role="img"]').getAttribute('aria-label'), '18 eligible; minimum 15; class size 45');
-      assert.equal(await panel.locator('.coordinator-advice-ai').count(), 2, 'AI label on the summary and the one AI note');
-      await panel.locator('li[data-subject="SECJ1013"] summary').click();
-      await panel.getByText('Approve: 4 students close to graduating need it.', { exact: true }).waitFor();
-      await panel.locator('li[data-subject="SECD2523"]').getByText('6 short of the minimum', { exact: true }).waitFor();
-      await panel.locator('li[data-subject="SECD2523"]').getByText('9/15', { exact: true }).waitFor();
-      // S4-P004-011 / S4-P004-027: each advice item can be decided where it is, using the group picker menu.
-      const adviceDecision = panel.locator('li[data-subject="SECD2523"]').getByRole('group', { name: 'Decision for SECD2523', exact: true });
-      assert.equal(await adviceDecision.locator('button.is-approved[data-approved="true"]').count(), 0, 'pending');
-      await adviceDecision.locator('button.is-approved').click();
-      await page.getByRole('menu', { name: 'Choose group for SECD2523', exact: true }).getByRole('menuitemradio', { name: 'Group 1', exact: true }).click();
-      await page.getByText('SECD2523 approved (Group 1).').waitFor();
-      await waitDecision(page, 'SECD2523', 'Approved');
-      for (let i = 0; i < 50 && await adviceDecision.locator('button.is-approved').getAttribute('data-approved') !== 'true'; i++) await page.waitForTimeout(100);
-      assert.equal(await adviceDecision.locator('button.is-approved').getAttribute('data-approved'), 'true', 'the advice shows the new decision');
-      await page.screenshot({ path: shots + 'ai-advice-desktop.png', fullPage: true });
-      await panel.getByRole('button', { name: 'SECD2523 Database', exact: true }).click();
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      const more = panel.getByRole('button', { name: 'Show all ' + data.subjects.length });
+      await more.waitFor();
+      assert.equal(await panel.locator('.ra-list li').count(), 10);
+      await more.click();
+      assert.equal(await panel.locator('.ra-list li').count(), data.subjects.length);
+      state.advice = { ...data, targetSemesterId: 999 };
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      await panel.getByText('Previous advice').waitFor();
+      assert.equal(await panel.getByRole('button', { name: /^Approve / }).count(), 0);
+      state.advice = undefined;
+      await panel.getByRole('button', { name: 'Retry' }).click();
+      await panel.getByRole('button', { name: 'Exception 0' }).click();
+      await panel.getByText('No subjects here.').waitFor();
+      assert.equal(state.adviceHits, 3);
+    });
+    await check('Rule advice: copy aggregate data, rules and results only on request', async page => {
+      const state = await mock(page, { seed: 'run', exception: true, phase: 'open' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } }));
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      await panel.getByText('Compare results', { exact: true }).click();
+      for (const label of ['Copy data', 'Copy data with rules', 'Copy result']) {
+        await panel.getByRole('button', { name: label, exact: true }).click();
+        await panel.getByText('Copied', { exact: true }).waitFor();
+        const text = await page.evaluate(() => window.copied);
+        assert.match(text, /SECJ1013/);
+        assert.equal(text.includes('R9 '), label === 'Copy data with rules');
+        assert.equal(text.startsWith('Code | Decision'), label === 'Copy result');
+        assert.doesNotMatch(text, /studentId|clerk|@example|programmeId/i);
+      }
+      assert.equal(state.adviceHits, 1);
+      assert.equal(state.decisions.size, 0);
+    });
+    await check('Rule advice: priorities, filters, live decisions, group picker in trace and no automatic saves', async page => {
+      const state = await mock(page, { seed: 'run', exception: true, phase: 'open', noClassSubject: true });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      await panel.locator('.ra-list').first().waitFor();
+      assert.equal(state.adviceHits, 1);
+      assert.equal(state.decisions.size, 0);
+      const row = code => panel.locator('li[data-subject="' + code + '"]');
+      const first = row('SECJ1013');
+      assert.equal(await panel.locator('.ra-list li').first().getAttribute('data-subject'), 'SECJ1013');
+      await first.getByText('1 class of 6').waitFor();
+      await first.getByText(/Below break-even/).waitFor();
+      await panel.screenshot({ path: shots + 'rule-results.png', animations: 'disabled', style: '.admin-topbar { visibility: hidden }' });
+      await panel.getByRole('button', { name: 'Exception 1' }).click();
+      assert.equal(await panel.locator('.ra-list li').count(), 1);
+      const why = first.getByRole('button', { name: /Why Offer as exception/ });
+      await why.click();
+      const dialog = page.getByRole('dialog', { name: 'Programming Technique I' });
+      await dialog.getByText('R7', { exact: true }).waitFor();
+      await dialog.getByText('W1', { exact: true }).waitFor();
+      assert.equal(await dialog.getByRole('heading', { level: 3 }).count(), 5);
+      await dialog.screenshot({ path: shots + 'rule-trace.png' });
+      await page.keyboard.press('Escape');
+      assert.ok(await why.evaluate(el => el === document.activeElement));
+      await why.click();
+      await dialog.getByRole('button', { name: 'Approve SECJ1013' }).click();
+      await dialog.getByRole('menuitemradio', { name: 'Group 2' }).click();
+      await first.getByText(/Approved · Group 2/).waitFor();
+      assert.equal(state.adviceHits, 1);
+      await panel.getByRole('button', { name: /^All / }).click();
+      await row('SECJ3032').getByRole('button', { name: 'Approve SECJ3032' }).click();
+      const menu = page.getByRole('menu', { name: 'Choose group for SECJ3032' });
+      assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['No group (no class)']);
+      await page.keyboard.press('Escape');
+      await row('SECD2523').getByText('Show in table').click();
       await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECD2523');
-      await page.locator('tr[data-subject="SECD2523"]').waitFor();
-      assert.equal(await page.locator('tr[data-subject="SECJ1013"]').count(), 0, 'the table shows the picked subject');
-      state.advice = adviceOf(false); state.delay = 0;
-      await panel.getByRole('button', { name: 'Advise me', exact: true }).click();
-      await panel.locator('.coordinator-advice-ai').first().waitFor({ state: 'detached' });
-      await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
-      assert.equal(await panel.getByText(/AI advice is unavailable/).count(), 0, 'no unavailable notice: it is system advice (hotfix)');
-      assert.equal(await panel.locator('.coordinator-advice-mark svg[data-icon="hand"]').count(), 1, 'raised-hand mark (hotfix)');
-      assert.equal(await panel.locator('.coordinator-advice-ai').count(), 0, 'no AI label on rules-based advice');
-      assert.equal(await panel.getByText(/^Powered by/).count(), 0);
+      assert.deepEqual(await subjectCodes(page), ['SECD2523']);
     });
-    await check('AI advice: picking a Not offered subject searches for it in the unified Subjects table (S4-P004-028)', async page => {
-      const state = await mock(page, { seed: 'decided', phase: 'open' });
-      const advice = adviceOf(true);
-      advice.ranking.subjects.push({ ...advice.ranking.subjects[0], subjectId: 102, subjectCode: 'SECJ1023', subjectName: 'Programming Technique II', status: 'REMOVED' });
-      advice.ranking.counts.NEAR_GRADUATION = 2; advice.notes.SECJ1023 = { text: '4 near-graduation students need this subject; 18 eligible in total. It is currently Removed.', ai: false };
-      state.advice = advice;
+    await check('Rule advice: saved disagreement follows a table change without rerunning', async page => {
+      const state = await mock(page, { seed: 'run', phase: 'open' });
       await page.goto(base + forecastUrl); await forecastReady(page);
-      const panel = page.getByRole('region', { name: 'System advice', exact: true });
-      await panel.getByRole('button', { name: 'Advise me', exact: true }).click();
-      await panel.getByRole('button', { name: 'SECJ1023 Programming Technique II', exact: true }).click();
-      await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECJ1023');
-      await page.getByRole('region', { name: 'Subjects table', exact: true }).locator('tr[data-subject="SECJ1023"].is-not-offered').waitFor();
-      assert.deepEqual(await subjectCodes(page), ['SECJ1023']);
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      const row = panel.locator('li[data-subject="SCSJ1013"]');
+      await row.getByRole('button', { name: 'Approve SCSJ1013' }).waitFor();
+      await decision(page, 'SCSJ1013').getByRole('button', { name: 'Not offered' }).click();
+      await row.getByText(/Saved as Not offered/).waitFor();
+      await row.getByRole('button', { name: 'Approve SCSJ1013' }).click();
+      await page.getByRole('menuitemradio', { name: 'Group 1' }).click();
+      await row.getByText(/Approved · Group 1/).waitFor();
+      assert.ok(await row.locator('.ra-why').evaluate(el => el === document.activeElement));
+      assert.equal(await row.getByText(/Saved as/).count(), 0);
+      assert.equal(state.adviceHits, 1);
     });
-    await check('AI advice: the panel collapses and expands, and the choice is remembered (S4-P004-001)', async page => {
+    await check('Rule advice: the panel collapses and expands, and the choice is remembered (S4-P004-001)', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const panel = page.getByRole('region', { name: 'System advice', exact: true });
-      await panel.getByRole('button', { name: 'Advise me', exact: true }).click(); await panel.getByRole('heading', { name: 'Could wait' }).waitFor();
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).click(); await panel.getByRole('heading', { name: 'Needs a check' }).waitFor();
       const hide = panel.getByRole('button', { name: 'Hide advice', exact: true });
       assert.equal(await hide.getAttribute('aria-expanded'), 'true');
       await hide.click();
       const show = panel.getByRole('button', { name: 'Show advice', exact: true });
       assert.equal(await show.getAttribute('aria-expanded'), 'false');
-      await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'hidden' });
+      await panel.getByRole('heading', { name: 'Needs a check' }).waitFor({ state: 'hidden' });
       await page.reload(); await forecastReady(page);
       await panel.getByRole('button', { name: 'Show advice', exact: true }).waitFor();
       await panel.getByRole('button', { name: 'Advise me', exact: true }).click();
-      await panel.getByRole('heading', { name: 'Could wait' }).waitFor({ state: 'visible' });
+      await panel.getByRole('heading', { name: 'Needs a check' }).waitFor({ state: 'visible' });
       assert.equal(await panel.getByRole('button', { name: 'Hide advice', exact: true }).getAttribute('aria-expanded'), 'true', 'getting advice opens the panel');
     });
-    await check('AI advice: shown in the product without the test switch (S4-P004-021)', async page => {
-      await mock(page, { seed: 'decided', phase: 'open', aiAdvice: false }); await page.goto(base + forecastUrl); await forecastReady(page);
-      await page.getByRole('region', { name: 'System advice', exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Advise me' }).waitFor();
-    });
-    await check('AI advice: hidden once selection has closed (S4-P004-009)', async page => {
-      await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
-      assert.equal(await page.getByRole('region', { name: 'System advice', exact: true }).count(), 0);
-      assert.equal(await page.getByText('Decisions are locked').count(), 0);
-    });
-    await check('AI advice fits at 375px (S4-P004-001)', async page => {
+    await check('Rule advice: on demand in both colour schemes', async page => {
       await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
       const panel = page.getByRole('region', { name: 'System advice', exact: true });
-      await panel.getByRole('button', { name: 'Advise me', exact: true }).click(); await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
+      await panel.waitFor();
+      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      await panel.locator('.ra-why').first().click();
+      await page.getByRole('dialog').getByText('R1', { exact: true }).waitFor();
+    });
+    await check('Rule advice: inspection only once selection has closed (S4-P004-009)', async page => {
+      await mock(page, { seed: 'decided', phase: 'closed' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      await panel.locator('.ra-why').first().waitFor();
+      assert.equal(await panel.locator('.ra-actions .coordinator-decision, .ra-actions .ra-table').count(), 0);
+      assert.equal(await page.getByText('Decisions are locked').count(), 0);
+    });
+    await check('Rule advice fits at 375px (S4-P004-001)', async page => {
+      await mock(page, { seed: 'decided', phase: 'open' }); await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.getByRole('region', { name: 'System advice', exact: true });
+      await panel.getByRole('button', { name: 'Advise me', exact: true }).click(); await panel.getByRole('heading', { name: /^Needs a check/ }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal scroll');
       // S4-P004-012: icons instead of text symbols, and a comfortable Why target.
       assert.equal(await page.getByRole('button', { name: 'Open navigation' }).locator('svg').count(), 1);
-      assert.ok((await panel.locator('.coordinator-advice-why summary').first().boundingBox()).height >= 24);
-      await page.screenshot({ path: shots + 'ai-advice-375.png', fullPage: true });
+      assert.ok((await panel.locator('.ra-why').first().boundingBox()).height >= 24);
+      assert.ok(await panel.locator('.tt-segmented, .tt-segment').evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth + 1)));
+      await panel.screenshot({ path: shots + 'rule-results-mobile.png', style: '.admin-topbar { visibility: hidden }' });
+      await panel.locator('.ra-why').first().click();
+      const trace = page.getByRole('dialog');
+      assert.ok(await trace.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await trace.getByRole('link', { name: 'All rules' }).click();
+      await page.getByRole('heading', { name: 'Advice Rules', level: 1 }).waitFor();
+      assert.equal(await page.locator('.ra-reference li').count(), 20);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }, 375);
     await check('forecast: the status line shows when selection opens', async page => {
       await mock(page, { seed: 'decided', scheduled: true }); await page.goto(base + forecastUrl); await forecastReady(page);
@@ -938,7 +1002,7 @@ else {
     await check('forecast: a scope with no students says so and creates nothing', async page => {
       const state = await mock(page, { seed: 'empty', liveEmpty: true }); await page.goto(base + forecastUrl);
       await page.getByText('No students in this programme and learning centre yet.').waitFor();
-      assert.equal(await page.getByRole('region', { name: 'System advice', exact: true }).count(), 0, 'no AI advice until the table has subjects (S4-P004-012)');
+      assert.equal(await page.getByRole('region', { name: 'System advice', exact: true }).count(), 0, 'no advice until the table has subjects (S4-P004-012)');
       assert.equal(await page.getByRole('link', { name: 'Go to Data Imports' }).count(), 0);
       assert.equal(state.bodies.length, 0, 'nothing is written');
     });
@@ -1806,7 +1870,7 @@ else {
         await page.getByRole('heading', { name: 'Page not found' }).first().waitFor();
       }
       const links = await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link').allInnerTexts();
-      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
+      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Advice Rules', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
     });
 
     console.log('PASS ' + passed + ' coordinator browser checks');

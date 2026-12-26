@@ -4,6 +4,8 @@
  */
 import { authJson } from '../auth';
 import type { ForecastScope, SemesterOption } from '../../../../../packages/shared/src/forecasting/contracts';
+import { rank } from '../../../../../packages/shared/src/forecasting/rule-advice/engine';
+import type { RuleAdvice } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { runForecastEngine, subjectStudentOutcomes } from '../../../../../packages/shared/src/forecasting/engine';
 import type { ForecastEngineInput } from '../../../../../packages/shared/src/forecasting/engine/types';
 import type { LiveForecast, LiveSubject, LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
@@ -20,7 +22,7 @@ export const LIVE_ROUTE = /^forecast-live(?:\/subjects\/([1-9]\d*)\/students|\/(
 type ResolveTarget = (deps: ForecastingDependencies) => Promise<{ target: SemesterOption | null }>;
 
 /** The engine input for the scope's students right now. `null` when the scope has no students (nothing to calculate). */
-async function liveEngineRequest(deps: ForecastingDependencies, actor: string, url: URL, resolveTarget: ResolveTarget): Promise<{ scope: ForecastScope; request: ForecastEngineInput | null }> {
+async function liveEngineRequest(deps: ForecastingDependencies, actor: string, url: URL, resolveTarget: ResolveTarget): Promise<{ scope: ForecastScope; targetType: RuleAdvice['targetType']; request: ForecastEngineInput | null }> {
   const programmeId = positive(url.searchParams.get('programmeId'), 'programmeId');
   const learningCentreId = positive(url.searchParams.get('learningCentreId'), 'learningCentreId');
   if (!(await deps.scopes.isScopeAssigned(actor, programmeId, learningCentreId))) throw new ForecastingError('SCOPE_NOT_ASSIGNED');
@@ -29,13 +31,16 @@ async function liveEngineRequest(deps: ForecastingDependencies, actor: string, u
   const scope: ForecastScope = { programmeId, learningCentreId, targetSemesterId: target.semesterId };
   const selection = await deps.repository.systemStudents(programmeId);
   const curriculumIds = [...new Set(selection.students.filter((student) => student.eligible).map((student) => student.curriculumId))].sort((a, b) => a - b);
-  if (curriculumIds.length === 0) return { scope, request: null };
+  if (curriculumIds.length === 0) return { scope, targetType: target.semesterType ?? 'NORMAL', request: null };
   // One catalogue read (review): the engine curricula also give the credit hours the student selection needs.
   const inputs = await deps.runs.catalogueInputs(scope, curriculumIds);
   const built = await buildSystemSnapshot(selection, { programmeId, curricula: inputs.curricula }, learningCentreId, (ids) => deps.scopes.studentLearningCentres(ids), { fingerprint: false });
-  if (built.students.length === 0) return { scope, request: null };
+  if (built.students.length === 0) return { scope, targetType: target.semesterType ?? 'NORMAL', request: null };
   const students = engineStudentsOf(built);
-  return { scope, request: { scope, target: inputs.target, curricula: inputs.curricula, capacityRules: inputs.capacityRules, snapshot: { students, rejectedRowsByStudent: {} } } };
+  // The catalogue read is programme-wide. Keep the live table and advice on the same centre's curricula.
+  const represented = new Set(students.map(s => s.curriculumId));
+  const curricula = inputs.curricula.filter(c => represented.has(c.curriculumId));
+  return { scope, targetType: inputs.target.semesterType, request: { scope, target: inputs.target, curricula, capacityRules: inputs.capacityRules, snapshot: { students, rejectedRowsByStudent: {} } } };
 }
 
 /** The live forecast subjects for an engine request (shared by the forecast and the advice). */
@@ -126,13 +131,24 @@ async function advice(deps: ForecastingDependencies, actor: string, url: URL, re
   return authJson({ data });
 }
 
+/** On-demand numbered advice. No decision writes or external provider. */
+async function ruleAdvice(deps: ForecastingDependencies, actor: string, url: URL, resolveTarget: ResolveTarget) {
+  const { scope, targetType, request } = await liveEngineRequest(deps, actor, url, resolveTarget);
+  const result = rank(request ? liveSubjectsOf(request) : [], request?.capacityRules ?? [], scope.learningCentreId, targetType, request?.curricula);
+  const data: RuleAdvice = { ...scope, targetType, calculatedAt: (deps.now ?? (() => new Date()))().toISOString(), ...result };
+  console.info(JSON.stringify({ event: 'offering_rule_advice', programmeId: scope.programmeId, learningCentreId: scope.learningCentreId, subjects: data.subjects.length }));
+  return authJson({ data });
+}
+
 /** Handles `forecast-live...` routes. The caller already authenticated a COORDINATOR and passes the verified actor. */
 export async function handleLiveRoute(route: string, request: Request, url: URL, deps: ForecastingDependencies, actor: string, resolveTarget: ResolveTarget): Promise<Response | null> {
   const match = LIVE_ROUTE.exec(route);
   if (!match) return null;
   const isAdvice = match[2] === 'advice';
-  if (request.method !== (isAdvice ? 'POST' : 'GET')) return methodNotAllowed([isAdvice ? 'POST' : 'GET']);
+  const allowed = isAdvice ? ['GET', 'POST'] : ['GET'];
+  if (!allowed.includes(request.method)) return methodNotAllowed(allowed);
   onlyParameters(url, ['programmeId', 'learningCentreId']);
+  if (isAdvice && request.method === 'GET') return ruleAdvice(deps, actor, url, resolveTarget);
   if (isAdvice) return await advice(deps, actor, url, resolveTarget);
   return match[1] ? await subjectStudents(Number(match[1]), deps, actor, url, resolveTarget) : await forecast(deps, actor, url, resolveTarget);
 }

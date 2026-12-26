@@ -1,4 +1,4 @@
-import type { OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
+import { catalogue, decisions, stageIds, type RuleAdvice } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { viewAsHeaders } from '../auth/view-as-header';
 import { accountSessionStamp, clearAccountCache } from '../auth/account-cache';
 import type { LiveForecast, LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
@@ -51,7 +51,7 @@ export interface CoordinatorClient {
   /** Live forecast of the scope's students right now; nothing is stored (S3-P004-032). */
   getLiveForecast(scope: ForecastScope, signal?: AbortSignal): Promise<LiveForecast>;
   /** Coordinator AI advice (S4-P004-001): rules ranking plus AI wording; never changes a decision. */
-  getOfferingAdvice(scope: ForecastScope, signal?: AbortSignal): Promise<OfferingAdvice>;
+  getOfferingAdvice(scope: ForecastScope, signal?: AbortSignal): Promise<RuleAdvice>;
   /** View only: the live students behind one subject's numbers, from the same calculation as `getLiveForecast`. */
   getLiveSubjectStudents(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<LiveSubjectStudents>;
   /** Decisions (Approved / Removed; no row is Pending) of one scope, with the selection phase of its semester. */
@@ -100,10 +100,39 @@ function report(value: unknown): ImportValidationReport {
 function receipt(value: unknown) { requireKeys(value, ['resourceId'], ['acceptedAt', 'revision'], []); return value as OperationReceipt; }
 function runDetail(value: unknown) { requireKeys(value, ['forecastRunId', 'versionNumber'], ['status', 'revision'], ['subjects']); object(object(value).summary); return value as ForecastRunDetail; }
 function liveForecast(value: unknown) { requireKeys(value, ['programmeId', 'learningCentreId', 'targetSemesterId', 'studentsInScope'], ['calculatedAt'], ['subjects']); return value as LiveForecast; }
-function offeringAdvice(value: unknown) {
-  const item = requireKeys(value, ['programmeId', 'learningCentreId', 'targetSemesterId'], ['calculatedAt', 'summary'], []);
-  requireKeys(item.ranking, [], [], ['subjects']); object(object(item.ranking).counts); object(item.notes); requireKeys(item.ai, [], ['status'], []);
-  return value as OfferingAdvice;
+function offeringAdvice(value: unknown, scope: ForecastScope): RuleAdvice {
+  const data = requireKeys(value, ['programmeId', 'learningCentreId', 'targetSemesterId'], ['calculatedAt', 'targetType'], ['subjects']);
+  if (scope.programmeId !== data.programmeId || scope.learningCentreId !== data.learningCentreId || scope.targetSemesterId !== data.targetSemesterId) {
+    throw new CoordinatorApiError(409, 'SCOPE_CHANGED', 'Semester or programme changed. Reload before getting advice.');
+  }
+  if (data.targetType !== 'NORMAL' && data.targetType !== 'SHORT') invalid();
+  requireKeys(data.counts, decisions, [], []);
+  requireKeys(data.settings, ['nearGraduationSemesters', 'uncertainWarningPercent', 'unlockMinimum', 'exceptionPercent'], [], []);
+  const traceIds = stageIds.flat().filter(id => id !== 'W4');
+  const seen = new Set<number>();
+  const actual = { OFFER: 0, OFFER_EXCEPTION: 0, CHECK: 0, DO_NOT_OFFER: 0 };
+  for (const row of (value as RuleAdvice).subjects) {
+    requireKeys(row, ['subjectId', 'level'], ['subjectCode', 'subjectName', 'decision', 'decidedBy'], ['classSizes', 'warnings', 'trace']);
+    if (!decisions.includes(row.decision) || !Object.hasOwn(catalogue, row.decidedBy) || row.level < 1 || row.level > 7) invalid();
+    requireKeys(row.facts, ['eligible', 'uncertain', 'nearGraduation', 'blocked', 'unlocks'], [], []);
+    if (seen.has(row.subjectId) || !/^R([1-9]|10|11)$/.test(row.decidedBy) || row.trace.length !== traceIds.length) invalid();
+    seen.add(row.subjectId);
+    actual[row.decision]++;
+    const f = row.facts;
+    if ([f.core,f.shortOnly,f.excluded,f.semesterTypeExcluded,f.scheduled].some(v => typeof v !== 'boolean') ||
+        (f.problem !== null && typeof f.problem !== 'string') || (row.shortBy !== null && !Number.isSafeInteger(row.shortBy))) invalid();
+    if (f.rule !== null) {
+      requireKeys(f.rule, ['minimum', 'breakEven', 'normal'], [], []);
+      if (f.rule.exception !== null && !Number.isSafeInteger(f.rule.exception)) invalid();
+    }
+    for (const [i,step] of row.trace.entries()) {
+      requireKeys(step, [], ['id', 'outcome'], []);
+      if (traceIds[i] !== step.id || !['MATCHED', 'NOT_MATCHED', 'SKIPPED'].includes(step.outcome)) invalid();
+    }
+    if (!row.classSizes.every(Number.isSafeInteger) || !row.warnings.every(id => ['W1','W2','W3'].includes(id))) invalid();
+  }
+  if (decisions.some(key => actual[key] !== (value as RuleAdvice).counts[key])) invalid();
+  return value as RuleAdvice;
 }
 function liveSubjectStudents(value: unknown) { requireKeys(value, ['subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as LiveSubjectStudents; }
 function subjectStudents(value: unknown) { requireKeys(value, ['forecastRunId', 'subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as RunSubjectStudents; }
@@ -294,8 +323,7 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     },
     getSubjectStudents: async (id, subjectId, signal) => subjectStudents((await request(prefix + 'forecast-runs/' + id + '/subjects/' + subjectId + '/students', { method: 'GET' }, signal)).data),
     getLiveForecast: async (scope, signal) => liveForecast((await request(prefix + 'forecast-live' + liveQuery(scope), { method: 'GET' }, signal)).data),
-    // The advice waits on the AI service (30 s on the server), so allow longer than the default 20 s.
-    getOfferingAdvice: async (scope, signal) => offeringAdvice((await request(prefix + 'forecast-live/advice' + liveQuery(scope), { method: 'POST', timeoutMs: 45000 }, signal)).data),
+    getOfferingAdvice: async (scope, signal) => offeringAdvice((await request(prefix + 'forecast-live/advice' + liveQuery(scope), { method: 'GET' }, signal)).data, scope),
     getLiveSubjectStudents: async (scope, subjectId, signal) => liveSubjectStudents((await request(prefix + 'forecast-live/subjects/' + subjectId + '/students' + liveQuery(scope), { method: 'GET' }, signal)).data),
     getDecisions: async (scope, signal) => decisionSet((await request(prefix + 'offering-decisions' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     decide: async input => {

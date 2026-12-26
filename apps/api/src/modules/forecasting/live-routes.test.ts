@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EngineCapacityRule, EngineCurriculum } from '../../../../../packages/shared/src/forecasting/engine/types';
 import type { LiveForecast, LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
+import type { RuleAdvice } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import type { OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
 import type { AdviceAiInput, AdviceWriterResult } from './ai-advice';
 import type { ForecastingDependencies, ForecastingRepository, PortalStudentSelection, ProgrammeCatalogue } from './contracts';
@@ -184,10 +185,40 @@ describe('coordinator AI advice (S4-P004-001)', () => {
     expect(writer).not.toHaveBeenCalled();
   });
 
-  it('GET advice is not allowed', async () => {
-    const response = await advise(withAdvice(fixture().deps, okWriter()), { method: 'GET' });
-    expect(response.status).toBe(405);
-    expect(response.headers.get('Allow')).toBe('POST');
+  it('isolates advice and the live subject list from versions used only in another centre', async () => {
+    const selected = selection();
+    selected.students.push({ studentId: 4, studentName: 'Elsewhere', curriculumId: 20, eligible: true });
+    const scopes = { ...testScopeProvider, studentLearningCentres: async (ids: number[]) => new Map(ids.map(id => [id,id === 4 ? 2 : 1])) };
+    const { deps } = fixture({ selection: selected, scopes });
+    const other: EngineCurriculum = { ...curriculum, curriculumId: 20, effectiveYear: 2026,
+      subjects: [A,103,104].map(id => ({ ...engineSubject(id,'LEC' + id,'Elective E1'), curriculumId: 20,
+        curriculumSubjectId: 2000 + id, prerequisiteLinks: id === A ? [] : [{
+          prerequisiteId: id, curriculumSubjectId: 2000 + id, requiredCurriculumSubjectId: 2000 + A, requirementType: 'MANDATORY',
+        }] })) };
+    deps.runs.catalogueInputs = async () => ({ target: inputs.target, capacityRules, curricula: [curriculum,other] });
+    const advice = await dataOf<RuleAdvice>(await advise(deps, { method: 'GET' }));
+    expect(advice.subjects).toHaveLength(2);
+    expect(advice.subjects.find(s => s.subjectId === A)?.facts).toMatchObject({ core: true, unlocks: 0 });
+    const live = await dataOf<LiveForecast>(await call(deps, 'forecast-live' + QUERY));
+    expect(live.subjects.map(s => s.subjectId)).toEqual([A,B]);
+  });
+
+  it('GET returns only numbered rules and aggregate facts, even with a legacy writer injected', async () => {
+    const writer = okWriter();
+    const response = await advise(withAdvice(fixture().deps, writer), { method: 'GET' });
+    expect(response.status).toBe(200);
+    const data = await dataOf<RuleAdvice>(response);
+    expect(writer).not.toHaveBeenCalled();
+    expect(data.subjects).toHaveLength(2);
+    expect(data.targetType).toBe('NORMAL');
+    expect(data.subjects[0]?.trace.map(t => t.id)).toContain('R16');
+    expect(data).not.toHaveProperty('ai');
+    expect(JSON.stringify(data)).not.toMatch(/studentName|externalReference|Student 1/);
+    const denied = await advise(fixture({ scopes: assignedTo([7,1]) }).deps, { method: 'GET' });
+    expect(denied.status).toBe(403);
+    const empty = await advise(fixture({ selection: { students: [], records: [], otherProgrammeStudents: 0 } }).deps, { method: 'GET' });
+    expect(await dataOf<RuleAdvice>(empty)).toMatchObject({ subjects: [], counts: { OFFER: 0, CHECK: 0, OFFER_EXCEPTION: 0, DO_NOT_OFFER: 0 } });
+    expect((await advise(fixture().deps, { method: 'DELETE' })).status).toBe(405);
   });
 
   it('a scope without students gets an empty ranking and no AI call', async () => {

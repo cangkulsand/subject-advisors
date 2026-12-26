@@ -94,6 +94,14 @@ else {
       assert.equal(await page.getByRole('group', { name: 'Access', exact: true }).getByRole('button', { name: 'Suspended', exact: true }).getAttribute('aria-pressed'), 'true');
       await page.getByText('Fictional Account 3', { exact: true }).waitFor();
     });
+    await check('admin advice rules are read only', async page => {
+      await mock(page, { roles: ['SYSTEM_ADMIN'] }); await page.goto(base + '/admin');
+      await page.getByRole('navigation', { name: 'Administration navigation' }).getByRole('link', { name: 'Advice Rules' }).click();
+      await page.getByRole('heading', { name: 'Advice Rules', level: 1 }).waitFor();
+      assert.equal(await page.locator('.ra-reference li').count(), 20);
+      assert.equal(await page.locator('.ra-reference :is(input,button)').count(), 0);
+      await page.screenshot({ path: '.wrangler/staff-menu-review/advice-rules.png', fullPage: true });
+    });
     await check('admin curriculum destination is navigable and uses only GET requests', async page => {
       const state = await mock(page, { roles: ['SYSTEM_ADMIN'] }); await page.goto(base + '/admin');
       await page.getByRole('heading', { name: 'Assigned roles' }).waitFor();

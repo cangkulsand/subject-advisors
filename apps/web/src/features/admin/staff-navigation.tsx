@@ -20,6 +20,7 @@ const paths: Record<string, ReactNode> = {
   audit: <><path d="M6 3h12v18H6zM9 8h6m-6 4h6m-6 4h4"/></>,
   data: <><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5m-16 7v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></>,
   quality: <><path d="M12 3 3 20h18L12 3Zm0 6v5m0 3h.01"/></>,
+  rules: <><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></>,
   forecast: <><path d="M3 20V4m0 16h18M6 16l4-5 4 2 6-8"/></>,
   history: <><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></>,
   picks: <><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.4-3.3 2.7-5.5 6-5.5 1.6 0 3 .5 4 1.4M15 17l2 2 4-4"/></>,

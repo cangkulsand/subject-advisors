@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import type { EngineCapacityRule, EngineCurriculum } from '../engine/types';
+import type { LiveSubject } from '../live';
+import { curriculumFacts, rank } from './engine';
+import { classesText, explanation, savedDiffers } from './copy';
+import { stageIds } from './catalogue';
+
+const rule: EngineCapacityRule = { capacityRuleId: 1, scopeKind: 'GLOBAL', classType: 'LECTURE', minimumEnrollment: 10,
+  breakEvenTarget: 15, normalMaximum: 40, exceptionMaximum: 45, isActive: true };
+function subject(eligible: number, near = 0, uncertain = 0, extra: Partial<LiveSubject> = {}): LiveSubject {
+  return { subjectId: 1, subjectCode: 'A', subjectName: 'Subject A', creditHours: 3, classType: 'LECTURE',
+    supportedEligibleCount: eligible, nearGraduationCount: near, uncertainStudentCount: uncertain,
+    excluded: false, semesterTypeExcluded: false, breakdown: null, ...extra };
+}
+const run = (s: LiveSubject, rules = [rule]) => rank([s], rules, 1, 'NORMAL').subjects[0]!;
+function curriculum(ids: number[]): EngineCurriculum {
+  return { curriculumId: 1, curriculumVersion: 'V', totalCreditsRequired: 30, effectiveYear: 2024, status: 'ACTIVE',
+    catalogueFingerprint: 'fp', requirements: [], subjectSemesterRules: [{ ruleId: 1, curriculumSubjectId: 101, semesterType: 'SHORT' }],
+    subjects: [1,...ids].map(id => ({
+      curriculumSubjectId: id + 100, curriculumId: 1, subjectId: id, subjectCode: id === 1 ? 'A' : 'B' + id,
+      subjectName: 'Subject ' + id, creditHours: 3, classType: 'LECTURE', subjectCategory: 'Core',
+      includeInOfferingForecast: true, exclusionReason: null, conditionalPrerequisites: { status: 'UNAVAILABLE', reason: 'none' },
+      prerequisiteLinks: id === 1 ? [] : [{ prerequisiteId: id, curriculumSubjectId: id + 100, requiredCurriculumSubjectId: 101, requirementType: 'MANDATORY' }],
+    })) };
+}
+
+describe('coordinator offering advice', () => {
+  it.each([
+    [subject(0,0,0,{ excluded: true, semesterTypeExcluded: true }), 'R1', 'DO_NOT_OFFER'],
+    [subject(0,0,0,{ semesterTypeExcluded: true }), 'R2', 'DO_NOT_OFFER'],
+    [subject(0,0,0,{ classType: null }), 'R3', 'DO_NOT_OFFER'],
+    [subject(40,1,0,{ classType: null }), 'R4', 'CHECK'],
+    [subject(0,0,11), 'R5', 'CHECK'], [subject(10,1), 'R6', 'OFFER'], [subject(11), 'R6', 'OFFER'],
+    [subject(9,1,2), 'R7', 'OFFER_EXCEPTION'], [subject(7,0,3), 'R8', 'CHECK'], [subject(9), 'R11', 'DO_NOT_OFFER'],
+  ] as const)('applies the first matching rule %#', (s, id, decision) => {
+    const result = run(s);
+    expect(result).toMatchObject({ decidedBy: id, decision, shortBy: id === 'R11' ? 1 : null });
+    expect(result.trace.map(t => t.id)).toEqual(stageIds.flat().filter(key => key !== 'W4'));
+    expect(result.trace.slice(0,11).filter(t => t.outcome === 'MATCHED').map(t => t.id)).toEqual([id]);
+    const { lines } = explanation(result, 'PENDING', 'NORMAL', 1, 1);
+    for (const step of result.trace.filter(t => t.outcome !== 'SKIPPED')) {
+      expect(lines[step.id]).toBeTruthy();
+      expect(lines[step.id]).not.toContain('undefined');
+    }
+  });
+  it('distinguishes no scheduled class from a missing size rule', () => {
+    expect(run(subject(1), [])).toMatchObject({ decidedBy: 'R4', classSizes: [] });
+    expect(run(subject(1,1,0,{ hasScheduledClass: false }), [])).toMatchObject({ decidedBy: 'R6', level: 2, classSizes: [], warnings: [] });
+    expect(run(subject(0,0,1,{ hasScheduledClass: false }), []).decidedBy).toBe('R5');
+  });
+  it('applies the half-minimum boundary and only counts mandatory unlocks within a version', () => {
+    const core = (n: number) => subject(n,0,0,{ subjectCategory: 'Core' });
+    const versions = [curriculum([2]), curriculum([3])];
+    expect(curriculumFacts(versions).get(1)?.unlocks).toBe(1);
+    const full = curriculum([2,3]);
+    const pick = (s: LiveSubject, target: 'NORMAL' | 'SHORT') => rank([s],[rule],1,target,[full]).subjects[0]!;
+    expect(pick(core(5),'SHORT')).toMatchObject({ decidedBy: 'R9', classSizes: [5], level: 5 });
+    expect(pick(subject(5),'SHORT').decidedBy).toBe('R10');
+    expect(pick(subject(5),'NORMAL').decidedBy).toBe('R11');
+    expect(pick(core(4),'SHORT').decidedBy).toBe('R11');
+    expect(pick(core(5),'NORMAL').decidedBy).toBe('R9');
+    expect(pick({ ...core(5), uncertainStudentCount: 5 },'SHORT').decidedBy).toBe('R8');
+    versions[0]!.subjectSemesterRules = [];
+    expect(curriculumFacts(versions).get(1)?.shortOnly).toBe(false);
+  });
+  it('counts an OR dependency only if every alternative requires the same subject', () => {
+    const c = curriculum([2,3]);
+    const a = { operator: 'course' as const, code: 'A' }, b = { operator: 'course' as const, code: 'B2' };
+    const subjectB = c.subjects[2]!;
+    subjectB.conditionalPrerequisites = { status: 'AVAILABLE', details: {
+      expression: { operator: 'anyOf', operands: [a,b] },
+      conditions: [], conditionNote: null,
+    } };
+    expect(curriculumFacts([c]).get(1)?.unlocks).toBe(1);
+    subjectB.conditionalPrerequisites.details.expression = {
+      operator: 'anyOf', operands: [a, { operator: 'allOf', operands: [a,b] }],
+    };
+    expect(curriculumFacts([c]).get(1)?.unlocks).toBe(2);
+  });
+  it('splits evenly, combines at most once and respects an absent exception limit', () => {
+    expect(run(subject(43)).classSizes).toEqual([43]);
+    expect(run(subject(45)).classSizes).toEqual([45]);
+    expect(run(subject(52)).classSizes).toEqual([26,26]);
+    expect(run(subject(53)).classSizes).toEqual([27,26]);
+    const noException = run(subject(43), [{ ...rule, exceptionMaximum: null }]);
+    expect(noException.classSizes).toEqual([22,21]);
+    expect(noException.trace.find(t => t.id === 'R13')?.outcome).toBe('SKIPPED');
+    expect(classesText([27,26])).toBe('2 classes of 27 and 26');
+    for (let n = 10; n <= 400; n++) {
+      const sizes = run(subject(n)).classSizes;
+      expect(sizes.reduce((a,b) => a+b,0)).toBe(n);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(45);
+      expect(Math.max(...sizes)-Math.min(...sizes)).toBeLessThanOrEqual(1);
+      expect(sizes.length).toBeGreaterThanOrEqual(Math.ceil(n/40)-1);
+    }
+  });
+  it('ranks all seven levels, then breaks ties by graduation, demand and code', () => {
+    const rows = [subject(5,0,0,{ subjectCategory: 'Core' }), subject(0), subject(9,1), subject(8,2),
+      subject(7,0,3), subject(25), subject(26), subject(10,1), subject(11,0,0,{ subjectCategory: 'Core' }), subject(25)]
+      .map((s,i) => ({ ...s, subjectId: i+1, subjectCode: String.fromCharCode(65+i) }));
+    const result = rank(rows.reverse(),[rule],1,'NORMAL',[curriculum([2,3])]);
+    expect(result.subjects.map(s => s.subjectCode)).toEqual(['D','C','H','I','G','F','J','A','E','B']);
+    expect(result.counts).toEqual({ OFFER: 5, OFFER_EXCEPTION: 3, CHECK: 1, DO_NOT_OFFER: 1 });
+  });
+  it('keeps warnings informational and compares only definite decisions with live saves', () => {
+    const s = run(subject(14,0,6,{ breakdown: { prerequisiteNotMet: 10 } as LiveSubject['breakdown'] }));
+    expect(s.warnings).toEqual(['W1','W2','W3']);
+    expect(run(subject(15,0,6)).warnings).toEqual([]);
+    expect(run(subject(15), [{ ...rule, minimumEnrollment: 0 }]).warnings).toEqual([]);
+    expect(explanation(s,'REMOVED','NORMAL',1,1).flags.map(w => w.id)).toEqual(['W1','W2','W3','W4']);
+    expect(savedDiffers('APPROVED','DO_NOT_OFFER')).toBe(true);
+    expect(savedDiffers('APPROVED','OFFER_EXCEPTION')).toBe(false);
+    expect(savedDiffers('PENDING','OFFER')).toBe(false);
+    expect(savedDiffers('REMOVED','CHECK')).toBe(false);
+  });
+});

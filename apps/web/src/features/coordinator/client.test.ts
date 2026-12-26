@@ -267,15 +267,18 @@ it('reads the live students of one subject and rejects a malformed reply', async
   await expect(client().getLiveForecast(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
 
-it('getOfferingAdvice posts to forecast-live/advice (S4-P004-001)', async () => {
-  const advice = { programmeId: 5, learningCentreId: 1, targetSemesterId: 2, calculatedAt: '2026-11-30T10:00:00.000Z', summary: 'S', notes: {},
-    ranking: { subjects: [], counts: { NEAR_GRADUATION: 0, FILLS_CLASS: 0, COULD_WAIT: 0 } }, ai: { status: 'OK', model: 'm' } };
+it('reads rule advice and rejects malformed results and stale semesters', async () => {
+  const advice = { ...scope, calculatedAt: '2026-11-30T10:00:00.000Z', targetType: 'NORMAL', subjects: [],
+    counts: { OFFER: 0, OFFER_EXCEPTION: 0, CHECK: 0, DO_NOT_OFFER: 0 },
+    settings: { nearGraduationSemesters: 2, uncertainWarningPercent: 30, unlockMinimum: 2, exceptionPercent: 50 } };
   const fetcher = vi.fn<Fetch>(async () => reply(advice)); vi.stubGlobal('fetch', fetcher);
   expect(await client().getOfferingAdvice(scope)).toEqual(advice);
   expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/forecast-live/advice?programmeId=5&learningCentreId=1');
-  expect(fetcher.mock.calls[0]![1]!.method).toBe('POST');
-  vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ ...advice, ranking: undefined })));
+  expect(fetcher.mock.calls[0]![1]!.method).toBe('GET');
+  vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ ...advice, subjects: [{}] })));
   await expect(client().getOfferingAdvice(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ ...advice, targetSemesterId: 99 })));
+  await expect(client().getOfferingAdvice(scope)).rejects.toMatchObject({ code: 'SCOPE_CHANGED' });
 });
 
 it('reads, declines and undoes subject requests (S4-P004-004)', async () => {
