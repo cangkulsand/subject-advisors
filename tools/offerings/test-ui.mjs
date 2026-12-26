@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -253,7 +253,8 @@ try {
     await page.goto(base + '/test?scenario=rich-short');
     await page.getByLabel('Find a subject').waitFor();
     const row = page.locator('.offerings-subject-row[data-subject="DEMO209"]');
-    await row.locator('.offerings-prerequisites').getByText('-', { exact: true }).waitFor();
+    await row.waitFor();
+    assert.equal(await row.locator('.offerings-prerequisites').count(), 0, 'known empty prerequisites do not need a placeholder');
     assert.equal(await subject(page, 'DEMO209').getAttribute('aria-label'), 'DEMO209 Unclassified two-credit elective');
     await noOverflow(page);
     await page.screenshot({ path: resolve(artifacts, 'prerequisites-mobile.png'), fullPage: true });
@@ -722,6 +723,10 @@ try {
     await page.goto(base + '/test?scenario=saved-example');
     await page.getByRole('button', { name: 'Edit offerings' }).waitFor();
     await page.getByText('Semester 2 · 2026/2027', { exact: true }).waitFor();
+    const summary = await page.locator('.offerings-category-summary').innerText();
+    assert.match(summary, /Core\s+5 \/ 8/);
+    assert.match(summary, /E1\s+2 \/ 2/);
+    assert.match(summary, /E2\s+0 \/ 2/);
     for (const stage of ['saved', 'select', 'review']) {
       if (stage === 'select') await page.getByRole('button', { name: 'Edit offerings' }).click();
       if (stage === 'review') await review(page);
@@ -729,6 +734,11 @@ try {
       assert.equal(await page.locator('.offerings-summary').count(), stage === 'select' ? 1 : 0);
       if (stage !== 'select') {
         assert.equal(await page.locator('.offerings-review-list > li').count(), 3);
+        const rows = page.locator('.offerings-review-list > li');
+        assert.equal(await rows.first().getByText('-', { exact: true }).count(), 0);
+        await rows.last().getByText('Already taken').waitFor();
+        await rows.last().getByText(/Eligible/).waitFor();
+        await rows.nth(1).getByText('SECJ3104').waitFor();
         assert.deepEqual(await page.locator('.offerings-review-list > li > span:first-of-type').allTextContents(), ['Group 2', 'No class', 'Group 3']);
       }
       for (const width of [320, 375, 768, 1280]) {
@@ -758,17 +768,37 @@ try {
     await page.getByText('Finding your best subject combination…').waitFor();
     await subject(page).check();
     assert.equal(await page.locator('.offerings-advice-track').evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
+    const robot = page.locator('.offerings-robot');
+    await robot.waitFor();
+    const motion = () => robot.locator('g').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).animationName));
+    assert.deepEqual(await motion(), ['none', 'none']);
+    assert.equal(await page.locator('.offerings-advice-track').evaluate(el => getComputedStyle(el).height), '9px');
+    assert.equal(await page.getByText(/Your picks won/).count(), 0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.deepEqual(await motion(), ['advice-nod', 'advice-blink']);
+    await page.locator('.offerings-advice').screenshot({ path: resolve(artifacts, 'robot.png') });
+    // Preserve the actual motion as an offline preview alongside the static screenshots.
+    const waitPanel = await page.locator('.offerings-advice-wait').evaluate(node => node.outerHTML);
+    await writeFile(resolve(artifacts, 'advice-animation.html'),
+      '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>System advice</title><style>' + asset('test.css') +
+      'body{margin:0;background:#edf4fc;display:grid;place-items:center;min-height:100vh}.offerings{width:min(100%,760px);box-sizing:border-box}' +
+      '</style><main class="offerings"><section class="offerings-card offerings-advice"><div class="offerings-advice-head"><h2>System advice</h2></div>' +
+      waitPanel + '</section></main></html>');
     assert.equal(await page.locator('.offerings-advice-track').evaluate(el => getComputedStyle(el, '::before').animationName), 'advice-travel');
     await page.screenshot({ path: resolve(artifacts, 'advice-wait.png'), fullPage: true });
     await page.clock.fastForward(5010);
     await page.getByText('Still working…').waitFor();
     assert.equal(await page.getByText('Finding your best subject combination…').count(), 0);
+    await page.setViewportSize({ width: 320, height: 860 });
+    await noOverflow(page);
+    await page.locator('.offerings-advice').screenshot({ path: resolve(artifacts, 'robot-mobile.png') });
     await subject(page).focus();
     await page.clock.fastForward(2000);
     await page.getByText('Best for next semester').waitFor();
     assert.equal(await subject(page).isChecked(), true);
     assert.equal(await subject(page).evaluate(input => input === document.activeElement), true, 'advice does not steal focus');
+    assert.equal(await robot.count(), 0);
     await page.goto(base + '/test?scenario=advice-retry');
     await page.getByRole('button', { name: 'Advise me' }).click();
     await page.getByRole('button', { name: 'Use these picks' }).click();
@@ -934,6 +964,8 @@ try {
     await page.goto(base + '/test?scenario=groups');
     await subject(page, 'DEMO101').waitFor();
     await page.getByText('Choose up to one per group.', { exact: true }).waitFor();
+    const colours = await page.locator('fieldset[data-offering-group] legend').evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
+    assert.equal(new Set(colours).size, 4, 'three timetable groups and No class have different colours');
     assert.equal(await page.locator('fieldset[data-offering-group="1"]').count(), 1);
     assert.equal(await page.locator('fieldset[data-offering-group="2"]').count(), 1);
     assert.equal(await page.locator('fieldset[data-offering-group="3"]').count(), 1);

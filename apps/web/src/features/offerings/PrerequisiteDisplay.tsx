@@ -4,9 +4,10 @@ import { offeringPrerequisiteDisplay } from './prerequisites';
 
 export function PrerequisiteDisplay({ subject, catalogue }: { subject: OfferingSubject; catalogue: readonly OfferingSubject[] }) {
   const display = offeringPrerequisiteDisplay(subject, catalogue);
+  if (display.status === 'available' && !display.groups.length && !display.details?.expression
+    && !display.details?.conditionNote && !display.details?.conditions.length && !display.details?.topicDependent) return null;
   return <div className="offerings-prerequisites" aria-label="Prerequisite information">
-    {display.status === 'unavailable' ? <p className="offerings-prerequisites-note">Prerequisite information unavailable.</p> :
-      !display.groups.length && !display.details?.expression && !display.details?.conditionNote && !display.details?.conditions.length && !display.details?.topicDependent ? <p className="offerings-prerequisites-note">-</p> : <>
+    {display.status === 'unavailable' ? <p className="offerings-prerequisites-note">Prerequisite information unavailable.</p> : <>
         {display.details?.expression && <p>{formatCurriculumPrerequisiteExpression(display.details.expression)}</p>}
         {display.details?.conditions.map(condition => <p key={condition.type}>
           {condition.type === 'completedCredits' ? 'Completed credits' : 'CGPA'} {condition.operator} {condition.value}

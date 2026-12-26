@@ -8,6 +8,34 @@ const Svg = ({ children, size = 18 }: { children: ReactNode; size?: number }) =>
   <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 /** Raised hand: "advise me" (hotfix 2026-12-05; replaces the AI sparkle). */
 const HandIcon = ({ size = 18 }: { size?: number }) => <svg data-icon="hand" aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>;
+/** Decorative companion. The adjacent live status carries the progress message. */
+function AdviceRobot() {
+  return <svg className="offerings-robot" viewBox="0 0 88 84" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="advice-shell" x2="0" y2="1">
+        <stop stopColor="#fff"/><stop offset=".66" stopColor="#dbeafe"/><stop offset="1" stopColor="#86b7ed"/>
+      </linearGradient>
+    </defs>
+    <ellipse cx="44" cy="78" rx="23" ry="3" fill="#07172f" opacity=".38"/>
+    <path d="M29 74Q29 59 44 59T59 74Q44 80 29 74" fill="url(#advice-shell)"/>
+    <rect x="38" y="68" width="12" height="4" rx="2" fill="#137a89"/>
+    <g className="offerings-robot-head">
+      <path d="M44 22V12" stroke="#b6d9ff" strokeWidth="4"/>
+      <circle cx="44" cy="10" r="7" fill="#5eead4" opacity=".18"/>
+      <circle cx="44" cy="10" r="4" fill="#5eead4"/>
+      <rect x="8" y="33" width="72" height="20" rx="8" fill="#71c7ff"/>
+      <rect x="14" y="18" width="60" height="46" rx="18" fill="url(#advice-shell)"/>
+      <rect x="19" y="25" width="50" height="33" rx="13" fill="#10284c" stroke="#93c5fd" strokeWidth="2"/>
+      <g className="offerings-robot-eyes" fill="#68ffe0">
+        <rect x="29" y="34" width="7" height="11" rx="3.5"/>
+        <rect x="52" y="34" width="7" height="11" rx="3.5"/>
+      </g>
+      <path d="M39 48Q44 53 49 48" stroke="#a5f3fc" strokeWidth="2.4" strokeLinecap="round" fill="none"/>
+      <path d="M26 47h5m26 0h5" stroke="#fda4af" strokeWidth="2.5" strokeLinecap="round"/>
+    </g>
+  </svg>;
+}
+
 const SpinIcon = ({ size = 16 }: { size?: number }) => <Svg size={size}><path d="M21 12a9 9 0 1 1-6.2-8.56"/></Svg>;
 const ChevronIcon = () => <Svg><path d="m6 9 6 6 6-6"/></Svg>;
 const RefreshIcon = () => <Svg size={16}><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></Svg>;
@@ -126,9 +154,9 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
       {error && <p className="offerings-limit-message" role="alert">{error}</p>}
       <div role="status" aria-atomic="true">
         {loading && <div className="offerings-advice-wait">
+          <AdviceRobot />
           <strong>{slow ? 'Still working…' : 'Finding your best subject combination…'}</strong>
           <div className="offerings-advice-track" aria-hidden="true" />
-          <span>Your picks won’t change.</span>
         </div>}
       </div>
       {advice && (loading || error) && <strong>Previous advice</strong>}
@@ -146,7 +174,7 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
             <ul className="offerings-advice-list" aria-label="Suggested subjects">{best.subjects.map(s => {
               const note = advice.notes[s.subjectCode], warning = warnings.get(s.subjectCode);
               return <li key={s.subjectCode}>
-                <span className="offerings-advice-name">{s.subjectName}{s.group !== undefined && s.group !== null && <span className="offerings-group-pill">{offeringGroupLabel(s.group, 'student')}</span>}{warning && <span className="offerings-advice-badge is-warn">Don&apos;t postpone</span>}</span>
+                <span className="offerings-advice-name">{s.subjectName}{s.group !== undefined && s.group !== null && <span className="offerings-group-pill" data-offering-group={s.group}>{offeringGroupLabel(s.group, 'student')}</span>}{warning && <span className="offerings-advice-badge is-warn">Don&apos;t postpone</span>}</span>
                 <span className="offerings-advice-credits">{plural(s.creditHours, 'credit')}</span>
                 <p className="offerings-advice-why"><span className="offerings-advice-code">{s.subjectCode}</span>{note && <> · {note.text}</>}</p>
                 {warning && <p className="offerings-advice-delay">{delayText(warning.laterFinish)}</p>}

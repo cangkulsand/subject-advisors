@@ -35,15 +35,35 @@ function windowScenario(page: OfferingPageData): OfferingPageData | null {
       ...page, window: { ...openWindow, selectionClosesAt: new Date(Date.now() + 60_000).toISOString() },
       selection: { semesterId: '201', curriculumSubjectIds: ['101'] },
     };
-    case 'saved-example': return {
-      ...page, currentSemesterId: '202', window: { ...openWindow, targetSemesterId: '202' }, limits: { maxSubjects: 3, maxCredits: 12 },
-      selection: { semesterId: '202', curriculumSubjectIds: ['101', '102', '103'] },
-      subjects: [
-        { curriculumSubjectId: '101', code: 'SECI2143', name: 'Example subject A', creditHours: 3, subjectCategory: 'Core', group: 2 },
-        { curriculumSubjectId: '102', code: 'SECJ3032', name: 'Project I', creditHours: 2, subjectCategory: 'Core', group: 'NONE' },
-        { curriculumSubjectId: '103', code: 'SECJ3323', name: 'Example subject B', creditHours: 3, subjectCategory: 'Core', group: 3 },
-      ],
-    };
+    case 'saved-example': {
+      const subjects = [
+        ['SECI2143', 'Probability and Statistical Data Analysis', 'Core', 2],
+        ['SECJ3032', 'Software Engineering Project I', 'Core', 'NONE'],
+        ['SECJ3323', 'Software Design and Architecture', 'Elective E1', 3],
+        ['SECJ3104', 'Application Development', 'Core', 1],
+        ['SECJ2203', 'Software Engineering', 'Core', 3],
+        ['CORE101', 'Fundamentals', 'Core', 1],
+        ['CORE102', 'Programming', 'Core', 2],
+        ['CORE103', 'Algorithms', 'Core', 3],
+        ['CORE104', 'Networks', 'Core', 1],
+        ['ELEC101', 'Data science', 'Elective E1', 1],
+        ['ELEC201', 'Digital media', 'Elective E2', 2],
+        ['ELEC202', 'Robotics', 'Elective E2', 3],
+      ] as const;
+      const rows = subjects.map(([code, name, subjectCategory, group], index) => ({
+        curriculumSubjectId: String(101 + index), subjectId: String(101 + index), code, name,
+        creditHours: index === 1 ? 2 : 3, subjectCategory, group,
+        prerequisites: { status: 'available' as const, items: index === 1 || index === 2
+          ? [{ requiredCurriculumSubjectId: String(103 + index), requirementType: 'MANDATORY' as const }] : [] },
+      }));
+      return {
+        ...page, currentSemesterId: '202', window: { ...openWindow, targetSemesterId: '202' }, limits: { maxSubjects: 3, maxCredits: 12 },
+        selection: { semesterId: '202', curriculumSubjectIds: ['101', '102', '103'] },
+        subjects: rows, prerequisiteCatalogue: rows,
+        academicHistory: { status: 'available', records: rows.filter((_, index) => (index >= 2 && index <= 7) || index === 9)
+          .map(({ subjectId, code, name, creditHours }) => ({ subjectId, code, name, creditHours, recognizedCredits: creditHours, status: 'COMPLETED' as const })) },
+      };
+    }
     case 'open-dates': return { ...page, window: openWindow };
     case 'limits': return { ...page, window: openWindow, limits: { maxSubjects: 2, maxCredits: 6 } };
     case 'groups': return {

@@ -342,27 +342,27 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
               {mode === 'saved' && !closed && <>
                 <span className="offerings-save-state" role="status">✓ Saved</span>
                 {demonstration && <span>Demo · this browser only</span>}
-                <button type="button" className="offerings-edit" onClick={() => setMode('select')}>Edit offerings</button>
               </>}
               {mode !== 'select' && <SelectionTotals count={selected.length} credits={totalCredits} limits={limits} />}
-            </header>
-            <div className="offerings-section-heading">
-              <div className="offerings-category-summary" aria-label="Recorded subjects by category">
-                <p className="offerings-eyebrow">Recorded subjects by category</p>
-                <div className="offerings-category-summary-groups">
-                  {categorySummary?.groups.map(group => <span className={`offerings-category-count offerings-category-${group.group.toLowerCase()}`} key={group.group}>
-                    <strong>{group.label}</strong>
-                    <span>{group.recognizedCount === null ? 'History unavailable' : `${group.recognizedCount} / ${group.subjectCount}${group.unresolvedCount ? ` · ${group.unresolvedCount} unclear` : ''}`}</span>
-                  </span>)}
-                  {!categorySummary?.groups.length && <span className="offerings-category-summary-empty">No configured categories for this semester.</span>}
+              <div className="offerings-section-heading">
+                <div className="offerings-category-summary" aria-label="Recorded subjects by category">
+                  <p className="offerings-eyebrow">Recorded subjects</p>
+                  <div className="offerings-category-summary-groups">
+                    {categorySummary?.groups.map(group => <span className={`offerings-category-count offerings-category-${group.group.toLowerCase()}`} key={group.group}>
+                      <strong>{group.label}</strong>
+                      <span>{group.recognizedCount === null ? 'History unavailable' : `${group.recognizedCount} / ${group.subjectCount}${group.unresolvedCount ? ` · ${group.unresolvedCount} unclear` : ''}`}</span>
+                    </span>)}
+                    {!categorySummary?.groups.length && <span className="offerings-category-summary-empty">No configured categories for this semester.</span>}
+                  </div>
+                  {categorySummary && categorySummary.unclassifiedCount > 0 && <small className="offerings-category-summary-note">{categorySummary.unclassifiedCount} subject(s) have no recognized category label.</small>}
+                  {categorySummary && categorySummary.groups.some(group => group.unresolvedCount > 0) && <small className="offerings-category-summary-note">Some history is ambiguous and is not included in the recorded counts.</small>}
                 </div>
-                {categorySummary && categorySummary.unclassifiedCount > 0 && <small className="offerings-category-summary-note">{categorySummary.unclassifiedCount} subject(s) have no recognized category label.</small>}
-                {categorySummary && categorySummary.groups.some(group => group.unresolvedCount > 0) && <small className="offerings-category-summary-note">Some history is ambiguous and is not included in the recorded counts.</small>}
               </div>
-           </div>
+              {!closed && closesLabel && <p className="offerings-deadline-hint">Closes {closesLabel}</p>}
+              {mode === 'saved' && !closed && <button type="button" className="offerings-edit" onClick={() => setMode('select')}>Edit offerings</button>}
+            </header>
             {closed && <div className="offerings-success" role="status"><strong>Selection closed on {closesLabel ?? 'the closing time'}. Your picks are read-only.</strong></div>}
             {closed && hasClash && <p className="offerings-clash-banner" role="alert">Timetable clash in {clashGroupsText}. Contact your coordinator.</p>}
-            {!closed && closesLabel && <p className="offerings-deadline-hint"><span className="offerings-chip">Closes {closesLabel}</span></p>}
             {mode === 'select' ? <>
               <div className="offerings-filters">
                 <div className="offerings-search"><TableToolbar label="Subject search"><SearchField label="Find a subject" value={query} onChange={setQuery} placeholder="Search by subject code or name"/></TableToolbar>
@@ -394,7 +394,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                           <strong>Group {groupNo}</strong>
                           {isGroupClashing
                             ? <span className="offerings-group-clash-note">These now clash. Keep one.</span>
-                            : null}
+                            : <span className="offerings-group-hint">{pickedInGroup.length ? '✓ Selected' : '0 selected'}</span>}
                         </span>
                         {pickedInGroup.length === 1 && !saving && <button type="button" className="offerings-clear-button" aria-label={`Clear Group ${groupNo}`} onClick={() => clearGroup(groupNo)}>Clear</button>}
                       </legend>
@@ -438,6 +438,7 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                       <legend className="offerings-group-legend">
                         <span className="offerings-group-title">
                           <strong>No class</strong>
+                          <span className="offerings-group-hint">{selected.filter(item => subjectGroupOf(item) === 'NONE').length} selected</span>
                           {groupCount > 0 && <span className="offerings-group-hint">No timetable clash. Limits still apply.</span>}
                         </span>
                       </legend>
@@ -517,20 +518,23 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
               </>}
             </> : <>
               {mode === 'review' && hiddenNotice}
-              {selected.length > 0 && <div className="offerings-columns" aria-hidden="true"><span>Subject</span><span>Group</span><span>Credits</span></div>}
-              <ul className="offerings-review-list">{selected.map(subject => <li key={subject.curriculumSubjectId}>
-                <div>
-                  <strong>{subject.code}</strong>
-                  <span>{subject.name}</span>
-                  <small>{offeringCategoryLabel(subject)} · {historyLabel(subject, data)}</small>
-                  <PrerequisiteDisplay subject={subject} catalogue={catalogue} />
+              {selected.length > 0 && <div className="offerings-columns" aria-hidden="true"><span>Subject</span><span>Group</span><span>Credits</span><span>Status</span></div>}
+              <ul className="offerings-review-list">{selected.map(subject => {
+                const history = historyLabel(subject, data);
+                return <li key={subject.curriculumSubjectId} data-offering-group={subject.group ?? 'NOT_SET'}>
+                  <div className="offerings-course">
+                    <span>{subject.name}</span>
+                    <div className="offerings-course-meta">
+                      <strong>{subject.code}</strong> · {offeringCategoryLabel(subject)} · {history === 'Taken'
+                        ? <span className="offerings-taken">Already taken</span> : history}
+                    </div>
+                    <PrerequisiteDisplay subject={subject} catalogue={catalogue} />
+                  </div>
+                  <span className="offerings-slot">{subject.group !== undefined && offeringGroupLabel(subject.group, 'student')}</span>
+                  <span className="offerings-hours">{subject.creditHours}<span> {subject.creditHours === 1 ? 'credit' : 'credits'}</span></span>
                   <EligibilityStatus eligibility={eligibility.get(subject.curriculumSubjectId)} />
-                </div>
-                <span className={subject.group === null ? 'offerings-unassigned' : undefined}>
-                  {subject.group !== undefined && offeringGroupLabel(subject.group, 'student')}
-                </span>
-                <span>{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</span>
-              </li>)}</ul>
+                </li>;
+              })}</ul>
               {!selected.length && <p className="offerings-empty">{closed ? 'No picks were saved for this semester' : 'No picks yet.'}</p>}
               {mode === 'review' && hasIneligiblePick && <p className="offerings-limit-message" role="alert">{NOT_ELIGIBLE_SAVE_MESSAGE}</p>}
               {mode === 'review' && hasClash && <p className="offerings-limit-message" role="alert">Keep one subject per group before reviewing.</p>}
@@ -548,17 +552,19 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
           </section>
           {mode === 'select' && <aside className="offerings-summary" aria-label="My selections">
             <section className="offerings-card">
-              <h2>My selections</h2>
-              <p>Semester {semester.semesterNo} · {semester.academicYear}</p>
-              {dirty && <span className="offerings-unsaved">Unsaved changes</span>}
-              <SelectionTotals count={selected.length} credits={totalCredits} limits={limits} />
+              <div className="offerings-summary-top">
+                <h2>My selections</h2>
+                <p>Semester {semester.semesterNo} · {semester.academicYear}</p>
+                {dirty && <span className="offerings-unsaved">Unsaved changes</span>}
+                <SelectionTotals count={selected.length} credits={totalCredits} limits={limits} />
+              </div>
               {hiddenNotice}
               {!selected.length ? <div className="offerings-empty"><strong>No picks yet</strong></div> :
                 <ul className="offerings-selected-list">{selected.map(subject => {
                   const clash = typeof subject.group === 'number' && clashingGroupNos.has(subject.group);
-                  return <li key={subject.curriculumSubjectId} className={clash ? 'is-clash' : undefined}>
+                  return <li key={subject.curriculumSubjectId} data-offering-group={subject.group ?? 'NOT_SET'} className={clash ? 'is-clash' : undefined}>
                     <div><strong>{subject.code}</strong>
-                      <div>{clash && 'Clash · '}{subject.group !== undefined && offeringGroupLabel(subject.group, 'student') + ' · '}{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</div>
+                      <div>{clash && 'Clash · '}{subject.group !== undefined && <><span className="offerings-slot">{offeringGroupLabel(subject.group, 'student')}</span> · </>}{subject.creditHours} {subject.creditHours === 1 ? 'credit' : 'credits'}</div>
                     </div>
                     <button type="button" aria-label={'Remove ' + subject.code} onClick={() => removeSubject(subject.curriculumSubjectId)}>×</button>
                   </li>;
