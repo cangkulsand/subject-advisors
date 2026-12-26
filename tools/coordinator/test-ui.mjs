@@ -422,6 +422,37 @@ else {
       assert.equal(state.runs.size, 1, 'a repeat reuses the same forecast');
     });
 
+    await check('Subjects Offered: ranking rules, keyboard focus and model credit', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'open' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const info = page.getByRole('button', { name: 'How the advice works' });
+      await info.focus(); await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'How the advice works' });
+      await dialog.waitFor();
+      assert.deepEqual(await dialog.locator('li strong').allInnerTexts(), ['Run first', 'Fills a class', 'Could wait']);
+      await dialog.getByText(/2 semesters at the target credit limit/).waitFor();
+      await dialog.screenshot({ path: shots + 'advice-rules.png' });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      assert.ok(await info.evaluate(el => el === document.activeElement));
+      await page.setViewportSize({ width: 320, height: 680 });
+      await info.click();
+      await dialog.getByText('Who counts as eligible?').click();
+      await dialog.getByText('How are class sizes calculated?').click();
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+      await dialog.getByRole('button', { name: /Close/ }).click();
+      assert.equal(state.adviceHits ?? 0, 0);
+      await page.setViewportSize({ width: 1440, height: 960 });
+      state.advice = adviceOf(true);
+      state.advice.ai.model = '@cf/openai/gpt-oss-120b';
+      await page.getByRole('button', { name: 'Advise me' }).click();
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByText('Powered by gpt-oss-120b via Cloudflare AI').waitFor();
+      await panel.screenshot({ path: shots + 'advice-credit.png' });
+      state.advice = { ...adviceOf(false), ai: state.advice.ai };
+      await page.getByRole('button', { name: 'Advise me' }).click();
+      await panel.getByText(/^Powered by/).waitFor({ state: 'detached' });
+    });
     await check('Subjects Offered: shared loading motion, scope totals and group colours', async page => {
       await page.clock.install();
       await mock(page, { seed: 'decided', phase: 'open' });
@@ -586,6 +617,7 @@ else {
       await button.click(); await panel.getByRole('button', { name: 'Getting advice…', exact: true }).click({ force: true, trial: false }).catch(() => {});
       await panel.getByRole('heading', { name: /^Could wait/ }).waitFor();
       assert.equal(state.adviceHits, 1, 'one request while loading');
+      await panel.getByText('Powered by Claude Haiku 5.5 via OpenRouter', { exact: true }).waitFor();
       assert.deepEqual((await panel.getByRole('heading', { level: 3 }).allInnerTexts()).map(t => t.replace(/\s*\(\d+\)$/, '').trim()),
         ['Run first', 'Fills a class', 'Could wait']);
       assert.equal(await panel.getByText("Order this semester's subjects", { exact: false }).count(), 0, 'the hint goes once advice is shown');
@@ -616,6 +648,7 @@ else {
       assert.equal(await panel.getByText(/AI advice is unavailable/).count(), 0, 'no unavailable notice: it is system advice (hotfix)');
       assert.equal(await panel.locator('.coordinator-advice-mark svg[data-icon="hand"]').count(), 1, 'raised-hand mark (hotfix)');
       assert.equal(await panel.locator('.coordinator-advice-ai').count(), 0, 'no AI label on rules-based advice');
+      assert.equal(await panel.getByText(/^Powered by/).count(), 0);
     });
     await check('AI advice: picking a Not offered subject searches for it in the unified Subjects table (S4-P004-028)', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open' });

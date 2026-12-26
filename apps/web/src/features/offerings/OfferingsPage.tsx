@@ -322,7 +322,6 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
     </section>}
     {!loading && !loadError && data && !stateCard && <>
       {!semester ? <section className="offerings-card"><h2>No semesters configured</h2><p>Semester setup is needed first.</p></section> : <>
-        {SUBJECT_REQUESTS_STUDENT_VISIBLE && <div className="offerings-links"><p><a href="/student/subject-requests">Request a subject</a></p></div>}
         {!closed && <ol className="offerings-steps" aria-label="Save offerings steps">
           {['Select subjects', 'Review & confirm', 'Saved'].map((label, index) => {
             const current = mode === 'select' ? 0 : mode === 'review' ? 1 : 2;
@@ -339,6 +338,8 @@ export function OfferingsPage({ client, demonstration = false }: { client: Offer
                 <h2 id="offerings-stage" ref={heading} tabIndex={-1}>{mode === 'select' ? 'Available subjects' : mode === 'review' ? 'Review your selections' : 'Selected subjects'}</h2>
                 {mode !== 'select' && <p>Semester {semester.semesterNo} · {semester.academicYear}</p>}
               </div>
+              {mode === 'select' && SUBJECT_REQUESTS_STUDENT_VISIBLE &&
+                <a className="offerings-request" href="/student/subject-requests">Request a subject</a>}
               {mode === 'saved' && !closed && <>
                 <span className="offerings-save-state" role="status">✓ Saved</span>
                 {demonstration && <span>Demo · this browser only</span>}

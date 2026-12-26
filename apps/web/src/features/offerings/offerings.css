@@ -48,7 +48,7 @@
 .offerings-field label, .offerings-search > label { display: block; font-size: var(--font-size-small); font-weight: 650; color: var(--off-heading); margin-bottom: 8px; }
 .offerings select, .offerings input[type="search"] { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--off-control-outline); border-radius: 8px; color: var(--off-heading); background: var(--off-surface); }
 .offerings-chip { display: inline-block; border-radius: 6px; padding: 4px 9px; font-size: var(--font-size-small); font-weight: 650; color: var(--off-info-text); background: var(--off-info-bg); white-space: nowrap; }
-.offerings-steps { display: flex; list-style: none; gap: 36px; padding: 0; margin: 28px 0; }
+.offerings-steps { display: flex; list-style: none; gap: 36px; padding: 0; margin: 16px 0; }
 .offerings-steps li { display: flex; align-items: center; gap: 10px; font-size: var(--font-size-small); font-weight: 600; color: var(--off-muted); }
 .offerings-steps li > span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--off-control-outline); font-size: var(--font-size-small); background: var(--off-surface); }
 .offerings-steps li.is-active { color: var(--off-brand-hover); }
@@ -350,17 +350,19 @@
 .offerings-eligibility-not-eligible .offerings-eligibility-label { color: var(--off-danger-text); background: var(--off-danger-bg); border-color: var(--off-danger-text); }
 .offerings-subject-table input[type="checkbox"]:disabled { cursor: not-allowed; }
 
-/* Student AI advice (S4-P004-002), redesigned in S4-P004-017 from the fable mock: one card, a tile with the set and one
-   button, one subject list. The tile stacks above the list in narrow containers. */
-.offerings-advice { container-type: inline-size; margin-bottom: 16px; }
-.offerings-advice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* Student advice has one full-width header and a flat summary beside the suggested subjects. */
+.offerings-card.offerings-advice { container-type: inline-size; margin-bottom: 16px; padding: 0; overflow: hidden; }
+.offerings-advice .offerings-advice-inner > :is(.offerings-advice-intro, .offerings-limit-message, strong),
+.offerings-advice .offerings-advice-wait, .offerings-advice .offerings-advice-how { margin: 0 18px 14px; }
+.offerings-advice .offerings-advice-inner > strong { display: block; }
+.offerings-advice .offerings-advice-wait strong { color: #fff; }
+.offerings-advice-head { padding: 10px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .offerings-advice-mark { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 10px; color: var(--off-accent); background: color-mix(in srgb, var(--off-brand) 12%, var(--off-surface)); }
 .offerings-advice .offerings-advice-head h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--off-heading); white-space: nowrap; }
 .offerings-advice .offerings-advice-run { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; white-space: nowrap; }
 /* "i": how the advice is chosen (S4-P004-018). A 44px tap area around a small icon. */
-.offerings-advice .offerings-advice-info { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--off-muted); cursor: pointer; }
-.offerings-advice .offerings-advice-info:hover, .offerings-advice .offerings-advice-info[aria-expanded="true"] { color: var(--off-accent); }
-.offerings-advice-how { margin-top: 12px; padding: 14px 16px; border-radius: 12px; background: var(--off-subtle); color: var(--off-body); font-size: var(--font-size-control); }
+.offerings-advice .offerings-advice-info { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: white; cursor: pointer; }
+.offerings-advice-how { padding: 14px 16px; border-radius: 12px; background: var(--off-subtle); color: var(--off-body); font-size: var(--font-size-control); }
 .offerings-advice-how ol { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
 .offerings-advice .offerings-advice-how p { margin: 10px 0 0; font-size: var(--font-size-label); color: var(--off-muted); }
 .offerings-advice .offerings-advice-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--off-outline); border-radius: 10px; background: var(--off-surface); color: var(--off-heading); font: inherit; font-weight: 500; cursor: pointer; }
@@ -372,21 +374,19 @@
 .offerings-advice-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 280ms ease, visibility 0s; }
 .offerings-advice-body[data-open="false"] { grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 280ms ease, visibility 0s 280ms; }
 .offerings-advice-inner { min-height: 0; overflow: hidden; }
-.offerings-advice .offerings-advice-intro { margin: 10px 0 0; font-size: var(--font-size-body); color: var(--off-body); }
+.offerings-advice .offerings-advice-intro { font-size: var(--font-size-body); color: #dbeafe; }
 .offerings-advice-result { animation: advice-appear .2s ease-out; }
 @keyframes advice-appear { from { opacity: .3; } }
 .offerings-advice-spin { display: inline-grid; animation: offerings-advice-spin 1.1s linear infinite; }
 @keyframes offerings-advice-spin { to { transform: rotate(360deg); } }
-.offerings-advice-result { margin-top: 4px; }
-.offerings-advice .offerings-advice-offline { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 8px 12px; border-radius: 10px; font-size: var(--font-size-label); font-weight: 500; color: var(--off-warning-text); background: var(--off-warning-bg); }
-.offerings-advice-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 16px; }
-.offerings-advice-plan { display: grid; gap: 14px; padding: 18px; border-radius: 14px; background: color-mix(in srgb, var(--off-brand) 7%, var(--off-surface)); border: 1px solid color-mix(in srgb, var(--off-brand) 18%, var(--off-surface)); }
-.offerings-advice .offerings-advice-eyebrow { margin: 0; font-size: var(--font-size-label); font-weight: 600; color: var(--off-accent); }
-.offerings-advice .offerings-advice-count { margin: 2px 0 0; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.5px; color: var(--off-heading); }
-.offerings-advice-stats { display: grid; grid-template-columns: auto 1fr; gap: 8px; margin: 0; }
-.offerings-advice-stats div { min-width: 0; padding: 8px 12px; border: 1px solid var(--off-outline); border-radius: 10px; background: var(--off-surface); }
-.offerings-advice-stats dt { font-size: var(--font-size-small); color: var(--off-muted); }
-.offerings-advice-stats dd { margin: 0; font-size: var(--font-size-control); font-weight: 600; color: var(--off-heading); overflow-wrap: anywhere; }
+.offerings-advice-layout { display: grid; grid-template-columns: 246px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 20px; }
+.offerings-advice-main { grid-column: 2; grid-row: 1 / 3; border-left: 1px solid var(--off-outline); padding-left: 20px; }
+.offerings-advice-plan { display: flex; flex-direction: column; align-items: start; }
+.offerings-advice .offerings-advice-eyebrow { font-size: var(--font-size-label); font-weight: 600; color: var(--off-accent); }
+.offerings-advice .offerings-advice-count { margin: 2px 0; font-size: var(--font-size-body); font-weight: 650; color: var(--off-heading); }
+.offerings-advice .offerings-advice-finish { font-size: var(--font-size-label); color: var(--off-muted); }
+.offerings-advice-finish strong { font-weight: 500; }
+.offerings-advice-plan :is(.offerings-advice-select, .offerings-advice-applied) { margin-top: 12px; }
 .offerings-advice .offerings-advice-select { width: 100%; min-height: 44px; }
 .offerings-advice-applied { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; }
 .offerings-advice-applied .offerings-advice-undo { margin-left: auto; font-weight: 600; }
@@ -394,27 +394,32 @@
 .offerings-advice-badge.is-ok { color: var(--off-success-text); background: var(--off-success-bg); }
 .offerings-advice-badge.is-warn { padding: 2px 10px; font-size: var(--font-size-small); color: var(--off-warning-text); background: var(--off-warning-bg); }
 .offerings-advice-list { margin: 0; padding: 0; list-style: none; }
-.offerings-advice-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--off-outline); }
-.offerings-advice-list li:first-child { padding-top: 4px; border-top: 0; }
+.offerings-advice-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 0; border-top: 1px solid var(--off-outline); }
+.offerings-advice-list li:first-child { padding-top: 0; border-top: 0; }
+.offerings-advice-list li:last-child { padding-bottom: 0; }
 .offerings-advice-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--font-size-body); font-weight: 600; color: var(--off-heading); }
 .offerings-advice-credits { padding-top: 2px; font-size: var(--font-size-label); color: var(--off-muted); white-space: nowrap; }
 .offerings-advice .offerings-advice-why { grid-column: 1 / -1; margin: 0; font-size: var(--font-size-control); color: var(--off-body); overflow-wrap: anywhere; }
 .offerings-advice-code { color: var(--off-muted); font-size: var(--font-size-label); }
 .offerings-advice .offerings-advice-delay { grid-column: 1 / -1; margin: 2px 0 0; font-size: var(--font-size-label); font-weight: 500; color: var(--off-warning-text); }
-.offerings-advice-also { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--off-outline); }
+.offerings-advice-also { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--off-outline); }
 .offerings-advice .offerings-advice-also h3 { margin: 0 4px 0 0; font-size: var(--font-size-label); font-weight: 600; color: var(--off-heading); }
 .offerings-advice-also ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .offerings-advice-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 12px; border: 1px solid var(--off-outline); border-radius: 999px; background: var(--off-subtle); font-size: var(--font-size-label); font-weight: 500; color: var(--off-heading); }
 .offerings-advice-chip small { font-size: var(--font-size-small); font-weight: 400; color: var(--off-muted); }
-.offerings-advice .offerings-advice-credit { margin: 14px 0 0; font-size: var(--font-size-small); color: var(--off-muted); text-align: right; }
+.offerings-advice .offerings-advice-credit { margin: 8px 0 0; font-size: var(--font-size-small); color: var(--off-muted); overflow-wrap: anywhere; }
 @container (max-width: 680px) {
-  .offerings-advice-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .offerings-advice-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .offerings-advice-main { grid-column: 1; grid-row: auto; border: 0; padding: 0; }
+  .offerings-advice-plan { padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--off-outline); }
+  .offerings-advice-head { padding: 8px 12px; }
+  .offerings-advice .offerings-advice-inner .offerings-advice-result { padding: 12px; }
   .offerings-advice .offerings-advice-refresh span { display: none; }
   .offerings-advice .offerings-advice-refresh { padding: 0; }
   /* Narrow cards: drop the decorative mark so title, i, refresh and the arrow share one row (S4-P004-018). */
   .offerings-advice-mark { display: none; }
   .offerings-advice-head { gap: 8px; }
-  .offerings-advice .offerings-advice-credit { text-align: left; }
+  .offerings-advice-layout .offerings-advice-credit { margin: 0; }
 }
 /* "System advice" is longer than "AI advice": on the narrowest cards a smaller title keeps the header on one row (hotfix). */
 @container (max-width: 300px) {
@@ -426,21 +431,22 @@
   .offerings-advice-body, .offerings-advice-toggle svg { transition: none; }
 }
 
-/* Subject requests link (S4-P004-005) sits beside the profile link. */
-.offerings-links { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.offerings .offerings-stage-head .offerings-request {
+  display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 8px;
+  background: #f0fdfa; color: #103358; text-decoration: none; font-size: var(--font-size-control); font-weight: 600;
+}
+.offerings .offerings-stage-head .offerings-request:hover { background: #ccfbf1; }
 /* Student page title. */
 .offerings .offerings-page-title { margin: 0 0 16px; }
 
-.offerings-advice .offerings-advice-head h2, .offerings-advice .offerings-advice-info,
-.offerings-advice .offerings-advice-info:is(:hover, [aria-expanded="true"]), .offerings-advice .offerings-advice-inner > strong { color: #fff; }
-.offerings-advice .offerings-advice-intro { color: #dbeafe; }
+.offerings-advice .offerings-advice-head h2, .offerings-advice .offerings-advice-inner > strong { color: #fff; }
+.offerings-advice .offerings-advice-info:is(:hover, :focus-visible, [aria-expanded="true"]) { color: #103358; background: #ccfbf1; }
 .offerings-advice-mark { background: #ffffff17; color: #99f6e4; }
 .offerings-advice .offerings-advice-head .offerings-advice-run { background: #f0fdfa; color: #103358; border-color: transparent; opacity: 1; }
 .offerings-advice .offerings-advice-head .offerings-advice-run:hover { background: #ccfbf1; }
 .offerings-advice .offerings-advice-toggle { background: transparent; border-color: #ffffff59; color: #fff; }
 .offerings-advice .offerings-advice-toggle:hover { background: #ffffff20; }
-.offerings-advice .offerings-advice-result { --off-focus: var(--color-focus, #6b1d2f); background: var(--off-surface); color: var(--off-body); padding: 16px; border-radius: 12px; margin-top: 14px; }
-.offerings-advice-result .offerings-advice-layout { margin: 0; }
+.offerings-advice .offerings-advice-result { --off-focus: var(--color-focus, #6b1d2f); background: var(--off-surface); color: var(--off-body); padding: 14px 18px 12px; }
 .offerings-advice .offerings-advice-result .offerings-advice-intro { margin: 0; color: var(--off-body); }
 
 /* Use the same slot accent in the catalogue, draft, review and advice. */

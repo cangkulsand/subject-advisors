@@ -257,7 +257,21 @@
 .coordinator-advice-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--color-brand);
   background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface)); }
 .coordinator-advice-run { display: inline-flex; align-items: center; gap: 8px; }
-.coordinator-advice-head h2 { margin-right: auto; }
+.coordinator-advice-title { display: flex; align-items: center; margin-right: auto; gap: 2px; }
+.admin-shell .coordinator-advice-info {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: white; cursor: pointer;
+}
+.admin-shell .coordinator-advice-info:is(:hover, :focus-visible) { color: #103358; background: #ccfbf1; }
+.admin-shell .coordinator-advice .coordinator-advice-credit { margin: 12px 0 0; text-align: right; font-size: var(--font-size-small); color: #e0edff; }
+.coordinator-advice-rules { color: var(--color-body); font-size: var(--font-size-control); line-height: 1.55; }
+.coordinator-advice-rules :is(ol, p) { margin: 0; }
+.coordinator-advice-rules ol { padding-left: 22px; margin: 12px 0; }
+.coordinator-advice-rules li + li { margin-top: 10px; }
+.coordinator-advice-rules li::marker, .coordinator-advice-rules strong { color: var(--color-heading); font-weight: 650; }
+.coordinator-advice-rules details { border-top: 1px solid var(--color-outline); margin-top: 10px; }
+.coordinator-advice-rules summary { color: var(--color-brand); cursor: pointer; padding: 12px 0; font-weight: 600; }
+.coordinator-advice-rules details p + p { margin-top: 8px; }
 .coordinator-advice .coordinator-advice-toggle { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--color-outline); border-radius: 10px; background: var(--color-surface); color: var(--color-heading); cursor: pointer; }
 .coordinator-advice-toggle:hover { color: var(--color-brand); }
 .coordinator-advice-toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -450,7 +464,7 @@
 .admin-shell a.coordinator-decide { display: inline-flex; align-items: center; min-height: var(--control-min-height); padding: 0 18px; border-radius: 8px; background: var(--color-brand); color: #fff; font-weight: 650; text-decoration: none; white-space: nowrap; }
 .admin-shell a.coordinator-decide:hover { filter: brightness(1.1); text-decoration: none; }
 .coordinator-advice-decide { margin-top: 8px; }
-@media (max-width: 760px) { .admin-shell .coordinator-advice-head h2 { flex: 1 1 100%; } .coordinator-advice-head .coordinator-advice-run { margin-left: auto; } }
+@media (max-width: 760px) { .coordinator-advice-title { flex: 1 1 100%; } .coordinator-advice-head .coordinator-advice-run { margin-left: auto; } }
 
 /* S4-P004-012 (owner): clearer decision buttons — each option is its own bordered button. */
 .coordinator-decision { gap: 6px; padding: 0; background: transparent; }

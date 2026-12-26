@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelCredit, modelName } from './OfferingsAdvicePanel';
+import { modelCredit, modelName } from '../../components/offerings/advice-model';
 
 describe('AI advice model credit (S4-P004-017)', () => {
   it('names Claude models plainly and keeps other models as given', () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { OfferingsClient } from '../../../../../packages/shared/src/offerings/offerings';
 import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
 import type { OfferingsAdvice } from '../../../../../packages/shared/src/recommendations/offerings-advice';
+import { modelCredit } from '../../components/offerings/advice-model';
 import { AdviceLoading } from '../../components/offerings/AdviceLoading';
 import { OfferingApiError } from './client';
 
@@ -30,22 +31,6 @@ function storedOpen(): boolean { try { return window.localStorage.getItem(OPEN_K
 function storeOpen(open: boolean) { try { window.localStorage.setItem(OPEN_KEY, String(open)); } catch { /* not stored */ } }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const title = (word: string) => word ? word[0]!.toUpperCase() + word.slice(1) : word;
-/** "anthropic/claude-haiku-5.5" → "Claude Haiku 5.5"; other models keep their own name. */
-export function modelName(model: string): string {
-  const [vendor, name = vendor] = model.includes('/') ? model.split('/', 2) as [string, string] : ['', model];
-  return vendor === 'anthropic' || name.startsWith('claude-') ? name.split('-').map(title).join(' ') : name;
-}
-/** "@cf/zai-org/glm-4.7-flash" → "GLM 4.7 Flash": short letter-only parts are acronyms, the rest title case. OpenAI names stay as written (gpt-oss-120b). */
-function workersAiName(model: string): string {
-  const name = model.split('/').pop() ?? model;
-  if (model.startsWith('@cf/openai/')) return name;
-  return name.split('-').map(part => /^[a-z]{2,3}$/.test(part) ? part.toUpperCase() : /^[a-z]/.test(part) ? title(part) : part).join(' ');
-}
-/** Credit line under the advice: Cloudflare Workers AI models start with "@cf/"; the rest come through OpenRouter. */
-export function modelCredit(model: string): string {
-  return model.startsWith('@cf/') ? `Powered by ${workersAiName(model)} via Cloudflare AI` : `Powered by ${modelName(model)} via OpenRouter`;
-}
 /** The finish semester itself: a semester count would include Short semesters and overstate a one-year slip (review). */
 function delayText(laterFinish: string | null): string {
   return laterFinish ? `Skip it and you finish ${laterFinish}.` : "Skip it and your finish can't be planned yet.";
@@ -54,7 +39,7 @@ const sameSet = (left: readonly string[], right: readonly string[]) => left.leng
 
 /**
  * Student AI advice on Semester offerings (S4-P004-002; redesigned in S4-P004-017 from the fable mock). The engine on the server
- * picks the subjects; the AI only words the reasons. One card: a tile with the set and one button, then one subject list.
+ * picks the subjects; the AI only words the reasons. One summary and one subject list.
  * Use these picks replaces the pick list (Undo puts the previous picks back); the student still reviews and saves. One request at a time.
  */
 export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { client: Required<Pick<OfferingsClient, 'advise'>>; draft: readonly string[]; unsaved: boolean; onSelect: (curriculumSubjectIds: string[]) => void }) {
@@ -84,6 +69,7 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
   const bestIds = best?.subjects.map(s => String(s.curriculumSubjectId)) ?? [];
   // Only the per-subject reasons are shown, so only they decide whether AI text is on screen (review).
   const aiUsed = advice?.ai.status === 'OK' && Object.values(advice.notes).some(note => note.ai);
+  const credit = aiUsed && advice.ai.status === 'OK' && <p className="offerings-advice-credit">{modelCredit(advice.ai.model)}</p>;
   const warnings = new Map((advice?.warnings ?? []).map(warning => [warning.subjectCode, warning]));
   // "Added" holds only while the picks are exactly the advised set and not yet saved: a save, discard or hand edit ends it,
   // so Undo can never throw away saved picks or later edits (review).
@@ -127,8 +113,9 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
         {!best && <p className="offerings-advice-intro">{advice.summary}</p>}
         {best && <div className="offerings-advice-layout">
           <div className="offerings-advice-plan">
-            <div><p className="offerings-advice-eyebrow">Best for next semester</p><p className="offerings-advice-count">{plural(best.subjects.length, 'subject')}</p></div>
-            <dl className="offerings-advice-stats"><div><dt>Credits</dt><dd>{best.credits}</dd></div>{best.completion && <div><dt>Finish</dt><dd>{best.completion.label}</dd></div>}</dl>
+            <p className="offerings-advice-eyebrow">Best for next semester</p>
+            <p className="offerings-advice-count"><span>{plural(best.subjects.length, 'subject')}</span> · {plural(best.credits, 'credit')}</p>
+            {best.completion && <p className="offerings-advice-finish">Finish <strong>{best.completion.label}</strong></p>}
             {applied
               ? <div className="offerings-advice-applied"><span className="offerings-advice-badge is-ok"><CheckIcon/>Added to draft</span><button ref={undoRef} type="button" className="offerings-advice-ghost offerings-advice-undo" onClick={undo}>Undo</button></div>
               : <button ref={pickRef} type="button" className="offerings-primary offerings-advice-select" onClick={apply}>Use these picks</button>}
@@ -146,10 +133,11 @@ export function OfferingsAdvicePanel({ client, draft, unsaved, onSelect }: { cli
             {advice.alsoPossible.length > 0 && <div className="offerings-advice-also"><h3>Check with your coordinator</h3>
               <ul>{advice.alsoPossible.map(s => <li key={s.curriculumSubjectId} className="offerings-advice-chip">{s.subjectName} <small>{s.subjectCode}</small></li>)}</ul></div>}
           </div>
+          {credit}
         </div>}
         {!best && advice.alsoPossible.length > 0 && <div className="offerings-advice-also"><h3>Check with your coordinator</h3>
           <ul>{advice.alsoPossible.map(s => <li key={s.curriculumSubjectId} className="offerings-advice-chip">{s.subjectName} <small>{s.subjectCode}</small></li>)}</ul></div>}
-        {aiUsed && advice.ai.status === 'OK' && <p className="offerings-advice-credit">{modelCredit(advice.ai.model)}</p>}
+        {!best && credit}
       </div>}
     </div></div>
   </section>;

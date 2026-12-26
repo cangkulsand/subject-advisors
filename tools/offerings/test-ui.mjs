@@ -137,7 +137,10 @@ try {
   await check('offerings: students see the Request a subject link (S4-P004-020)', async page => {
     await open(page, '/test?scenario=open-dates');
     await subject(page).first().waitFor();
-    assert.equal(await page.getByRole('link', { name: 'Request a subject' }).getAttribute('href'), '/student/subject-requests');
+    const request = page.getByRole('link', { name: 'Request a subject' });
+    assert.equal(await request.count(), 1);
+    assert.equal(await request.getAttribute('href'), '/student/subject-requests');
+    assert.ok(await request.evaluate(link => link.closest('.offerings-stage-head')?.textContent.includes('Available subjects')));
   });
   const totals = page => page.locator('.offerings-totals meter').evaluateAll(items =>
     items.map(item => item.getAttribute('aria-valuetext')).join(' · '));
@@ -766,6 +769,7 @@ try {
     await page.goto(base + '/test?scenario=advice-slow');
     await page.getByRole('button', { name: 'Advise me' }).click();
     await page.getByText('Finding your best subject combination…').waitFor();
+    assert.equal(await page.locator('.offerings-advice-wait strong').evaluate(el => getComputedStyle(el).color), 'rgb(255, 255, 255)');
     await subject(page).check();
     assert.equal(await page.locator('.offerings-advice-track').evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
     const robot = page.locator('.offerings-robot');
@@ -823,7 +827,9 @@ try {
     await panel.getByText('Best for next semester', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__offeringAdviceCalls.length), 1, 'one request at a time');
     await panel.getByText('3 subjects', { exact: true }).waitFor();
-    assert.deepEqual(await panel.locator('.offerings-advice-stats dd').allInnerTexts(), ['9', '2027/2028 – Semester 2']);
+    await panel.getByText('3 subjects · 9 credits', { exact: true }).waitFor();
+    await panel.getByText('Finish 2027/2028 – Semester 2', { exact: true }).waitFor();
+    assert.equal(await panel.locator('.offerings-advice-plan').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
     assert.equal(await panel.getByRole('button', { name: 'Advise me', exact: true }).count(), 0, 'one primary button after a result');
     await panel.getByRole('button', { name: 'Refresh advice' }).waitFor();
     // No summary paragraph, no Other options, no per-line AI marks; the model is credited once.
@@ -844,6 +850,8 @@ try {
     await panel.getByText('Check with your coordinator', { exact: true }).waitFor();
     await panel.locator('.offerings-advice-chip').filter({ hasText: 'Computer networks' }).waitFor();
     await noOverflow(page);
+    await panel.screenshot({ path: resolve(artifacts, 'advice-compact.png') });
+    await page.locator('.offerings-stage-head').screenshot({ path: resolve(artifacts, 'advice-request.png') });
     await page.screenshot({ path: resolve(artifacts, 'advice-desktop.png'), fullPage: true });
     // A different pick, then Review, then Use these picks: the advised set replaces the picks; Undo brings the old picks back.
     await subject(page, 'DEMO304').check();
@@ -895,6 +903,12 @@ try {
     await subject(page).waitFor();
     const panel = page.locator('section.offerings-advice');
     const info = panel.getByRole('button', { name: 'How the advice works' });
+    const colours = button => button.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
+    const run = panel.getByRole('button', { name: 'Advise me', exact: true });
+    await run.hover();
+    const hover = await colours(run);
+    await info.hover();
+    assert.deepEqual(await colours(info), hover);
     assert.equal(await info.getAttribute('aria-expanded'), 'false');
     assert.equal(await panel.getByRole('region', { name: 'How the advice works' }).count(), 0);
     // aria-controls always names an element in the page, open or closed (review).
@@ -947,7 +961,8 @@ try {
     await page.getByRole('button', { name: 'Advise me', exact: true }).click();
     await page.getByText('Best for next semester', { exact: true }).waitFor();
     await noOverflow(page);
-    // The tile stacks above the list on phones.
+    await page.locator('.offerings-advice').screenshot({ path: resolve(artifacts, dark ? 'compact-dark.png' : 'compact-phone.png') });
+    // The summary stacks above the list on phones.
     const tile = await page.locator('.offerings-advice-plan').boundingBox(), list = await page.getByRole('list', { name: 'Suggested subjects' }).boundingBox();
     assert.ok(tile.y + tile.height <= list.y + 1, 'tile above the list');
     await page.screenshot({ path: resolve(artifacts, dark ? 'advice-mobile-dark.png' : 'advice-mobile.png'), fullPage: true });

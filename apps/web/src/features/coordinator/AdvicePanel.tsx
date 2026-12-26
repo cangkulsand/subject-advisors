@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ReadOnlyDialog } from './coordinator-ui';
+import { modelCredit } from '../../components/offerings/advice-model';
+import { NEAR_GRADUATION_SEMESTERS } from '../../../../../packages/shared/src/forecasting/engine/policy';
 import { AdviceLoading } from '../../components/offerings/AdviceLoading';
 import type { AdviceGroup, AdviceSubject, OfferingAdvice } from '../../../../../packages/shared/src/forecasting/advice';
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
@@ -19,8 +22,33 @@ const AlertIcon = () => <Svg size={14}><path d="M12 4 2.5 20h19z"/><path d="M12 
 const GROUPS: Array<{ group: AdviceGroup; title: string; hint: string; icon: ReactNode }> = [
   { group: 'NEAR_GRADUATION', title: 'Run first', hint: 'Students near graduation need these', icon: <CapIcon/> },
   { group: 'FILLS_CLASS', title: 'Fills a class', hint: 'Enough students for a class', icon: <ClassIcon/> },
-  { group: 'COULD_WAIT', title: 'Could wait', hint: 'Below the class minimum', icon: <WaitIcon/> },
+  { group: 'COULD_WAIT', title: 'Could wait', hint: 'Below minimum or missing a class rule', icon: <WaitIcon/> },
 ];
+
+function AdviceRules({ onClose }: { onClose: () => void }) {
+  return <ReadOnlyDialog title="How the advice works" onClose={onClose}>
+    <div className="coordinator-advice-rules">
+      <p>The forecast uses eligible students in this programme and learning centre to estimate next semester’s demand. Registrations are counted separately.</p>
+      <ol>
+        <li><strong>Run first</strong>
+          <p>At least one eligible student is near graduation. Their remaining credits fit within {NEAR_GRADUATION_SEMESTERS} semesters at the target credit limit. Subjects below minimum come first, followed by those with more students near graduation. Eligible student count breaks ties.</p></li>
+        <li><strong>Fills a class</strong>
+          <p>Of the remaining subjects, those that meet the minimum enrolment come next. The highest fill percentage comes first.</p></li>
+        <li><strong>Could wait</strong>
+          <p>Demand falls below the minimum or there is no usable class size rule. Subjects with more eligible students come first.</p></li>
+      </ol>
+      <p>Subject code breaks any remaining ties. AI can write the summary and reasons. You decide which subjects to offer and assign their timetable groups.</p>
+      <details><summary>Who counts as eligible?</summary>
+        <p>Active students must still need the subject and meet its prerequisites. A pass or exemption counts as complete. A failed attempt can count towards demand if there is no pass. Unresolved results and missing evidence stay separate.</p>
+        <p>Excluded subjects, subjects outside the semester type and subjects with neither eligible nor uncertain demand are left out. Unknown remaining credits never count towards near graduation.</p>
+      </details>
+      <details><summary>How are class sizes calculated?</summary>
+        <p>For each class type, the system looks for an active rule for the subject and centre, then the centre, then the global default. The first match must be a single valid rule.</p>
+        <p>Divide eligible students by the normal class size and round up to at least one class. Fill is eligible demand divided by the total places in those classes, rounded to the nearest percent. The enrolment minimum determines priority. The break-even target does not affect the ranking.</p>
+      </details>
+    </div>
+  </ReadOnlyDialog>;
+}
 
 /** Open or collapsed, remembered in this browser (a convenience only; storage may be unavailable). */
 const OPEN_KEY = 'sa.coordinator.adviceOpen';
@@ -64,6 +92,7 @@ export function AdvicePanel({ client, scope, editable, onPick, decide }: { clien
   const [advice, setAdvice] = useState<OfferingAdvice | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const [open, setOpenState] = useState(storedOpen);
+  const [showRules, setShowRules] = useState(false);
   const setOpen = (next: boolean) => { setOpenState(next); storeOpen(next); };
   const key = `${scope.programmeId}:${scope.learningCentreId}:${scope.targetSemesterId}`;
   useEffect(() => {
@@ -78,14 +107,22 @@ export function AdvicePanel({ client, scope, editable, onPick, decide }: { clien
     catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Try again.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
   };
+  const aiUsed = advice && (advice.summaryAi || advice.ranking.subjects.some(s => advice.notes[s.subjectCode]?.ai));
   return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading">
     <div className="coordinator-advice-head" aria-busy={loading}>
-      <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><HandIcon/></span>System advice</h2>
+      <div className="coordinator-advice-title">
+        <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><HandIcon/></span>System advice</h2>
+        <button type="button" className="coordinator-advice-info" aria-label="How the advice works" title="How the advice works"
+          aria-haspopup="dialog" onClick={() => setShowRules(true)}>
+          <Svg><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></Svg>
+        </button>
+      </div>
       <button type="button" className="admin-button coordinator-advice-run" disabled={loading || !editable} onClick={() => void run()}>
         <span className={loading ? 'coordinator-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Getting advice…' : error ? 'Retry' : 'Advise me'}</button>
       <button type="button" className="coordinator-advice-toggle" aria-expanded={open} aria-controls="coordinator-advice-body"
         aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
     </div>
+    {showRules && <AdviceRules onClose={() => setShowRules(false)}/>}
     <div id="coordinator-advice-body" className="coordinator-advice-body" data-open={open} inert={!open}><div className="coordinator-advice-inner">
     {error && <p className="admin-form-error" role="alert">{error}</p>}
     <div role="status" aria-atomic="true">
@@ -114,6 +151,7 @@ export function AdvicePanel({ client, scope, editable, onPick, decide }: { clien
             </li>;
           })}</ul>
         </div>)}</div>
+      {aiUsed && advice.ai.status === 'OK' && <p className="coordinator-advice-credit">{modelCredit(advice.ai.model)}</p>}
     </div>}
     </div></div>
   </section>;
