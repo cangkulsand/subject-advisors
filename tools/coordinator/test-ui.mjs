@@ -136,7 +136,7 @@ else {
       const sidebar = page.locator('.admin-sidebar');
       assert.equal(await sidebar.getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption above the menu');
       assert.equal(await sidebar.getByText('Forecast planning').count(), 0, 'no Forecast planning group heading');
-      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Advice Rules', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
+      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
       assert.equal(await page.getByText('Forecast data setup', { exact: true }).count(), 0, 'no repeated setup card title');
       // S4-P004-019: the role lives in the account button, as on the student bar.
       assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
@@ -427,7 +427,7 @@ else {
       await page.goto(base + forecastUrl); await forecastReady(page);
       const info = page.getByRole('button', { name: 'How the advice works' });
       await info.focus(); await page.keyboard.press('Enter');
-      const dialog = page.getByRole('dialog', { name: 'How the advice works' });
+      const dialog = page.getByRole('dialog', { name: 'Advice Rules' });
       await dialog.waitFor();
       assert.deepEqual(await dialog.locator('li strong').allInnerTexts(), ['Offer', 'Offer as exception', 'Needs a check', 'Do not offer']);
       await dialog.getByText(/2 semesters of graduation/).waitFor();
@@ -437,7 +437,13 @@ else {
       assert.ok(await info.evaluate(el => el === document.activeElement));
       await page.setViewportSize({ width: 320, height: 680 });
       await info.click();
-      await dialog.getByRole('link', { name: 'All rules' }).waitFor();
+      await dialog.getByRole('button', { name: 'Rules', exact: true }).click();
+      assert.equal(await dialog.locator('details').count(), 5);
+      assert.equal(await dialog.locator('li').count(), 20);
+      await dialog.locator('summary').last().click();
+      await dialog.getByText('W4', { exact: true }).waitFor();
+      await dialog.getByRole('button', { name: 'Settings' }).click();
+      await dialog.getByText('50% of minimum').waitFor();
       assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
       await dialog.getByRole('button', { name: /Close/ }).click();
       assert.equal(state.adviceHits ?? 0, 0);
@@ -611,6 +617,42 @@ else {
       await page.getByRole('button', { name: 'Refresh' }).waitFor();
     });
 
+    await check('Rule advice: modal keeps filter, focus, decision and URL', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'open' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      const before = page.url();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      const filter = panel.getByRole('button', { name: 'Offer 2' });
+      await filter.click();
+      const saved = panel.locator('.ra-saved').first();
+      const decision = await saved.innerText();
+      const opener = panel.getByRole('button', { name: 'Rules', exact: true });
+      await opener.focus(); await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Advice Rules' });
+      await dialog.getByText('R1', { exact: true }).waitFor();
+      await dialog.screenshot({ path: shots + 'rules-modal.png' });
+      await dialog.getByText('Offering decisions', { exact: true }).click();
+      await dialog.getByText('R11', { exact: true }).waitFor();
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await assertReadable(page, 'Advice Rules in dark mode');
+      await dialog.getByRole('button', { name: /Close/ }).click();
+      assert.ok(await opener.evaluate(el => document.activeElement === el));
+      assert.equal(await filter.getAttribute('aria-pressed'),'true');
+      assert.equal(await saved.innerText(), decision);
+      assert.equal(page.url(), before);
+      assert.equal(state.adviceHits, 1);
+    });
+    await check('Rule advice: an older coordinator bookmark opens the matching rule', async page => {
+      await mock(page, { seed: 'decided', phase: 'open' });
+      await page.goto(base + '/coordinator/advice-rules' + scoped + '#rule-R14');
+      const dialog = page.getByRole('dialog', { name: 'Advice Rules' });
+      await dialog.locator('details[open] #rule-R14').waitFor();
+      await page.keyboard.press('Escape');
+      await page.waitForURL(base + '/coordinator/forecasts' + scoped);
+      await forecastReady(page);
+    });
     await check('Rule advice: long results, failed refresh, safe retry and empty filter', async page => {
       const state = await mock(page, { seed: 'run', phase: 'open' });
       const data = adviceOf(state);
@@ -759,9 +801,21 @@ else {
       await panel.locator('.ra-why').first().click();
       const trace = page.getByRole('dialog');
       assert.ok(await trace.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-      await trace.getByRole('link', { name: 'All rules' }).click();
-      await page.getByRole('heading', { name: 'Advice Rules', level: 1 }).waitFor();
-      assert.equal(await page.locator('.ra-reference li').count(), 20);
+      const opener = trace.getByRole('button', { name: 'All rules' });
+      const before = page.url();
+      await opener.click();
+      const rules = page.getByRole('dialog', { name: 'Advice Rules' });
+      await rules.locator('details[open] li[aria-current="true"]').waitFor();
+      assert.equal(await rules.locator('li').count(), 20);
+      assert.equal(await rules.locator('li[aria-current] b').innerText(), 'R6');
+      assert.equal(page.url(), before);
+      assert.ok(await rules.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await rules.screenshot({ path: shots + 'rules-modal-mobile.png' });
+      await page.keyboard.press('Escape');
+      await rules.waitFor({ state: 'detached' });
+      assert.ok(await opener.evaluate(el => el === document.activeElement));
+      await page.keyboard.press('Escape');
+      await trace.waitFor({ state: 'detached' });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }, 375);
     await check('forecast: the status line shows when selection opens', async page => {
@@ -1004,6 +1058,10 @@ else {
       await page.getByText('No students in this programme and learning centre yet.').waitFor();
       assert.equal(await page.getByRole('region', { name: 'System advice', exact: true }).count(), 0, 'no advice until the table has subjects (S4-P004-012)');
       assert.equal(await page.getByRole('link', { name: 'Go to Data Imports' }).count(), 0);
+      await page.getByRole('button', { name: 'Advice Rules' }).click();
+      await page.getByRole('dialog', { name: 'Advice Rules' }).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(state.adviceHits ?? 0, 0);
       assert.equal(state.bodies.length, 0, 'nothing is written');
     });
 
@@ -1870,7 +1928,7 @@ else {
         await page.getByRole('heading', { name: 'Page not found' }).first().waitFor();
       }
       const links = await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link').allInnerTexts();
-      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Advice Rules', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
+      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
     });
 
     console.log('PASS ' + passed + ' coordinator browser checks');

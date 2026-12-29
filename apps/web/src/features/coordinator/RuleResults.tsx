@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { AppLink } from '../../app/navigation';
+import { AdviceRulesDialog } from './AdviceRulesPage';
 import { SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { decisions, labels, stageIds, stages, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { advisedStatus, classesText, explanation, reason, warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
@@ -23,7 +23,8 @@ function Trace({ subject: s, data, row, close, action }: {
 }) {
   const { lines, flags } = explanation(s, row?.status ?? 'PENDING', data.targetType, data.subjects.indexOf(s) + 1, data.subjects.length);
   const f = s.facts, c = f.rule;
-  return <ReadOnlyDialog title={s.subjectName} onClose={close}>
+  const [showRules, setShowRules] = useState(false);
+  return <><ReadOnlyDialog title={s.subjectName} onClose={close}>
     <div className="ra-trace">
       <div className="ra-summary"><strong>{s.subjectCode}</strong><Badge decision={s.decision}/>{classesText(s.classSizes)}</div>
       <dl className="ra-facts">
@@ -45,9 +46,11 @@ function Trace({ subject: s, data, row, close, action }: {
         return <section key={i}><h3>{stages[i]}</h3><ul>{steps}
           {skipped.length > 0 && <li className="ra-skipped">Not checked · {skipped.join(', ')}</li>}</ul></section>;
       })}
-      <footer><AppLink href={'/coordinator/advice-rules#rule-' + s.decidedBy}>All rules</AppLink>{action}</footer>
+      <footer><button type="button" className="ra-why" aria-haspopup="dialog" onClick={() => setShowRules(true)}>All rules</button>{action}</footer>
     </div>
-  </ReadOnlyDialog>;
+  </ReadOnlyDialog>
+    {showRules && <AdviceRulesDialog highlight={s.decidedBy} onClose={() => setShowRules(false)}/>}
+  </>;
 }
 
 function Comparison({ data }: { data: RuleAdvice }) {

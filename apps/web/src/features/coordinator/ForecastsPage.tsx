@@ -1,4 +1,5 @@
 import { AdvicePanel } from './AdvicePanel';
+import { AdviceRulesButton } from './AdviceRulesPage';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -611,6 +612,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
       <div className="coordinator-offered-header">
         <div className="coordinator-forecast-scope">{scopeFields}</div>
+        {rows?.length === 0 && <AdviceRulesButton/>}
         {set && rows && live && <div className="coordinator-forecast-state"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
       </div>
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Demand forecast</h2></div>
@@ -639,7 +641,7 @@ export function ForecastsPage({ client, search }: { client: CoordinatorClient; s
   const scope = context.data ? chooseScope(context.data, programmeId, learningCentreId) : null;
   const fields = (data: ForecastContext) => <ScopeFields context={data} path="/coordinator/forecasts" programmeId={programmeId} learningCentreId={learningCentreId}/>;
   return <>
-    <PageHeading title="Subjects Offered" text="Review demand and assign groups for next semester."/>
+    <PageHeading title="Subjects Offered" text="Review demand and assign groups for next semester." actions={context.data && !scope && <AdviceRulesButton/>}/>
     <Panel error={context.error} retry={context.retry} label="forecast scope">{context.data && (scope
       ? <Forecast key={`${scope.programmeId}-${scope.learningCentreId}`} client={client} scope={scope} scopeFields={fields(context.data)}/>
       : <section className="admin-card coordinator-setup" aria-label="Forecast scope">
