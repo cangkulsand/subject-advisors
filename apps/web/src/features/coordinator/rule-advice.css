@@ -38,7 +38,8 @@
 .ra-facts dd { font-weight: 650; font-size: var(--font-size-body); margin: 4px 0 0; }
 .ra-reference li, .ra-trace li { display: flex; gap: 12px; padding: 8px; align-items: baseline; }
 .ra-reference li b, .ra-trace li b { flex: none; min-width: 36px; font-size: var(--font-size-label); }
-.ra-guide li[aria-current], .ra-reference li:target, .ra-trace .ra-hit { color: #10573f; background: #e1f8ee; border-radius: 6px; }
+.ra-reference li strong, .ra-trace li strong { display: block; font-weight: 650; }
+.ra-primary[aria-current] summary, .ra-reference li[aria-current], .ra-trace .ra-hit { color: #10573f; background: #e1f8ee; border-radius: 6px; }
 .ra-reference li { scroll-margin-top: 92px; }
 .admin-shell dialog:has(.ra-guide) { width: min(760px, calc(100vw - 32px)); }
 .admin-shell .ra-guide > p:not(.ra-guide-credit) { margin: 0 0 14px; }
@@ -49,13 +50,15 @@
 .ra-guide details { border-top: 1px solid var(--color-outline); }
 .ra-guide summary { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 48px; color: var(--color-heading); font-weight: 600; list-style: none; }
 .ra-guide summary::-webkit-details-marker { display: none; }
-.ra-guide summary::before { content: ''; flex: 0 0 7px; height: 7px; margin-inline: 3px; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(-45deg); }
-.ra-guide details[open] summary::before { transform: rotate(45deg); }
-.ra-guide summary b { margin-left: auto; border-radius: 6px; padding: 3px 8px; color: #204368; background: #edf4fc; font-size: var(--font-size-label); white-space: nowrap; }
+.ra-guide summary::after { margin-left: auto; margin-right: 6px; content: ''; flex: 0 0 7px; height: 7px; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(-45deg); }
+.ra-guide details[open] summary::after { transform: rotate(45deg); }
+.ra-guide summary b { min-width: 36px; text-align: center; border-radius: 6px; padding: 3px 8px; color: #204368; background: #edf4fc; font-size: var(--font-size-label); white-space: nowrap; }
+.admin-shell .ra-guide .ra-primary p { padding: 0 12px 14px 46px; margin: 0; }
+.ra-guide .ra-warnings summary b { color: #854600; background: #fff1c2; }
 .ra-guide details ul { margin-bottom: 12px; }
 .ra-guide details li b { color: var(--color-brand); }
 .ra-guide .ra-guide-credit { margin: 12px 0 0; color: var(--color-muted-text); font-size: var(--font-size-label); text-align: right; }
-.ra-reference small, .ra-skipped { font-size: var(--font-size-label); color: var(--color-muted-text); font-weight: 400; }
+.ra-reference small { font-size: var(--font-size-label); color: var(--color-muted-text); font-weight: 400; }
 .ra-reference small { margin-left: 10px; }
 .ra-trace footer { justify-content: space-between; padding-top: 14px; border-top: 1px solid var(--color-outline); }
 @container (max-width: 850px) {

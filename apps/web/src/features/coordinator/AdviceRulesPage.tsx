@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { catalogue, settings, stages, stageIds, type Id } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
+import { displayId, primaryRules, ruleGuide, warningIds } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
+import { catalogue, settings } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { PageHeading, ReadOnlyDialog } from './coordinator-ui';
 import './rule-advice.css';
 
@@ -37,8 +38,8 @@ function Terms() {
   </>;
 }
 
-function RuleList({ ids, highlight }: { ids: readonly Id[]; highlight?: string }) {
-  return <ul>{ids.map(id => <li id={'rule-' + id} key={id} aria-current={id === highlight ? 'true' : undefined}>
+function WarningList({ selected }: { selected?: string }) {
+  return <ul>{warningIds.map(id => <li id={'primary-' + id} key={id} aria-current={id === selected || undefined}>
     <b>{id}</b><span>{catalogue[id]}</span>
   </li>)}</ul>;
 }
@@ -53,20 +54,19 @@ export function AdviceRulesButton() {
 }
 
 const views = { overview: 'How it works', rules: 'Rules', settings: 'Settings' } as const;
-const sections = ['Eligibility checks', 'Offering decisions', 'Class allocation', 'Priority ranking', 'Warnings'];
 
 export function AdviceRulesDialog({ initialView = 'rules', highlight, onClose }: {
   initialView?: keyof typeof views; highlight?: string; onClose: () => void;
 }) {
   const [view, setView] = useState(initialView);
   const body = useRef<HTMLDivElement>(null);
-  const selected = stageIds.findIndex(ids => ids.some(id => id === highlight));
+  const selected = displayId(highlight);
   useEffect(() => {
-    if (view !== 'rules' || selected < 0) return;
+    if (view !== 'rules' || !selected) return;
     const item = body.current?.querySelector<HTMLElement>('[aria-current="true"]');
     const dialog = item?.closest('dialog');
     if (item && dialog) dialog.scrollTop += item.getBoundingClientRect().top - dialog.getBoundingClientRect().top - dialog.clientHeight / 2;
-  }, [view, selected, highlight]);
+  }, [view, selected]);
   return <ReadOnlyDialog title="Advice Rules" onClose={onClose}>
     <div className="ra-guide" ref={body}>
       <div role="group" aria-label="Advice reference" className="ra-guide-nav">
@@ -75,11 +75,16 @@ export function AdviceRulesDialog({ initialView = 'rules', highlight, onClose }:
       </div>
       {view === 'overview' && <Overview/>}
       {view === 'rules' && <>
-        <p>The first match in R1–R11 decides the recommendation. Warnings are advisory.</p>
-        {stageIds.map((ids, i) => <details className="ra-reference" key={i} open={i === Math.max(selected, 0)}>
-          <summary><span>{sections[i]}</span><b>{ids[0]}{ids.length > 1 && '–' + ids[ids.length - 1]}</b></summary>
-          <RuleList ids={ids} highlight={highlight}/>
+        <p>{ruleGuide}</p>
+        {primaryRules.map(rule => <details className="ra-primary" key={rule.id} open={selected === rule.id}
+          aria-current={selected === rule.id || undefined}>
+          <summary><b>{rule.id}</b><span>{rule.title}</span></summary>
+          <p>{rule.description}</p>
         </details>)}
+        <details className="ra-reference ra-warnings" open={selected?.startsWith('W') ?? false}>
+          <summary><b>W1–W4</b><span>Warnings</span></summary>
+          <WarningList selected={selected}/>
+        </details>
       </>}
       {view === 'settings' && <><RuleSettings/><h3>Terms</h3><Terms/></>}
       <p className="ra-guide-credit">Powered by Sharhan’s rule engine</p>
@@ -88,19 +93,26 @@ export function AdviceRulesDialog({ initialView = 'rules', highlight, onClose }:
 }
 
 export function AdviceRulesPage() {
+  const selected = displayId(window.location.hash.match(/^#rule-([RW]\d+)$/)?.[1]);
   useEffect(() => {
-    const target = document.getElementById(window.location.hash.slice(1));
-    if (target) target.scrollIntoView({ block: 'center' });
-  }, []);
+    if (selected) document.getElementById('primary-' + selected)?.scrollIntoView({ block: 'center' });
+  }, [selected]);
   return <>
-    <PageHeading title="Advice Rules" text="How the system recommends subjects for next semester."/>
+    <PageHeading title="Advice Rules" text="8 primary rules and 4 warnings for next semester’s offerings."/>
+    <section className="admin-card ra-reference">
+      <h2>Primary rules</h2>
+      <p>{ruleGuide}</p>
+      <ul>{primaryRules.map(rule => <li key={rule.id} id={'primary-' + rule.id} aria-current={selected === rule.id || undefined}>
+        <b>{rule.id}</b><span><strong>{rule.title}</strong>{rule.description}</span>
+      </li>)}</ul>
+    </section>
+    <section className="admin-card ra-reference">
+      <h2>Warnings <small>These do not change the recommendation.</small></h2>
+      <WarningList selected={selected}/>
+    </section>
     <section className="admin-card ra-reference"><h2>Settings</h2>
       <RuleSettings/>
     </section>
-    {stageIds.map((ids,i) => <section key={i} className="admin-card ra-reference">
-      <h2>{stages[i]} <small>{i < 2 ? 'First match decides' : i === 4 ? 'Warnings only' : 'Always evaluated'}</small></h2>
-      <RuleList ids={ids}/>
-    </section>)}
     <section className="admin-card ra-reference">
       <h2>Terms</h2>
       <Terms/>

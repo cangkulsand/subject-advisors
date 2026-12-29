@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AdviceRulesDialog } from './AdviceRulesPage';
 import { SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
-import { decisions, labels, stageIds, stages, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
-import { advisedStatus, classesText, explanation, reason, warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
+import { decisions, labels, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
+import { primaryExplanation } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
+import { advisedStatus, classesText, reason, warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
 import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
 import type { SubjectRow } from './ForecastsPage';
 import { ReadOnlyDialog } from './coordinator-ui';
@@ -21,7 +22,7 @@ function Badge({ decision }: { decision: Decision }) {
 function Trace({ subject: s, data, row, close, action }: {
   subject: Recommendation; data: RuleAdvice; row: SubjectRow | undefined; close: () => void; action: ReactNode;
 }) {
-  const { lines, flags } = explanation(s, row?.status ?? 'PENDING', data.targetType, data.subjects.indexOf(s) + 1, data.subjects.length);
+  const { rows, flags } = primaryExplanation(s, row?.status ?? 'PENDING', data.targetType, data.subjects.indexOf(s) + 1, data.subjects.length);
   const f = s.facts, c = f.rule;
   const [showRules, setShowRules] = useState(false);
   return <><ReadOnlyDialog title={s.subjectName} onClose={close}>
@@ -32,20 +33,16 @@ function Trace({ subject: s, data, row, close, action }: {
         <div><dt>Near graduation</dt><dd>{f.nearGraduation}</dd></div><div><dt>Waiting on a prerequisite</dt><dd>{f.blocked}</dd></div>
       </dl>
       <p>{c ? `Minimum ${c.minimum} · Break-even ${c.breakEven} · Normal ${c.normal} · Exception ${c.exception ?? 'not set'}` : f.problem ?? 'No scheduled class'}</p>
-      {stageIds.map((ids, i) => {
-        const skipped: string[] = [];
-        const steps = ids.map(id => {
-          const outcome = s.trace.find(t => t.id === id)?.outcome;
-          if (outcome === 'SKIPPED' && !(id === 'R13' && lines.R13)) { skipped.push(id); return null; }
-          const warning = flags.some(flag => flag.id === id);
-          const matched = i !== 4 && outcome === 'MATCHED';
-          return <li key={id} className={warning ? 'ra-warn' : matched ? 'ra-hit' : ''}>
-            <b>{id}</b><span>{warning ? 'Warning · ' : matched ? '✓ ' : ''}{lines[id]}</span>
-          </li>;
-        });
-        return <section key={i}><h3>{stages[i]}</h3><ul>{steps}
-          {skipped.length > 0 && <li className="ra-skipped">Not checked · {skipped.join(', ')}</li>}</ul></section>;
-      })}
+      <section><h3>How the rules applied</h3>
+        <ul>{rows.map(rule => <li key={rule.id} className={rule.matched ? 'ra-hit' : undefined}>
+          <b>{rule.id}</b><span><strong>{rule.title}{rule.matched && ' · Deciding rule'}</strong>{rule.text}</span>
+        </li>)}</ul>
+      </section>
+      <section><h3>Warnings</h3>
+        {flags.length ? <ul>{flags.map(flag => <li key={flag.id} className="ra-warn">
+          <b>{flag.id}</b><span>{flag.text}</span>
+        </li>)}</ul> : <p>No warnings.</p>}
+      </section>
       <footer><button type="button" className="ra-why" aria-haspopup="dialog" onClick={() => setShowRules(true)}>All rules</button>{action}</footer>
     </div>
   </ReadOnlyDialog>

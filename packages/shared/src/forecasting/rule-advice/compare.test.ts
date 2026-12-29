@@ -20,7 +20,13 @@ it('exports only aggregate inputs in code order and includes rules only on reque
   expect(prompt).not.toMatch(/R6 |R9 |subjectId|programmeId|OFFER_EXCEPTION/);
   expect(prompt).toContain('S7 | Course   0 | 6 | 0 | 2 | 0 | 10 | 15 | 40 | 45');
   expect(prompt.indexOf('S1 |')).toBeLessThan(prompt.indexOf('S7 |'));
-  expect(comparisonPrompt(data,'WITH_RULES')).toContain('R9 Make an exception');
+  const withRules = comparisonPrompt(data,'WITH_RULES');
+  expect(withRules.match(/^R\d+/gm)).toEqual(['R1','R2','R3','R4','R5','R6','R7','R8']);
+  expect(withRules).toMatch(/^R2 .*Needs a check/m);
+  expect(withRules).toMatch(/^R4 .*Offer as exception/m);
+  expect(withRules).toMatch(/^R5 .*Needs a check/m);
+  expect(withRules).toMatch(/^R6 .*Offer as exception.*short-only subject.*Do not offer/m);
+  expect(withRules).toContain('one fewer class');
   expect(resultTable(data)).toContain('S7 | Offer as exception | 1 class of 6 | 2 near graduation, 6 eligible (minimum 10)');
   expect(results.map(s => [s.code,s.decision,s.classes])).toEqual(subjects.map(s => [s.subjectCode,s.decision,s.classSizes]));
 });

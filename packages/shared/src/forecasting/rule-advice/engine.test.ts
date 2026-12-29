@@ -3,6 +3,7 @@ import type { EngineCapacityRule, EngineCurriculum } from '../engine/types';
 import type { LiveSubject } from '../live';
 import { curriculumFacts, rank } from './engine';
 import { classesText, explanation, savedDiffers } from './copy';
+import { displayId, primaryExplanation, primaryRules, warningIds } from './presentation';
 import { stageIds } from './catalogue';
 
 const rule: EngineCapacityRule = { capacityRuleId: 1, scopeKind: 'GLOBAL', classType: 'LECTURE', minimumEnrollment: 10,
@@ -25,6 +26,24 @@ function curriculum(ids: number[]): EngineCurriculum {
 }
 
 describe('coordinator offering advice', () => {
+  it('presents every calculation step exactly once and preserves legacy links', () => {
+    const steps = stageIds.slice(0,4).flat();
+    expect(primaryRules.flatMap(rule => [...rule.steps])).toEqual(steps);
+    expect(steps.map(displayId)).toEqual(['R1','R1','R2','R2','R2','R3','R4','R5','R6','R6','R6','R7','R7','R7','R7','R8']);
+    expect(warningIds.map(displayId)).toEqual(['W1','W2','W3','W4']);
+    expect(displayId('R17')).toBeUndefined();
+    expect(displayId()).toBeUndefined();
+  });
+  it('shows the final class count, ranking and live warnings without changing advice', () => {
+    const s = run(subject(43));
+    const original = structuredClone(s);
+    const { rows, flags } = primaryExplanation(s,'REMOVED','NORMAL',2,7);
+    expect(rows.map(row => row.id)).toEqual(['R1','R2','R3','R7','R8']);
+    expect(rows[3]?.text).toContain('One fewer class');
+    expect(rows[4]?.text).toContain('Listed 2 of 7');
+    expect(flags.map(w => w.id)).toEqual(['W4']);
+    expect(s).toEqual(original);
+  });
   it.each([
     [subject(0,0,0,{ excluded: true, semesterTypeExcluded: true }), 'R1', 'DO_NOT_OFFER'],
     [subject(0,0,0,{ semesterTypeExcluded: true }), 'R2', 'DO_NOT_OFFER'],
@@ -37,6 +56,9 @@ describe('coordinator offering advice', () => {
     expect(result).toMatchObject({ decidedBy: id, decision, shortBy: id === 'R11' ? 1 : null });
     expect(result.trace.map(t => t.id)).toEqual(stageIds.flat().filter(key => key !== 'W4'));
     expect(result.trace.slice(0,11).filter(t => t.outcome === 'MATCHED').map(t => t.id)).toEqual([id]);
+    const { rows } = primaryExplanation(result,'PENDING','NORMAL',1,1);
+    expect(rows.filter(row => row.matched).map(row => row.id)).toEqual([displayId(id)]);
+    expect(rows.every(row => row.text && !row.text.includes('undefined'))).toBe(true);
     const { lines } = explanation(result, 'PENDING', 'NORMAL', 1, 1);
     for (const step of result.trace.filter(t => t.outcome !== 'SKIPPED')) {
       expect(lines[step.id]).toBeTruthy();

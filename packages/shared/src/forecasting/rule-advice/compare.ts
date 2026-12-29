@@ -1,4 +1,5 @@
-import { catalogue, decisions, labels, stageIds, type RuleAdvice, type Decision } from './catalogue';
+import { decisions, labels, type RuleAdvice, type Decision } from './catalogue';
+import { primaryRules, ruleGuide } from './presentation';
 import { classesText, reason } from './copy';
 
 const header = 'Code | Decision | Classes | Reason\n--- | --- | --- | ---';
@@ -13,8 +14,8 @@ export function comparisonPrompt(data: RuleAdvice, mode: 'DATA_ONLY' | 'WITH_RUL
     'Minimum is the enrollment threshold. Break-even is the class size needed to cover costs. Normal and exception maxima are per class. Missing limits are marked none.',
     'Later subjects count direct mandatory dependencies. Short only means the subject runs only in short semesters.',
   ];
-  if (mode === 'WITH_RULES') lines.push('', 'Apply the first matching decision rule, then size and order classes.',
-    ...stageIds.slice(0,4).flat().map(id => id + ' ' + catalogue[id]));
+  if (mode === 'WITH_RULES') lines.push('', ruleGuide,
+    ...primaryRules.map(rule => rule.id + ' ' + rule.title + ' — ' + rule.description));
   lines.push('', columns.join(' | '), columns.map(() => '---').join(' | '));
   // No implicit priority signal or saved decisions in either benchmark.
   for (const s of [...data.subjects].sort((a,b) => a.subjectCode.localeCompare(b.subjectCode))) {

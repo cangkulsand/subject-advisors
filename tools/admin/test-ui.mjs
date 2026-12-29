@@ -98,7 +98,9 @@ else {
       await mock(page, { roles: ['SYSTEM_ADMIN'] }); await page.goto(base + '/admin');
       await page.getByRole('navigation', { name: 'Administration navigation' }).getByRole('link', { name: 'Advice Rules' }).click();
       await page.getByRole('heading', { name: 'Advice Rules', level: 1 }).waitFor();
-      assert.equal(await page.locator('.ra-reference li').count(), 20);
+      assert.deepEqual(await page.locator('.ra-reference li b').allInnerTexts(),
+        ['R1','R2','R3','R4','R5','R6','R7','R8','W1','W2','W3','W4']);
+      await page.getByText('Subject priority', { exact: true }).waitFor();
       assert.equal(await page.locator('.ra-reference :is(input,button)').count(), 0);
       await page.screenshot({ path: '.wrangler/staff-menu-review/advice-rules.png', fullPage: true });
     });

@@ -438,8 +438,8 @@ else {
       await page.setViewportSize({ width: 320, height: 680 });
       await info.click();
       await dialog.getByRole('button', { name: 'Rules', exact: true }).click();
-      assert.equal(await dialog.locator('details').count(), 5);
-      assert.equal(await dialog.locator('li').count(), 20);
+      assert.deepEqual(await dialog.locator('.ra-primary summary b').allInnerTexts(), ['R1','R2','R3','R4','R5','R6','R7','R8']);
+      assert.equal(await dialog.locator('.ra-warnings li').count(), 4);
       await dialog.locator('summary').last().click();
       await dialog.getByText('W4', { exact: true }).waitFor();
       await dialog.getByRole('button', { name: 'Settings' }).click();
@@ -633,8 +633,9 @@ else {
       const dialog = page.getByRole('dialog', { name: 'Advice Rules' });
       await dialog.getByText('R1', { exact: true }).waitFor();
       await dialog.screenshot({ path: shots + 'rules-modal.png' });
-      await dialog.getByText('Offering decisions', { exact: true }).click();
-      await dialog.getByText('R11', { exact: true }).waitFor();
+      await dialog.getByText('Other exceptions and shortfalls', { exact: true }).click();
+      await dialog.getByText(/short-only subject/).waitFor();
+      assert.equal(await dialog.locator('details[open] summary b').innerText(), 'R6');
       await page.emulateMedia({ colorScheme: 'dark' });
       await assertReadable(page, 'Advice Rules in dark mode');
       await dialog.getByRole('button', { name: /Close/ }).click();
@@ -648,7 +649,8 @@ else {
       await mock(page, { seed: 'decided', phase: 'open' });
       await page.goto(base + '/coordinator/advice-rules' + scoped + '#rule-R14');
       const dialog = page.getByRole('dialog', { name: 'Advice Rules' });
-      await dialog.locator('details[open] #rule-R14').waitFor();
+      await dialog.locator('details[open][aria-current="true"]').waitFor();
+      assert.equal(await dialog.locator('details[open] summary b').innerText(), 'R7');
       await page.keyboard.press('Escape');
       await page.waitForURL(base + '/coordinator/forecasts' + scoped);
       await forecastReady(page);
@@ -693,7 +695,8 @@ else {
         await panel.getByText('Copied', { exact: true }).waitFor();
         const text = await page.evaluate(() => window.copied);
         assert.match(text, /SECJ1013/);
-        assert.equal(text.includes('R9 '), label === 'Copy data with rules');
+        assert.equal(text.includes('R8 Subject priority'), label === 'Copy data with rules');
+        assert.doesNotMatch(text, /^R(?:9|1\d) /m);
         assert.equal(text.startsWith('Code | Decision'), label === 'Copy result');
         assert.doesNotMatch(text, /studentId|clerk|@example|programmeId/i);
       }
@@ -719,9 +722,11 @@ else {
       const why = first.getByRole('button', { name: /Why Offer as exception/ });
       await why.click();
       const dialog = page.getByRole('dialog', { name: 'Programming Technique I' });
-      await dialog.getByText('R7', { exact: true }).waitFor();
+      await dialog.locator('.ra-hit').waitFor();
+      assert.equal(await dialog.locator('.ra-hit b').innerText(), 'R4');
+      assert.deepEqual(await dialog.locator('section:first-of-type li b').allInnerTexts(), ['R1','R2','R3','R4','R7','R8']);
       await dialog.getByText('W1', { exact: true }).waitFor();
-      assert.equal(await dialog.getByRole('heading', { level: 3 }).count(), 5);
+      assert.equal(await dialog.getByRole('heading', { level: 3 }).count(), 2);
       await dialog.screenshot({ path: shots + 'rule-trace.png' });
       await page.keyboard.press('Escape');
       assert.ok(await why.evaluate(el => el === document.activeElement));
@@ -805,9 +810,9 @@ else {
       const before = page.url();
       await opener.click();
       const rules = page.getByRole('dialog', { name: 'Advice Rules' });
-      await rules.locator('details[open] li[aria-current="true"]').waitFor();
-      assert.equal(await rules.locator('li').count(), 20);
-      assert.equal(await rules.locator('li[aria-current] b').innerText(), 'R6');
+      await rules.locator('details[open][aria-current="true"]').waitFor();
+      assert.equal(await rules.locator('.ra-primary').count(), 8);
+      assert.equal(await rules.locator('details[aria-current] summary b').innerText(), 'R3');
       assert.equal(page.url(), before);
       assert.ok(await rules.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       await rules.screenshot({ path: shots + 'rules-modal-mobile.png' });
