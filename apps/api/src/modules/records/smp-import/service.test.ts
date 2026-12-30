@@ -13,6 +13,13 @@ const text = [
   '### Page 2', 'Sesi 2024/2025 Semester 2', 'Kod Kursus Nama Kursus Kredit Gred',
   'DEMO1013 Example subject 3 B+',
 ].join('\n');
+const curriculum = [
+  '### Page 1', '| No. Matrik | ' + matric + ' |', 'Jumlah Kredit', 'Kursus Wajib', 'Kursus Elektif',
+  '| Kursus | Kredit | Gred Lulus | Gred | Keputusan |',
+  '| --- | --- | --- | --- | --- |',
+  '| DEMO1013 - TAKEN SUBJECT | 3 | E | B+ | Lulus |',
+  '| DEMO1023 - PLANNED SUBJECT | 3 | E | | |',
+].join('\n');
 const config = {
   SMP_IMPORT_KEY: 'synthetic-only-key-for-test-beyond-32-bytes',
   SMP_GRADE_RULES: JSON.stringify({ DEMO: { E: 'FAILED', 'B+': 'COMPLETED' } }),
@@ -79,6 +86,57 @@ describe('UC26 import from the conversion boundary through confirmation', () => 
     ]);
     expect(await service.confirm(user, preview.token, rows)).toEqual({ inserted: 0, skipped: 2 });
     expect(insert).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires own-results confirmation on the route and saves curriculum grades without an invented semester', async () => {
+    const { service, insert } = fixture(curriculum);
+    const preview = await service.preview(user, pdf());
+    expect(preview.requiresOwnershipConfirmation).toBe(true);
+    expect(preview.rows).toMatchObject([{ academicYear: null, semesterNo: null, gradeOnPdf: 'B+', state: 'READY' }]);
+    const confirm = (ownCurriculumResults?: unknown) => handleSmpImport(
+      request(smpConfirmPath, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: preview.token, rows: [{ id: 0 }], ownCurriculumResults }),
+      }), smpConfirmPath, user, service,
+    );
+    await expect(confirm()).rejects.toMatchObject({ code: 'IMPORT_OWNERSHIP_REQUIRED' });
+    await expect(confirm('true')).rejects.toMatchObject({ status: 400 });
+    expect(insert).not.toHaveBeenCalled();
+    const result = await confirm(true);
+    expect(await result.json()).toEqual({ data: { inserted: 1, skipped: 0 } });
+    expect(insert).toHaveBeenCalledWith([{ subjectId: 9, semesterId: null, status: 'COMPLETED', grade: 'B+', recognizedCredits: 3 }]);
+    expect(await (await confirm(true)).json()).toEqual({ data: { inserted: 0, skipped: 1 } });
+  });
+
+  it('blocks opposite printed outcomes for the same curriculum grade, including at confirmation', async () => {
+    const { service, insert } = fixture(curriculum + '\n| DEMO1013 - TAKEN SUBJECT | 3 | E | B+ | Gagal |');
+    const preview = await service.preview(user, pdf());
+    expect(preview.issues.map(issue => issue.code)).toEqual(['CONFLICTING_ATTEMPT']);
+    expect(preview.rows.map(row => row.state)).toEqual(['PDF_CONFLICT', 'PDF_CONFLICT']);
+    for (const row of preview.rows) {
+      await expect(service.confirm(user, preview.token, [{ id: row.id }], true))
+        .rejects.toMatchObject({ code: 'IMPORT_ROW_CONFLICT' });
+    }
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('skips a repeated curriculum result regardless of outcome casing', async () => {
+    const { service } = fixture(curriculum + '\n| DEMO1013 - TAKEN SUBJECT | 3 | E | B+ | LULUS |');
+    const preview = await service.preview(user, pdf());
+    expect(preview.issues.map(issue => issue.code)).toEqual(['DUPLICATE_ROW']);
+    expect(preview.rows.map(row => row.state)).toEqual(['READY']);
+  });
+
+  it('blocks conflicting curriculum rows and keeps existing dated attempts', async () => {
+    const conflicting = fixture(curriculum + '\n| DEMO1013 - TAKEN SUBJECT | 3 | E | E | Gagal |');
+    const preview = await conflicting.service.preview(user, pdf());
+    expect(preview.rows.map(row => row.state)).toEqual(['PDF_CONFLICT', 'PDF_CONFLICT']);
+    await expect(conflicting.service.confirm(user, preview.token, [{ id: 0 }], true)).rejects.toMatchObject({ code: 'IMPORT_ROW_CONFLICT' });
+    expect(conflicting.insert).not.toHaveBeenCalled();
+
+    const existing = fixture(curriculum);
+    existing.context.records.push({ subjectId: 9, semesterId: 16, status: 'COMPLETED', grade: 'B+', recognizedCredits: 3 });
+    expect((await existing.service.preview(user, pdf())).rows[0]?.state).toBe('SAVED_CONFLICT');
   });
 
   it('blocks a different or missing matric and rejects a preview owned by another student or modified in transit', async () => {

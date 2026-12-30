@@ -42,8 +42,9 @@ async function readPdfUpload(request: Request): Promise<File> {
   return invalid('Choose a PDF file.');
 }
 
-function confirmation(value: unknown): { token: string; rows: ImportSelection[] } {
-  const { token, rows } = fields(value, ['token', 'rows']);
+function confirmation(value: unknown): { token: string; rows: ImportSelection[]; ownCurriculumResults?: boolean } {
+  const { token, rows, ownCurriculumResults } = fields(value, ['token', 'rows', 'ownCurriculumResults']);
+  if (ownCurriculumResults !== undefined && typeof ownCurriculumResults !== 'boolean') invalid('Confirm ownership of the curriculum results.');
   if (typeof token !== 'string' || !token || !Array.isArray(rows) || !rows.length || rows.length > MAX_IMPORT_ROWS) {
     invalid('Select between 1 and 250 rows from the preview.');
   }
@@ -58,7 +59,7 @@ function confirmation(value: unknown): { token: string; rows: ImportSelection[] 
     seen.add(id);
     result.push({ id, ...(typeof grade === 'string' ? { grade } : {}) });
   }
-  return { token, rows: result };
+  return { token, rows: result, ...(ownCurriculumResults === true ? { ownCurriculumResults } : {}) };
 }
 
 export async function handleSmpImport(request: Request, path: string, userId: string, service?: SmpImportService): Promise<Response> {
@@ -71,5 +72,5 @@ export async function handleSmpImport(request: Request, path: string, userId: st
   if (!service) throw new P001Error(503, 'IMPORT_UNAVAILABLE', 'SMP import is not available. You can use manual entry.');
   if (path === smpPreviewPath) return authJson({ data: await service.preview(userId, await readPdfUpload(request)) });
   const input = confirmation(await jsonBody(request, MAX_CONFIRM_BYTES));
-  return authJson({ data: await service.confirm(userId, input.token, input.rows) });
+  return authJson({ data: await service.confirm(userId, input.token, input.rows, input.ownCurriculumResults) });
 }

@@ -3,7 +3,7 @@ import { P001Error } from '../../profile/validation';
 import type { Query } from '../../profile/contracts';
 import { insertImportRecords, loadImportContext, type ImportContext, type ImportRecord, type StudentRecordTransaction } from './database';
 import { PreviewError, previewSmpPdf, type MarkdownBinding } from './preview';
-import type { ResultCandidate } from './smp-parser';
+import { sameResult, type ResultCandidate } from './smp-parser';
 import { createImportToken, MAX_IMPORT_ROWS, readImportToken } from './token';
 
 type ImportableStatus = 'COMPLETED' | 'FAILED' | 'WITHDRAWN';
@@ -18,7 +18,7 @@ export interface SmpImportBindings {
 export interface SmpImportService {
   available(userId: string): Promise<boolean>;
   preview(userId: string, file: File): Promise<ImportPreview>;
-  confirm(userId: string, token: string, selection: ImportSelection[]): Promise<ImportResult>;
+  confirm(userId: string, token: string, selection: ImportSelection[], ownCurriculumResults?: boolean): Promise<ImportResult>;
 }
 
 const allowedStatuses = new Set<string>(['COMPLETED', 'FAILED', 'WITHDRAWN']);
@@ -52,7 +52,7 @@ function documentConflicts(rows: ResultCandidate[]): Set<string> {
   for (const row of rows) {
     const attempt = attemptKey(row);
     const previous = seen.get(attempt);
-    if (previous && (previous.gradeOnPdf !== row.gradeOnPdf || previous.creditsOnPdf !== row.creditsOnPdf)) conflicts.add(attempt);
+    if (previous && !sameResult(previous, row)) conflicts.add(attempt);
     seen.set(attempt, row);
   }
   return conflicts;
@@ -78,6 +78,7 @@ function planRows(rows: ResultCandidate[], context: ImportContext): RowPlan[] {
     if (indexes.every(index => plans[index] === 'DATED')) continue;
     const latest = indexes.reduce((best, index) => {
       const a = rows[index]!, b = rows[best]!;
+      if (a.academicYear === null || b.academicYear === null || a.semesterNo === null || b.semesterNo === null) return best;
       return a.academicYear > b.academicYear || (a.academicYear === b.academicYear && a.semesterNo > b.semesterNo) ? index : best;
     });
     for (const index of indexes) if (index !== latest) plans[index] = 'SUPERSEDED';
@@ -158,11 +159,19 @@ export function createSmpImportService(env: SmpImportBindings, query: Query, tra
       });
       return {
         token, issues: parsed.issues, allowedGrades: [...rules.keys()],
-        rows: parsed.rows.map((row, id) => ({ ...row, id, state: assess(row, row.gradeOnPdf, current, rules, conflicts, plans[id]!).state })),
+        ...(parsed.rows.some(row => row.academicYear === null) ? { requiresOwnershipConfirmation: true as const } : {}),
+        rows: parsed.rows.map((row, id) => ({
+          id, subjectCode: row.subjectCode, academicYear: row.academicYear, semesterNo: row.semesterNo,
+          gradeOnPdf: row.gradeOnPdf, creditsOnPdf: row.creditsOnPdf, source: row.source,
+          state: assess(row, row.gradeOnPdf, current, rules, conflicts, plans[id]!).state,
+        })),
       };
     },
-    async confirm(userId, token, selection) {
+    async confirm(userId, token, selection, ownCurriculumResults) {
       const snapshot = await readImportToken(secret, token, userId);
+      if (snapshot.rows.some(row => row.academicYear === null) && ownCurriculumResults !== true) {
+        throw new P001Error(400, 'IMPORT_OWNERSHIP_REQUIRED', 'Confirm these are your own results before importing.');
+      }
       const conflicts = documentConflicts(snapshot.rows);
       return transaction(userId, async locked => {
         const context = await loadImportContext(locked, userId);

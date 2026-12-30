@@ -13,8 +13,8 @@ export interface ImportSource {
 export interface ImportPreviewRow {
   id: number;
   subjectCode: string;
-  academicYear: string;
-  semesterNo: number;
+  academicYear: string | null;
+  semesterNo: number | null;
   creditsOnPdf: number;
   gradeOnPdf: string;
   source: ImportSource;
@@ -32,6 +32,7 @@ export interface ImportPreview {
   rows: ImportPreviewRow[];
   issues: ImportIssue[];
   allowedGrades: string[];
+  requiresOwnershipConfirmation?: true;
 }
 
 export interface ImportSelection {
