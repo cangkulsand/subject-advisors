@@ -4,20 +4,22 @@ import type { ForecastScope } from '../contracts';
 export const settings = {
   nearGraduationSemesters: NEAR_GRADUATION_SEMESTERS, exceptionPercent: 50, unlockMinimum: 2, uncertainWarningPercent: 30,
 };
+// Display wording only. UNCERTAIN remains distinct from PREREQUISITE_NOT_MET.
+export const unqualifiedDefinition = '“Unqualified” means the available records do not yet confirm eligibility.';
 export const labels = {
   OFFER: 'Offer', OFFER_EXCEPTION: 'Offer as exception', CHECK: 'Needs a check', DO_NOT_OFFER: 'Do not offer',
 };
 export type Decision = keyof typeof labels;
 export const decisions = Object.keys(labels) as Decision[];
 export const catalogue = {
-  R1: 'Do not offer subjects excluded by an administrator.',
-  R2: 'Do not offer subjects unavailable this semester.',
-  R3: 'Do not offer if no students are eligible or uncertain.',
+  R1: 'Skip subjects excluded by an administrator.',
+  R2: 'Skip subjects that cannot run this semester. Neither group appears in the recommendations.',
+  R3: 'Do not offer if both the Eligible and Unqualified counts are zero.',
   R4: `Choose “${labels.CHECK}” if a scheduled class lacks a valid size rule.`,
-  R5: 'The same applies if everyone’s eligibility is uncertain.',
+  R5: 'Also request a check if everyone is marked Unqualified.',
   R6: 'Offer when eligible demand meets the minimum. Without a scheduled class, one eligible student is enough.',
   R7: `Choose “${labels.OFFER_EXCEPTION}” below the minimum if any eligible student is near graduation.`,
-  R8: `Choose “${labels.CHECK}” if uncertain students could bring demand up to the minimum.`,
+  R8: `Choose “${labels.CHECK}” if students marked Unqualified could meet the minimum once verified.`,
   R9: `Choose “${labels.OFFER_EXCEPTION}” for a core subject required by at least ${settings.unlockMinimum} later subjects if eligible demand reaches ${settings.exceptionPercent}% of the minimum.`,
   R10: `The same exception applies to a short-only subject in a short semester at ${settings.exceptionPercent}% of the minimum or more.`,
   R11: `Otherwise, choose “${labels.DO_NOT_OFFER}” and show the shortfall.`,
@@ -27,7 +29,7 @@ export const catalogue = {
   R15: 'Plan no classes for reviews, declined subjects or subjects without a scheduled class.',
   R16: 'Prioritise graduation exceptions, then other offers needed for graduation, core offers, other offers, other exceptions, checks and finally subjects to leave out. Break ties by more students near graduation, more eligible students, then subject code.',
   W1: 'The smallest class falls below break-even.',
-  W2: `At least ${settings.uncertainWarningPercent}% of potential students have uncertain eligibility.`,
+  W2: `At least ${settings.uncertainWarningPercent}% of potential students are marked Unqualified pending verification.`,
   W3: 'Enough students to meet the minimum are waiting on prerequisites.',
   W4: 'A saved decision differs from a recommendation. Pending decisions and checks never trigger this warning.',
 };

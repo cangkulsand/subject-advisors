@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AdviceRulesDialog } from './AdviceRulesPage';
 import { SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
-import { decisions, labels, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
+import { decisions, labels, unqualifiedDefinition, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { primaryExplanation } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
 import { advisedStatus, classesText, reason, warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
 import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
@@ -29,9 +29,10 @@ function Trace({ subject: s, data, row, close, action }: {
     <div className="ra-trace">
       <div className="ra-summary"><strong>{s.subjectCode}</strong><Badge decision={s.decision}/>{classesText(s.classSizes)}</div>
       <dl className="ra-facts">
-        <div><dt>Eligible</dt><dd>{f.eligible}</dd></div><div><dt>Uncertain</dt><dd>{f.uncertain}</dd></div>
+        <div><dt>Eligible</dt><dd>{f.eligible}</dd></div><div><dt>Unqualified</dt><dd>{f.uncertain}</dd></div>
         <div><dt>Near graduation</dt><dd>{f.nearGraduation}</dd></div><div><dt>Waiting on a prerequisite</dt><dd>{f.blocked}</dd></div>
       </dl>
+      {f.uncertain > 0 && <p>{unqualifiedDefinition}</p>}
       <p>{c ? `Minimum ${c.minimum} · Break-even ${c.breakEven} · Normal ${c.normal} · Exception ${c.exception ?? 'not set'}` : f.problem ?? 'No scheduled class'}</p>
       <section><h3>How the rules applied</h3>
         <ul>{rows.map(rule => <li key={rule.id} className={rule.matched ? 'ra-hit' : undefined}>
@@ -107,7 +108,7 @@ export function RuleResults({ data, rows, editable, onPick, decide }: AdviceActi
     <TableToolbar label="Advice filters"><SegmentedFilter label="Show advice" options={options} value={filter}
       onChange={value => { setFilter(value); setAll(false); }}/></TableToolbar>
     <span className="ra-sr" role="status">{matching.length} subjects</span>
-    {!matching.length && <p>{data.subjects.length ? 'No subjects here.' : 'No students in this scope yet.'}</p>}
+    {!matching.length && <p>{data.subjects.length ? 'No subjects here.' : 'No subjects are available for advice this semester.'}</p>}
     {[...new Set(visible.map(group))].map(heading => <section key={heading}>
       <h3>{heading}</h3>
       <ul className="ra-list">{visible.filter(s => group(s) === heading).map(s => {

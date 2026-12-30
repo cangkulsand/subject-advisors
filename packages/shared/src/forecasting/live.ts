@@ -12,6 +12,11 @@ export type LiveSubject = Pick<RunSubject,
   hasScheduledClass?: boolean;
 };
 
+/** The demand table and coordinator advice use the same subject availability checks. */
+export function inDemandForecast(subject: Pick<LiveSubject, 'excluded' | 'semesterTypeExcluded'>) {
+  return !subject.excluded && !subject.semesterTypeExcluded;
+}
+
 export interface LiveForecast {
   programmeId: Int32Id;
   learningCentreId: Int32Id;

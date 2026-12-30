@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { displayId, primaryRules, ruleGuide, warningIds } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
-import { catalogue, settings } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
+import { catalogue, settings, unqualifiedDefinition } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { PageHeading, ReadOnlyDialog } from './coordinator-ui';
 import './rule-advice.css';
 
 function Overview() {
   return (
     <div className="coordinator-advice-rules">
-      <p>Advice estimates demand for your programme and learning centre. You decide which subjects to approve and assign to groups.</p>
+      <p>Advice covers your programme and learning centre. It skips subjects excluded by an administrator or unavailable this semester.</p>
       <ol>
         <li><strong>Offer</strong><p>Eligible demand meets the minimum, or at least one eligible student needs a subject without a scheduled class.</p></li>
         <li><strong>Offer as exception</strong><p>Priority goes to students within {settings.nearGraduationSemesters} semesters of graduation. Core prerequisites and short-only subjects can also qualify.</p></li>
-        <li><strong>Needs a check</strong><p>Review missing class rules or uncertain records that could change the decision.</p></li>
-        <li><strong>Do not offer</strong><p>The subject is excluded, unavailable this semester or has too little demand.</p></li>
+        <li><strong>Needs a check</strong><p>Review missing class rules or verify records for students marked Unqualified.</p></li>
+        <li><strong>Do not offer</strong><p>Demand is too low and no exception applies.</p></li>
       </ol>
       <p>Choose Why? to see the calculations and warnings for a subject.</p>
     </div>
@@ -25,14 +25,14 @@ function RuleSettings() {
         <div><dt>Near graduation</dt><dd>{settings.nearGraduationSemesters} semesters</dd></div>
         <div><dt>Minimum for other exceptions</dt><dd>{settings.exceptionPercent}% of minimum</dd></div>
         <div><dt>Later subjects unlocked</dt><dd>{settings.unlockMinimum} or more</dd></div>
-        <div><dt>Uncertain demand warning</dt><dd>{settings.uncertainWarningPercent}% or more</dd></div>
+        <div><dt>Unqualified threshold (W2)</dt><dd>{settings.uncertainWarningPercent}% or more</dd></div>
       </dl>
   );
 }
 
 function Terms() {
   return <>
-      <p>Eligible students still need the subject and meet its prerequisites. Uncertain students have unresolved records. Neither count represents registrations.</p>
+      <p>Eligible students still need the subject and meet its prerequisites. {unqualifiedDefinition} Neither count represents registrations.</p>
       <p>Near graduation means remaining credits fit within {settings.nearGraduationSemesters} semesters at the target credit limit. A core subject counts as compulsory. Only direct required prerequisites count towards subjects unlocked.</p>
       <p>Class size rules use the subject and centre first, then the centre, then the global rule for that class type. Break-even estimates cost coverage. Class sizes are estimates, separate from timetable groups.</p>
   </>;

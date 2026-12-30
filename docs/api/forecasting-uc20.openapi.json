@@ -45,7 +45,7 @@
         ],
         "operationId": "getOfferingRuleAdvice",
         "summary": "Calculate subject advice for an assigned programme and learning centre",
-        "description": "Read only. Uses the live forecast for the next configured Normal semester. No student records, external model or saved decisions.",
+        "description": "Read only. Uses the live forecast for the next configured Normal semester. Administrator exclusions and subjects unavailable in the target semester type are omitted before counting and ranking. Subjects with low or zero demand remain in scope. No student records, external model or saved decisions.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProgrammeQueryRequired"

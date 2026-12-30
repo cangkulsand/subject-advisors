@@ -101,6 +101,9 @@ else {
       assert.deepEqual(await page.locator('.ra-reference li b').allInnerTexts(),
         ['R1','R2','R3','R4','R5','R6','R7','R8','W1','W2','W3','W4']);
       await page.getByText('Subject priority', { exact: true }).waitFor();
+      await page.getByText('Unqualified students', { exact: true }).waitFor();
+      await page.getByText(/available records do not yet confirm eligibility/).waitFor();
+      assert.equal(await page.locator('.ra-reference').getByText(/\buncertain(?:ty)?\b/i).count(), 0);
       assert.equal(await page.locator('.ra-reference :is(input,button)').count(), 0);
       await page.screenshot({ path: '.wrangler/staff-menu-review/advice-rules.png', fullPage: true });
     });

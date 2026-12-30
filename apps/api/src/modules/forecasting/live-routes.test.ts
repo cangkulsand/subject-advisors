@@ -203,6 +203,28 @@ describe('coordinator AI advice (S4-P004-001)', () => {
     expect(live.subjects.map(s => s.subjectId)).toEqual([A,B]);
   });
 
+  it('GET advice follows table exclusions even when an excluded subject has demand', async () => {
+    const { deps } = fixture();
+    const scoped: EngineCurriculum = {
+      ...curriculum, subjects: [
+        { ...engineSubject(A,'UKQT3001'), includeInOfferingForecast: false, exclusionReason: 'Excluded by admin' },
+        engineSubject(B,'SECD3761'), engineSubject(103,'LEC103'),
+      ],
+      subjectSemesterRules: [{ ruleId: 1, curriculumSubjectId: 1000 + B, semesterType: 'SHORT' }],
+    };
+    deps.runs.catalogueInputs = async () => ({ target: inputs.target, capacityRules, curricula: [scoped] });
+    const live = await dataOf<LiveForecast>(await call(deps,'forecast-live' + QUERY));
+    expect(live.subjects.find(s => s.subjectId === A)).toMatchObject({ excluded: true, uncertainStudentCount: 1 });
+    expect(live.subjects.find(s => s.subjectId === B)).toMatchObject({ semesterTypeExcluded: true });
+    const advice = await dataOf<RuleAdvice>(await advise(deps, { method: 'GET' }));
+    expect(advice.subjects.map(s => s.subjectCode)).toEqual(['LEC103']);
+    expect(Object.values(advice.counts).reduce((total,n) => total + n,0)).toBe(1);
+    expect(JSON.stringify(advice)).not.toMatch(/UKQT3001|SECD3761/);
+    scoped.subjects = scoped.subjects.slice(0,2);
+    const empty = await dataOf<RuleAdvice>(await advise(deps, { method: 'GET' }));
+    expect(empty).toMatchObject({ subjects: [], counts: { OFFER: 0, OFFER_EXCEPTION: 0, CHECK: 0, DO_NOT_OFFER: 0 } });
+  });
+
   it('GET returns only numbered rules and aggregate facts, even with a legacy writer injected', async () => {
     const writer = okWriter();
     const response = await advise(withAdvice(fixture().deps, writer), { method: 'GET' });

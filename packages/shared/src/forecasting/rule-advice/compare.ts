@@ -1,15 +1,16 @@
-import { decisions, labels, type RuleAdvice, type Decision } from './catalogue';
+import { decisions, labels, unqualifiedDefinition, type RuleAdvice, type Decision } from './catalogue';
 import { primaryRules, ruleGuide } from './presentation';
 import { classesText, reason } from './copy';
 
 const header = 'Code | Decision | Classes | Reason\n--- | --- | --- | ---';
 const cell = (s: string) => s.replace(/[|\r\n]/g, ' ').trim();
 export function comparisonPrompt(data: RuleAdvice, mode: 'DATA_ONLY' | 'WITH_RULES') {
-  const columns = ['Code','Subject','Eligible','Uncertain','Near graduation','Waiting on a prerequisite','Minimum',
+  const columns = ['Code','Subject','Eligible','Unqualified','Near graduation','Waiting on a prerequisite','Minimum',
     'Break-even','Normal max','Exception max','Scheduled class','Excluded','Allowed this semester','Core','Later subjects requiring it','Short only'];
   const lines = [
     'Decide for each subject whether to Offer, Offer as exception, Needs a check or Do not offer. Give class sizes and one short reason.',
-    'Target semester type is ' + data.targetType + '. Eligible students meet the requirements. Uncertain students have unresolved eligibility.',
+    'Target semester type is ' + data.targetType + '. Eligible students meet the requirements.',
+    unqualifiedDefinition + ' Count them separately from students who have not met a prerequisite.',
     'Near graduation counts eligible students within ' + data.settings.nearGraduationSemesters + ' semesters of finishing. Students waiting on a prerequisite are blocked.',
     'Minimum is the enrollment threshold. Break-even is the class size needed to cover costs. Normal and exception maxima are per class. Missing limits are marked none.',
     'Later subjects count direct mandatory dependencies. Short only means the subject runs only in short semesters.',

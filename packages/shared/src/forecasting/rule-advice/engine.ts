@@ -3,7 +3,7 @@ import { isCoreSubjectCategory } from '../../offerings/groups';
 import { resolveCapacityRule } from '../engine/capacity';
 import { indexCurriculum } from '../engine/demand';
 import type { EngineCurriculum, EngineCapacityRule } from '../engine/types';
-import type { LiveSubject } from '../live';
+import { inDemandForecast, type LiveSubject } from '../live';
 import { settings, type RuleAdvice, type Facts, type Id, type Recommendation, type Decision, type Warning } from './catalogue';
 
 // A course in only one branch of an OR expression is not a mandatory prerequisite.
@@ -97,7 +97,7 @@ export function evaluate(subject: LiveSubject, f: Facts, target: RuleAdvice['tar
 export function rank(subjects: LiveSubject[], rules: readonly EngineCapacityRule[], centre: number, target: RuleAdvice['targetType'], curricula: EngineCurriculum[] = []) {
   const context = curriculumFacts(curricula);
   const counts = { OFFER: 0, OFFER_EXCEPTION: 0, CHECK: 0, DO_NOT_OFFER: 0 };
-  const ranked = subjects.map(s => {
+  const ranked = subjects.filter(inDemandForecast).map(s => {
     const scheduled = s.hasScheduledClass !== false;
     const resolution = resolveCapacityRule(s, centre, rules);
     const c = scheduled && resolution.status === 'CONFIGURED' ? resolution.rule : null;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineCapacityRule, EngineCurriculum } from '../engine/types';
 import type { LiveSubject } from '../live';
-import { curriculumFacts, rank } from './engine';
+import { curriculumFacts, evaluate, rank } from './engine';
 import { classesText, explanation, savedDiffers } from './copy';
 import { displayId, primaryExplanation, primaryRules, warningIds } from './presentation';
 import { stageIds } from './catalogue';
@@ -44,9 +44,27 @@ describe('coordinator offering advice', () => {
     expect(flags.map(w => w.id)).toEqual(['W4']);
     expect(s).toEqual(original);
   });
+  it.each([[true,true,'R1'],[false,true,'R2']] as const)('retains standalone availability check %#', (excluded,semesterTypeExcluded,id) => {
+    const s = subject(0);
+    const result = evaluate(s,{ ...run(s).facts, excluded, semesterTypeExcluded },'NORMAL');
+    expect(result).toMatchObject({ decidedBy: id, decision: 'DO_NOT_OFFER', classSizes: [] });
+    expect(primaryExplanation(result,'PENDING','NORMAL',1,1).rows.find(r => r.matched)?.id).toBe('R1');
+  });
+  it('omits unavailable subjects before counting and ranking, including an excluded 31% warning', () => {
+    const hidden = [
+      subject(69,1,31,{ subjectId: 2, subjectCode: 'UKQT3001', excluded: true }),
+      subject(0,0,0,{ subjectId: 3, subjectCode: 'SECD3761', semesterTypeExcluded: true }),
+    ];
+    const active = [subject(9), subject(0,0,0,{ subjectId: 4, subjectCode: 'B' }), subject(45,1,0,{ subjectId: 5, subjectCode: 'C' })];
+    const result = rank([...hidden,...active],[rule],1,'NORMAL');
+    expect(result).toEqual(rank(active,[rule],1,'NORMAL'));
+    expect(result.subjects.map(s => s.subjectCode)).toEqual(['C','A','B']);
+    expect(result.counts.DO_NOT_OFFER).toBe(2);
+    expect(rank(hidden,[rule],1,'NORMAL')).toMatchObject({
+      subjects: [], counts: { OFFER: 0, OFFER_EXCEPTION: 0, CHECK: 0, DO_NOT_OFFER: 0 },
+    });
+  });
   it.each([
-    [subject(0,0,0,{ excluded: true, semesterTypeExcluded: true }), 'R1', 'DO_NOT_OFFER'],
-    [subject(0,0,0,{ semesterTypeExcluded: true }), 'R2', 'DO_NOT_OFFER'],
     [subject(0,0,0,{ classType: null }), 'R3', 'DO_NOT_OFFER'],
     [subject(40,1,0,{ classType: null }), 'R4', 'CHECK'],
     [subject(0,0,11), 'R5', 'CHECK'], [subject(10,1), 'R6', 'OFFER'], [subject(11), 'R6', 'OFFER'],
@@ -123,6 +141,15 @@ describe('coordinator offering advice', () => {
     const result = rank(rows.reverse(),[rule],1,'NORMAL',[curriculum([2,3])]);
     expect(result.subjects.map(s => s.subjectCode)).toEqual(['D','C','H','I','G','F','J','A','E','B']);
     expect(result.counts).toEqual({ OFFER: 5, OFFER_EXCEPTION: 3, CHECK: 1, DO_NOT_OFFER: 1 });
+  });
+  it('labels pending verification separately from unmet prerequisites in R5 and W2', () => {
+    const result = run(subject(7,0,3,{ breakdown: { prerequisiteNotMet: 4 } as LiveSubject['breakdown'] }));
+    expect(result).toMatchObject({ decision: 'CHECK', facts: { eligible: 7, uncertain: 3, blocked: 4 } });
+    const { rows, flags } = primaryExplanation(result,'PENDING','NORMAL',1,1);
+    expect(rows.find(r => r.matched)).toMatchObject({ id: 'R5', title: 'Unqualified students',
+      text: expect.stringContaining('3 marked Unqualified') });
+    expect(flags).toEqual([{ id: 'W2', text: '30% Unqualified · Verify records' }]);
+    expect(JSON.stringify({ rows, flags })).not.toMatch(/\buncertain(?:ty)?\b/i);
   });
   it('keeps warnings informational and compares only definite decisions with live saves', () => {
     const s = run(subject(14,0,6,{ breakdown: { prerequisiteNotMet: 10 } as LiveSubject['breakdown'] }));

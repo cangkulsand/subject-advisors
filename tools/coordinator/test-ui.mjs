@@ -431,6 +431,8 @@ else {
       await dialog.waitFor();
       assert.deepEqual(await dialog.locator('li strong').allInnerTexts(), ['Offer', 'Offer as exception', 'Needs a check', 'Do not offer']);
       await dialog.getByText(/2 semesters of graduation/).waitFor();
+      await dialog.getByText(/skips subjects excluded by an administrator or unavailable this semester/).waitFor();
+      await dialog.getByText('Demand is too low and no exception applies.', { exact: true }).waitFor();
       await dialog.screenshot({ path: shots + 'advice-rules.png' });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
@@ -442,8 +444,12 @@ else {
       assert.equal(await dialog.locator('.ra-warnings li').count(), 4);
       await dialog.locator('summary').last().click();
       await dialog.getByText('W4', { exact: true }).waitFor();
+      await dialog.getByText(/30% of potential students are marked Unqualified/).waitFor();
+      await dialog.getByText('Unqualified students', { exact: true }).click();
+      await dialog.getByText(/students marked Unqualified could meet/).waitFor();
       await dialog.getByRole('button', { name: 'Settings' }).click();
       await dialog.getByText('50% of minimum').waitFor();
+      await dialog.getByText(/available records do not yet confirm eligibility/).waitFor();
       assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
       await dialog.getByRole('button', { name: /Close/ }).click();
       assert.equal(state.adviceHits ?? 0, 0);
@@ -695,7 +701,10 @@ else {
         await panel.getByText('Copied', { exact: true }).waitFor();
         const text = await page.evaluate(() => window.copied);
         assert.match(text, /SECJ1013/);
+        assert.doesNotMatch(text, /SECJ4118|SECD3761/);
         assert.equal(text.includes('R8 Subject priority'), label === 'Copy data with rules');
+        assert.equal(text.includes('Eligible | Unqualified | Near graduation'), label !== 'Copy result');
+        assert.doesNotMatch(text, /\buncertain(?:ty)?\b/i);
         assert.doesNotMatch(text, /^R(?:9|1\d) /m);
         assert.equal(text.startsWith('Code | Decision'), label === 'Copy result');
         assert.doesNotMatch(text, /studentId|clerk|@example|programmeId/i);
@@ -716,6 +725,12 @@ else {
       assert.equal(await panel.locator('.ra-list li').first().getAttribute('data-subject'), 'SECJ1013');
       await first.getByText('1 class of 6').waitFor();
       await first.getByText(/Below break-even/).waitFor();
+      assert.equal(await panel.locator('.ra-list li').count(), 5);
+      assert.equal(await row('SECD3761').count(), 0);
+      assert.equal(await row('SECJ4118').count(), 0);
+      await panel.getByRole('button', { name: 'Do not offer 1', exact: true }).click();
+      assert.deepEqual(await panel.locator('.ra-list li').evaluateAll(items => items.map(el => el.dataset.subject)), ['SECJ1023']);
+      await panel.getByRole('button', { name: 'All 5', exact: true }).click();
       await panel.screenshot({ path: shots + 'rule-results.png', animations: 'disabled', style: '.admin-topbar { visibility: hidden }' });
       await panel.getByRole('button', { name: 'Exception 1' }).click();
       assert.equal(await panel.locator('.ra-list li').count(), 1);
@@ -806,6 +821,9 @@ else {
       await panel.locator('.ra-why').first().click();
       const trace = page.getByRole('dialog');
       assert.ok(await trace.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await trace.getByText('Unqualified', { exact: true }).waitFor();
+      await trace.getByText(/available records do not yet confirm eligibility/).waitFor();
+      await trace.screenshot({ path: shots + 'unqualified-mobile.png' });
       const opener = trace.getByRole('button', { name: 'All rules' });
       const before = page.url();
       await opener.click();
@@ -1095,7 +1113,7 @@ else {
       await page.goto(base + forecastUrl); await forecastReady(page);
       const subjects = page.getByRole('region', { name: 'Subjects table', exact: true });
       const icon = subjects.getByRole('button', { name: 'About Eligible to take' });
-      const tip = page.getByRole('tooltip').filter({ hasText: 'This is the number you decide on' });
+      const tip = page.getByRole('tooltip').filter({ hasText: 'Students marked Unqualified are excluded from this count pending verification' });
       assert.equal(await tip.isVisible(), false, 'hidden until hover');
       await icon.hover(); await tip.waitFor();
       assert.ok((await tip.innerText()).startsWith('Eligible to take'), 'popover has a title');
@@ -1174,7 +1192,10 @@ else {
       await filters.getByRole('button', { name: 'Near graduation' }).click(); assert.equal(await rows.count(), 4);
       await filters.getByRole('button', { name: /^Not counted\b/ }).click(); assert.equal(await rows.count(), 8);
       const texts = (await rows.allInnerTexts()).join('|');
-      for (const label of ['Already passed', 'Prerequisite not met', 'Not offered this semester', 'Passed after a repeat attempt', 'Records incomplete', 'Academic history incomplete']) assert.ok(texts.includes(label), label);
+      assert.equal(await rows.filter({ hasText: 'Unqualified' }).count(), 3);
+      assert.equal(await rows.filter({ hasText: 'Prerequisite not met' }).filter({ hasText: 'Unqualified' }).count(), 0);
+      await dialog.screenshot({ path: shots + 'unqualified-students.png' });
+      for (const label of ['Already passed', 'Prerequisite not met', 'Not offered this semester', 'Passed after a repeat attempt', 'Unqualified', 'Eligibility pending verification', 'Academic history incomplete']) assert.ok(texts.includes(label), label);
       await filters.getByRole('button', { name: /^Counted\b/ }).click();
       const search = dialog.getByLabel('Search students');
       await search.fill('a22ec010'); assert.equal(await rows.count(), 1);

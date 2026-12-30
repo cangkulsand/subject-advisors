@@ -9,7 +9,7 @@ const groups = [
   { id: 'R2', title: 'Demand and class requirements', steps: ['R3', 'R4', 'R5'] },
   { id: 'R3', title: 'Minimum enrolment', steps: ['R6'] },
   { id: 'R4', title: 'Graduation exception', steps: ['R7'] },
-  { id: 'R5', title: 'Uncertain demand', steps: ['R8'] },
+  { id: 'R5', title: 'Unqualified students', steps: ['R8'] },
   { id: 'R6', title: 'Other exceptions and shortfalls', steps: ['R9', 'R10', 'R11'] },
   { id: 'R7', title: 'Class numbers and sizes', steps: ['R12', 'R13', 'R14', 'R15'] },
   { id: 'R8', title: 'Subject priority', steps: ['R16'] },
@@ -19,7 +19,7 @@ export const primaryRules = groups.map(group => ({
   ...group, description: group.steps.map(step => catalogue[step]).join(' '),
 }));
 export const warningIds = stageIds[4];
-export const ruleGuide = 'The first match in R1–R6 decides the recommendation. R7 plans classes and R8 ranks subjects.';
+export const ruleGuide = 'After the availability check (R1), the first match in R2–R6 decides the recommendation. R7 plans classes and R8 ranks subjects.';
 
 export function displayId(step?: string) {
   return primaryRules.find(rule => rule.steps.some(id => id === step))?.id ?? warningIds.find(id => id === step);

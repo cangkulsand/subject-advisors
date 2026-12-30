@@ -16,7 +16,7 @@ import { SUBJECT_REQUESTS_COORDINATOR_VISIBLE } from '../subject-requests/visibi
 import { SubjectStudentsDialog, type StudentListCache } from './SubjectStudentsDialog';
 import { HELP, Help } from './coordinator-help';
 import type { ClassType, ForecastContext, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
-import type { LiveForecast, LiveSubject } from '../../../../../packages/shared/src/forecasting/live';
+import { inDemandForecast, type LiveForecast, type LiveSubject } from '../../../../../packages/shared/src/forecasting/live';
 import type { MoveImpact, OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionSet, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import {
   effectiveOfferingGroup, formatDecisionAuditChange, isCoreSubjectCategory, MAX_OFFERING_GROUP, offeringGroupLabel, summarizeOfferingGroups,
@@ -47,7 +47,7 @@ export function buildRows(
   maxSubjects = DEFAULT_MAX_GROUPS,
 ): SubjectRow[] {
   const decided = new Map(decisions.map(decision => [decision.subjectId, decision]));
-  const rows: SubjectRow[] = forecast.subjects.filter(subject => !subject.excluded && !subject.semesterTypeExcluded).map(subject => {
+  const rows: SubjectRow[] = forecast.subjects.filter(inDemandForecast).map(subject => {
     const decision = decided.get(subject.subjectId);
     const status = decision?.status ?? 'PENDING';
     const group: OfferingGroup = status === 'APPROVED' ? (decision?.group ?? null) : null;
