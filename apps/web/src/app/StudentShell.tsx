@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LogoutButton } from '../features/auth';
 import { AppLink } from './navigation';
 import type { StudentArea } from './StudentRoutes';
@@ -15,6 +15,7 @@ const allLinks = [
   { area: 'requests', href: '/student/subject-requests', label: 'Subject requests', icon: 'request' },
   { area: 'plan', href: '/student/plan', label: 'Plan', icon: 'plan' },
   { area: 'pathway', href: '/student/pathway', label: 'Pathway', icon: 'pathway' },
+  { area: 'calculators', href: '/student/calculators', label: 'Calculators', icon: 'calculator' },
   { area: 'graduation', href: '/student/graduation', label: 'Graduation', icon: 'graduation' },
   { area: 'profile', href: '/student/profile', label: 'Profile', icon: 'user' },
 ] as const;
@@ -28,6 +29,7 @@ function Icon({ name }: { name: string }) {
     calendar: <><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16M8 14h3m2 3h3"/></>,
     plan: <><path d="M4 6h10M4 12h7M4 18h12"/><path d="m16 9 4 3-4 3"/></>,
     recommend: <><path d="m12 3 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></>,
+    calculator: <><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 7h8M8 12h.5m3.5 0h.5m3.5 0h.5M8 17h.5m3.5 0h.5m3.5 0h.5"/></>,
     graduation: <><path d="m3 9 9-4.5L21 9l-9 4.5z"/><path d="M7 11v4.5c1.5 1.3 3.2 2 5 2s3.5-.7 5-2V11M21 9v5"/></>,
     request: <><path d="M5 4h14v12H9l-4 4z"/><path d="M12 7v6M9 10h6"/></>,
     pathway: <><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></>,

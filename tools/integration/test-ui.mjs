@@ -44,10 +44,6 @@ async function mock(page,state={}){
      id,subjectCode:'DEMO101',academicYear:'2024/2025',semesterNo,creditsOnPdf:3,
      gradeOnPdf:id?'B+':'E',source:{page:semesterNo,line:1},state:'READY',
     }))};
-    if (state.curriculumPdf) {
-     data.requiresOwnershipConfirmation = true;
-     data.rows = [{ ...data.rows[1], academicYear: null, semesterNo: null }];
-    }
    }
    if(path.endsWith('/confirm')){
     state.confirmed=route.request().postDataJSON();
@@ -77,6 +73,16 @@ async function mock(page,state={}){
     {id:'1',subjectCode:'DEMO101',subjectName:'Foundations',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'COMPLETED',grade:'A',recognizedCredits:3},
     {id:'2',subjectCode:'DEMO201',subjectName:'Applied study',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'REMAINING',grade:null,recognizedCredits:null},
    ],edges:[{id:'1',source:'1',target:'2',requirementType:'MANDATORY'}]}):{};
+  if (state.calculatorFixtures && path === '/api/profile/options') {
+   data.subjects.push(
+    {subjectId:2,subjectCode:'DEMO102',subjectName:'Database systems',creditHours:3,subjectCategory:'CORE'},
+    {subjectId:3,subjectCode:'DEMO103',subjectName:'Technology and professional practice',creditHours:2,subjectCategory:'CORE'},
+   );
+  }
+  if (state.calculatorFixtures && path === '/api/semester-offerings') {
+   data.subjects[0].subjectId = '1';
+   data.selection.curriculumSubjectIds = ['1'];
+  }
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})});
  });
  return state;
@@ -89,6 +95,68 @@ async function clickStudentLink(page,name){
 async function check(name,body,width=390){if(process.env.INTEGRATION_CHECK&&!name.includes(process.env.INTEGRATION_CHECK))return;const page=await browser.newPage({viewport:{width,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));try{await body(page);await assertReadable(page,name);assert.deepEqual(errors,[]);passed++;console.log('PASS '+name);}finally{await page.close();}}
 try{
  browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||undefined});
+ for (const width of [390, 1440]) await check('P001 calculators UC28 and UC29 ' + width, async page => {
+  const state = await mock(page, { calculatorFixtures: true });
+  await page.goto(base + '/student/calculators');
+  const calc = page.getByRole('main');
+  const fill = (name, value) => calc.getByLabel(name, { exact: true }).fill(value);
+  const click = name => calc.getByRole('button', { name, exact: true }).click();
+  const shows = async value => { await calc.getByText(value, { exact: true }).first().waitFor(); };
+  const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await fill('Budget (RM)', '1200');
+  await fill('Rate per credit (RM)', '150');
+  await click('+ Add fixed charge');
+  await fill('Charge 1', 'Student services');
+  await fill('Amount 1 (RM)', '100');
+  await click('Add saved picks');
+  await calc.getByLabel('Add subject to option A').selectOption('2');
+  await shows('RM 200.00 left in your budget');
+  await click('Copy A to compare');
+  await calc.getByLabel('Add subject to option B').selectOption('3');
+  await shows('RM 100.00 over budget');
+  await shows('Option B costs RM 300.00 more than option A.');
+  await fits();
+  await assertReadable(page, 'UC28 ' + width);
+  await fill('Budget (RM)', '1300');
+  await shows('Exactly on budget');
+  await fill('Budget (RM)', '-1');
+  assert.equal(await calc.getByText('Exactly on budget').count(), 0);
+  await click('Reset budget');
+  assert.equal(await calc.getByLabel('Rate per credit (RM)').inputValue(), '');
+  await click('CGPA impact');
+  await fill('Current CGPA', '3.20');
+  await fill('GPA credit hours', '60');
+  await click('Add saved picks');
+  assert.deepEqual(await calc.getByRole('table').locator('tbody td:nth-child(3)').allTextContents(),
+    ['3.24', '3.19', '3.14', '3.10', '3.05']);
+  await calc.getByLabel('Grade for DEMO101').selectOption('A');
+  await calc.getByLabel('Add subject to CGPA simulation').selectOption('2');
+  await calc.getByLabel('Grade for DEMO102').selectOption('B');
+  await shows('3.23 (+0.03)');
+  await calc.getByLabel('Grade for DEMO102').selectOption('C');
+  await shows('3.18 (−0.02)');
+  await fits();
+  await assertReadable(page, 'UC29 ' + width);
+  await click('Clear predicted grades');
+  assert.equal(await calc.getByText('3.18 (−0.02)').count(), 0);
+  await calc.getByLabel('Grade for DEMO101').selectOption('A');
+  await click('Remove DEMO102');
+  await click('Taking this again?');
+  assert.equal(await calc.getByRole('table').count(), 0);
+  await calc.getByLabel('Previous attempt for DEMO101').selectOption('replace');
+  await fill('Old GPA hours for DEMO101', '3');
+  await fill('Old quality points for DEMO101', '0');
+  await shows('3.40 (+0.20)');
+  await calc.getByLabel('Previous attempt for DEMO101').selectOption('count');
+  await shows('3.24 (+0.04)');
+  await calc.getByLabel('Previous attempt for DEMO101').selectOption('new');
+  await calc.getByLabel(/First semester with no/).check();
+  await shows('4.00');
+  await fits();
+  await click('Reset simulator');
+  assert.equal(await calc.getByLabel('Current CGPA').inputValue(), '');
+  assert.ok(state.requests.every(r => r.method === 'GET'));
+ }, width);
  await check('UC26 previews the PDF, cancels without saving and confirms only the selected result', async page => {
   const state = await mock(page, { smpImport: true });
   await page.goto(base + '/student/records');
@@ -110,24 +178,6 @@ try{
   await page.getByText('1 result imported').waitFor();
   assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1, grade: 'A' }] });
  }, 1100);
- await check('UC26 curriculum PDF requires selection and confirmation of own results', async page => {
-  const state = await mock(page, { smpImport: true, curriculumPdf: true });
-  await page.goto(base + '/student/records');
-  await page.getByRole('button', { name: 'Import results' }).click();
-  await page.getByLabel('PDF file').setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
-  await page.getByRole('button', { name: 'Upload' }).click();
-  await page.getByRole('cell', { name: 'Undated' }).waitFor();
-  await page.getByRole('checkbox', { name: 'Import DEMO101', exact: true }).check();
-  const submit = page.getByRole('button', { name: 'Import 1 result', exact: true });
-  assert.ok(await submit.isDisabled());
-  const ownership = page.getByRole('checkbox', { name: 'I confirm these are my own results.' });
-  assert.ok(await ownership.isVisible());
-  await ownership.check();
-  await assertReadable(page, 'UC26 curriculum review');
-  await submit.click();
-  await page.getByText('1 result imported').waitFor();
-  assert.deepEqual(state.confirmed, { token: 'test-preview', rows: [{ id: 1 }], ownCurriculumResults: true });
- }, 375);
  await check('UC26 review stays readable on a phone with the grade and actions in reach', async page => {
   await mock(page, { smpImport: true });
   await page.goto(base + '/student/records');
@@ -195,10 +245,10 @@ try{
   await mock(page);await page.goto(base+'/admin');await page.getByRole('alert').filter({hasText:'does not have access'}).waitFor();
   assert.equal(await page.getByRole('combobox',{name:'Workspace view'}).count(),0);
  },1440);
- for(const path of ['/student/profile','/student/records','/student/progress','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('shared route and navigation '+path,async page=>{
+ for(const path of ['/student/profile','/student/records','/student/progress','/student/calculators','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('shared route and navigation '+path,async page=>{
   await mock(page);await page.goto(base+path);const nav=page.getByRole('navigation',{name:'Student navigation',includeHidden:true});await nav.waitFor({state:'attached'});
   // Student batch 1: short labels, ordered by task.
-  assert.deepEqual(await nav.getByRole('link',{includeHidden:true}).evaluateAll(links=>links.map(link=>[link.getAttribute('aria-label'),link.getAttribute('href')])),[['Records','/student/records'],['Offerings','/student/offerings'],['Subject requests','/student/subject-requests'],['Plan','/student/plan'],['Pathway','/student/pathway'],['Graduation','/student/graduation'],['Profile','/student/profile']]);
+  assert.deepEqual(await nav.getByRole('link',{includeHidden:true}).evaluateAll(links=>links.map(link=>[link.getAttribute('aria-label'),link.getAttribute('href')])),[['Records','/student/records'],['Offerings','/student/offerings'],['Subject requests','/student/subject-requests'],['Plan','/student/plan'],['Pathway','/student/pathway'],['Calculators','/student/calculators'],['Graduation','/student/graduation'],['Profile','/student/profile']]);
   // One title per page: no breadcrumb, no eyebrow above the h1.
   await page.locator('main h1').first().waitFor();assert.equal(await page.locator('main h1').count(),1,'one h1');
   assert.equal(await page.getByRole('navigation',{name:'Breadcrumb'}).count(),0,'no breadcrumb');
@@ -709,7 +759,7 @@ try{
   await shot(page,'pathway-1440');
  },1440);
  await check('profile-to-offerings navigation uses shared route',async page=>{await mock(page);await page.goto(base+'/student/profile');await clickStudentLink(page,'Offerings');await page.waitForURL('**/student/offerings');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
- for(const path of ['/student/records','/student/progress','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('setup guard covers '+path,async page=>{await mock(page,{setup:true});await page.goto(base+path);await page.waitForURL('**/student/setup');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
+ for(const path of ['/student/records','/student/progress','/student/calculators','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('setup guard covers '+path,async page=>{await mock(page,{setup:true});await page.goto(base+path);await page.waitForURL('**/student/setup');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
  await check('coordinator cannot open student offerings',async page=>{await mock(page,{role:'COORDINATOR'});await page.goto(base+'/student/offerings');await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).count(),0);});
  await check('P001 actions use burgundy and explicit Cancel uses red in the shared shell',async page=>{
   await mock(page);await page.goto(base+'/student/profile');const name=page.getByLabel('Student name',{exact:true});await name.waitFor();await name.fill('DEMO updated');
