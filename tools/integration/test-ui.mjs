@@ -65,6 +65,7 @@ async function mock(page,state={}){
   if(path==='/api/graduation-check'||path==='/api/graduation-check/confirmations'){
    if(route.request().method()==='PUT'){const body=route.request().postDataJSON();(state.graduationPuts??=[]).push(body);if(state.graduationSaveFail){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'GRADUATION_UNAVAILABLE',message:'Could not save your confirmations.'}})});return;}const at='2026-11-15T02:00:00.000Z',prev=state.graduation??gradFixture,fc=body.feesCleared?(prev.feesClearedConfirmedAt??at):null,mc=body.muet?(prev.muetConfirmedAt??at):null,missing=[];if(prev.requiredCredits===null)missing.push('The programme credit requirement is not configured.');else if(!prev.creditsMet)missing.push((prev.requiredCredits-prev.earnedCredits)+' more credits needed.');if(!fc)missing.push('Confirm you have no outstanding fees.');if(!mc)missing.push('Confirm you have your MUET certificate.');state.graduation={...prev,feesClearedConfirmedAt:fc,muetConfirmedAt:mc,missing,status:prev.requiredCredits===null?'CANNOT_ASSESS':missing.length===0?'ELIGIBLE':'NOT_YET_ELIGIBLE'};}
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data:state.graduation??gradFixture})});return;}
+  if(path==='/api/academic-records'&&state.recordsFail){await route.fulfill({status:503,json:{error:{code:'UNAVAILABLE',message:'Please retry later.'}}});return;}
   if(path==='/api/semester-offerings'&&state.offeringsFail){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'UNAVAILABLE',message:'Please retry later.'}})});return;}
   if(path==='/api/me')state.accountReads=(state.accountReads??0)+1;
   if(path==='/api/profile'&&route.request().method()==='PUT')state.setup=false;
@@ -77,6 +78,16 @@ async function mock(page,state={}){
     {id:'1',subjectCode:'DEMO101',subjectName:'Foundations',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'COMPLETED',grade:'A',recognizedCredits:3},
     {id:'2',subjectCode:'DEMO201',subjectName:'Applied study',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'REMAINING',grade:null,recognizedCredits:null},
    ],edges:[{id:'1',source:'1',target:'2',requirementType:'MANDATORY'}]}):{};
+  if (state.calculatorFixtures && path === '/api/profile/options') {
+   data.subjects.push(
+    {subjectId:2,subjectCode:'DEMO102',subjectName:'Database systems',creditHours:3,subjectCategory:'CORE'},
+    {subjectId:3,subjectCode:'DEMO103',subjectName:'Technology and professional practice',creditHours:2,subjectCategory:'CORE'},
+   );
+  }
+  if (state.calculatorFixtures && path === '/api/semester-offerings') {
+   data.subjects[0].subjectId = '1';
+   data.selection.curriculumSubjectIds = ['1'];
+  }
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})});
  });
  return state;
@@ -87,8 +98,148 @@ async function clickStudentLink(page,name){
  await nav.getByRole('link',{name,exact:true}).click();
 }
 async function check(name,body,width=390){if(process.env.INTEGRATION_CHECK&&!name.includes(process.env.INTEGRATION_CHECK))return;const page=await browser.newPage({viewport:{width,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));try{await body(page);await assertReadable(page,name);assert.deepEqual(errors,[]);passed++;console.log('PASS '+name);}finally{await page.close();}}
+const shots=process.env.PROGRESS_SHOTS;
 try{
  browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||undefined});
+ for (const width of [320, 390, 768, 1440]) await check('P001 calculators UC28 and UC29 ' + width, async page => {
+  page.setDefaultTimeout(6000);
+  const state = await mock(page, { calculatorFixtures: true });
+  await page.goto(base + '/student/calculators');
+  const calc = page.locator('.s4-calc');
+  const fill = (name, value) => calc.getByLabel(name, { exact: true }).fill(value);
+  const click = name => calc.getByRole('button', { name, exact: true }).click();
+  const summary = calc.locator('.calc-summary:visible');
+  const shows = value => calc.getByText(value, { exact: true }).filter({visible:true}).first().waitFor();
+  const add = async (where, query) => {
+    await click('Add subject to ' + where);
+    const search = page.getByRole('searchbox', { name: 'Search subjects' });
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    await search.fill('no matches');
+    await shows('No matching subjects. Try another name or code.');
+    await search.fill(query);
+    await assertReadable(page, 'Calculator picker ' + width);
+    await search.press('Enter');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  };
+  const checkScreen = async name => {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const box = await summary.boundingBox();
+    assert.ok(box.y >= 70 && box.y + box.height <= 844, 'Summary visible at end of list');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await assertReadable(page, name + width);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(page, name + '-' + width);
+  };
+  const confirmReset = async name => {
+    await click('Reset ' + name);
+    await page.getByRole('dialog').getByRole('button', {name:'Reset',exact:true}).click();
+  };
+  await fill('Budget (RM)', '1200');
+  await fill('Rate per credit (RM)', '150');
+  await click('+ Add fixed charge');
+  assert.ok(await calc.getByLabel('Charge 1', {exact:true}).evaluate(el => el === document.activeElement));
+  await fill('Charge 1', 'Student services');
+  await fill('Amount 1 (RM)', '100');
+  await click('Use saved offerings');
+  await click('Add subject to option A');
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await add('option A','database');
+  await shows('RM 200.00 left in your budget');
+  await checkScreen('budget');
+  await click('Compare options');
+  await add('option B','demo103');
+  await shows('RM 100.00 over budget');
+  assert.deepEqual(await summary.locator('dd').allTextContents(), ['RM 1,000.00', 'RM 1,300.00', 'RM 300.00']);
+  await checkScreen('compare');
+  await click('Hide comparison');
+  await click('Show comparison');
+  await shows('RM 100.00 over budget');
+  await fill('Budget (RM)', '1300');
+  await shows('Exactly on budget');
+  await fill('Budget (RM)', '-1');
+  assert.equal(await calc.getByText('Exactly on budget').count(), 0);
+  assert.equal(await calc.locator('.calc-error:visible').count(), 1);
+  await click('Reset budget');
+  await click('Cancel');
+  assert.equal(await calc.getByLabel('Rate per credit (RM)').inputValue(), '150');
+  await confirmReset('budget');
+  assert.equal(await calc.getByLabel('Rate per credit (RM)').inputValue(), '');
+  await click('CGPA impact');
+  await fill('Current CGPA', '3.20');
+  await fill('GPA credit hours', '60');
+  await click('Use saved offerings');
+  assert.deepEqual(await calc.getByRole('table').locator('tbody td:nth-child(3)').allTextContents(),
+    ['3.24', '3.19', '3.14', '3.10', '3.05']);
+  const grade = (code, value) => calc.getByLabel('Grade for ' + code).selectOption(value);
+  await grade('DEMO101','A');
+  await add('CGPA simulation','DEMO102');
+  await grade('DEMO102','B');
+  assert.deepEqual(await summary.locator('dd').allTextContents(), ['3.20','3.23','+0.03']);
+  await grade('DEMO102','C');
+  assert.deepEqual(await summary.locator('dd').allTextContents(), ['3.20','3.18','−0.02']);
+  await grade('DEMO101','B');
+  assert.equal(await calc.getByLabel('Compare one subject').inputValue(), '1');
+  await grade('DEMO101','A');
+  await click('Semester budget');
+  await click('CGPA impact');
+  await checkScreen('cgpa');
+  await fill('Current CGPA','5');
+  assert.equal(await calc.getByText(/Enter your current CGPA/).count(), 1);
+  assert.equal(await calc.getByRole('table').count(), 0);
+  await fill('Current CGPA','3.20');
+  await calc.getByText('Advanced settings', { exact: true }).click();
+  await fill('Quality points (optional)', '192');
+  await fill('A points','3');
+  assert.equal(await calc.getByText(/Use decreasing grade points/).count(), 1);
+  await fill('A points','4');
+  await calc.getByText('Advanced settings', { exact: true }).click();
+  await click('Clear predicted grades');
+  assert.equal(await summary.locator('dd').nth(1).textContent(), '—');
+  await grade('DEMO101','A');
+  await click('Remove DEMO102');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove DEMO101');
+  await click('Taking this again? DEMO101');
+  assert.equal(await calc.getByRole('table').count(), 0);
+  const treatment = calc.getByLabel('Previous attempt for DEMO101');
+  await treatment.selectOption('replace');
+  await fill('Old GPA hours for DEMO101', '3');
+  await fill('Old quality points for DEMO101', '0');
+  assert.deepEqual(await summary.locator('dd').allTextContents(), ['3.20','3.40','+0.20']);
+  await treatment.selectOption('count');
+  assert.deepEqual(await summary.locator('dd').allTextContents(), ['3.20','3.24','+0.04']);
+  await treatment.selectOption('new');
+  await calc.getByLabel(/First semester with no/).check();
+  assert.equal(await summary.locator('dd').nth(1).textContent(), '4.00');
+  await confirmReset('simulator');
+  assert.equal(await calc.getByLabel('Current CGPA').inputValue(), '');
+  assert.ok(state.requests.every(r => r.method === 'GET'));
+ }, width);
+ await check('P001 calculators recover records independently and keep a manual budget in dark mode', async page => {
+  const state = await mock(page, { calculatorFixtures:true, offeringsFail:true, recordsFail:true });
+  await page.goto(base + '/student/calculators');
+  await page.getByRole('button',{name:'Switch to dark mode',exact:true}).click();
+  await page.getByText(/Saved offerings unavailable/).first().waitFor();
+  await page.getByLabel('Budget (RM)').fill('1500');
+  await page.getByLabel('Rate per credit (RM)').fill('100');
+  await page.getByRole('button',{name:'Add subject to option A'}).click();
+  await page.getByRole('searchbox').fill('DEMO102');
+  await page.getByRole('dialog').getByText('Database systems').click();
+  await page.getByText('RM 1,200.00 left in your budget').waitFor();
+  await shotTop(page,'budget-dark');
+  state.offeringsFail=false;
+  await page.getByRole('button',{name:'Retry saved offerings'}).click();
+  await page.getByRole('button',{name:'Use saved offerings'}).waitFor();
+  await page.getByText('RM 1,200.00 left in your budget').waitFor();
+  await page.getByRole('button',{name:'CGPA impact'}).click();
+  await page.getByText(/Unable to check previous attempts/).waitFor();
+  state.recordsFail=false;
+  await page.getByRole('button',{name:'Try again'}).click();
+  await page.getByLabel('Current CGPA').waitFor();
+  await page.getByRole('button',{name:'Semester budget'}).click();
+  await page.getByText('RM 1,200.00 left in your budget').waitFor();
+  assert.ok(state.requests.every(r=>r.method==='GET'));
+ },1440);
  await check('UC26 previews the PDF, cancels without saving and confirms only the selected result', async page => {
   const state = await mock(page, { smpImport: true });
   await page.goto(base + '/student/records');
@@ -195,10 +346,10 @@ try{
   await mock(page);await page.goto(base+'/admin');await page.getByRole('alert').filter({hasText:'does not have access'}).waitFor();
   assert.equal(await page.getByRole('combobox',{name:'Workspace view'}).count(),0);
  },1440);
- for(const path of ['/student/profile','/student/records','/student/progress','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('shared route and navigation '+path,async page=>{
+ for(const path of ['/student/profile','/student/records','/student/progress','/student/calculators','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('shared route and navigation '+path,async page=>{
   await mock(page);await page.goto(base+path);const nav=page.getByRole('navigation',{name:'Student navigation',includeHidden:true});await nav.waitFor({state:'attached'});
   // Student batch 1: short labels, ordered by task.
-  assert.deepEqual(await nav.getByRole('link',{includeHidden:true}).evaluateAll(links=>links.map(link=>[link.getAttribute('aria-label'),link.getAttribute('href')])),[['Records','/student/records'],['Offerings','/student/offerings'],['Subject requests','/student/subject-requests'],['Plan','/student/plan'],['Pathway','/student/pathway'],['Graduation','/student/graduation'],['Profile','/student/profile']]);
+  assert.deepEqual(await nav.getByRole('link',{includeHidden:true}).evaluateAll(links=>links.map(link=>[link.getAttribute('aria-label'),link.getAttribute('href')])),[['Records','/student/records'],['Offerings','/student/offerings'],['Subject requests','/student/subject-requests'],['Plan','/student/plan'],['Pathway','/student/pathway'],['Calculators','/student/calculators'],['Graduation','/student/graduation'],['Profile','/student/profile']]);
   // One title per page: no breadcrumb, no eyebrow above the h1.
   await page.locator('main h1').first().waitFor();assert.equal(await page.locator('main h1').count(),1,'one h1');
   assert.equal(await page.getByRole('navigation',{name:'Breadcrumb'}).count(),0,'no breadcrumb');
@@ -207,7 +358,7 @@ try{
   if(installed)assert.equal(await page.getByText('This page is not available yet. Please try again when the service is enabled.',{exact:true}).count(),0);
  });
 
- const shots=process.env.PROGRESS_SHOTS;
+
  async function progressPage(page,state){await mock(page,state);await page.goto(base+'/student/progress');await page.getByText('Credit completion: 33%',{exact:true}).waitFor();}
  async function shot(page,name){if(!shots)return;const {mkdirSync}=await import('node:fs');mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/'+name+'.png',fullPage:true});}
  async function shotTop(page,name){if(!shots)return;await page.evaluate(()=>window.scrollTo(0,0));const {mkdirSync}=await import('node:fs');mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/'+name+'.png',fullPage:false});}
@@ -709,7 +860,7 @@ try{
   await shot(page,'pathway-1440');
  },1440);
  await check('profile-to-offerings navigation uses shared route',async page=>{await mock(page);await page.goto(base+'/student/profile');await clickStudentLink(page,'Offerings');await page.waitForURL('**/student/offerings');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
- for(const path of ['/student/records','/student/progress','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('setup guard covers '+path,async page=>{await mock(page,{setup:true});await page.goto(base+path);await page.waitForURL('**/student/setup');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
+ for(const path of ['/student/records','/student/progress','/student/calculators','/student/graduation','/student/plan','/student/offerings','/student/recommendations','/student/pathway'])await check('setup guard covers '+path,async page=>{await mock(page,{setup:true});await page.goto(base+path);await page.waitForURL('**/student/setup');await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).waitFor({state:'attached'});});
  await check('coordinator cannot open student offerings',async page=>{await mock(page,{role:'COORDINATOR'});await page.goto(base+'/student/offerings');await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('navigation',{name:'Student navigation',includeHidden:true}).count(),0);});
  await check('P001 actions use burgundy and explicit Cancel uses red in the shared shell',async page=>{
   await mock(page);await page.goto(base+'/student/profile');const name=page.getByLabel('Student name',{exact:true});await name.waitFor();await name.fill('DEMO updated');
