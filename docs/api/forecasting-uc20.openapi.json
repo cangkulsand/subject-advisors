@@ -745,6 +745,150 @@
         }
       }
     },
+    "/api/coordinator/offering-decisions/group-preview": {
+      "post": {
+        "tags": [
+          "Offering decisions"
+        ],
+        "operationId": "previewSmartGroups",
+        "summary": "Preview groups for selected subjects",
+        "description": "Use empty subjectIds and pins to load choices. Select only eligible pending subjects or unregistered approvals missing a valid group. Existing placements remain locked. Pins must belong to the selection. Available while planning and open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartGroupDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Read-only scoped preview without student identifiers",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SmartGroupPreview"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ScopeNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/DecisionConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/coordinator/offering-decisions/group-apply": {
+      "post": {
+        "tags": [
+          "Offering decisions"
+        ],
+        "operationId": "applySmartGroups",
+        "summary": "Confirm a reviewed batch of group changes",
+        "description": "Submit the original selection and pins with the revision and exact ordered changes. Rechecks the next Normal semester, assignments, registrations and catalogue. A stale batch returns 409 and writes nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartGroupApply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved and audited changes",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "applied"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "applied": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ScopeNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/DecisionConflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/api/coordinator/offering-decisions": {
       "get": {
         "tags": [
@@ -2778,6 +2922,315 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ForecastRunList"
+          }
+        }
+      },
+      "SmartGroupDraft": {
+        "type": "object",
+        "required": [
+          "scope",
+          "subjectIds",
+          "pins"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/DecisionScope"
+          },
+          "subjectIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Int32Id"
+            },
+            "uniqueItems": true,
+            "maxItems": 128
+          },
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subjectId",
+                "group"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subjectId": {
+                  "$ref": "#/components/schemas/Int32Id"
+                },
+                "group": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9
+                }
+              }
+            },
+            "maxItems": 128
+          }
+        }
+      },
+      "SmartGroupApply": {
+        "type": "object",
+        "required": [
+          "scope",
+          "subjectIds",
+          "pins",
+          "revision",
+          "changes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/DecisionScope"
+          },
+          "subjectIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Int32Id"
+            },
+            "uniqueItems": true,
+            "maxItems": 128,
+            "minItems": 1
+          },
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subjectId",
+                "group"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subjectId": {
+                  "$ref": "#/components/schemas/Int32Id"
+                },
+                "group": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9
+                }
+              }
+            },
+            "maxItems": 128
+          },
+          "revision": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subjectId",
+                "group",
+                "expectedStatus"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subjectId": {
+                  "$ref": "#/components/schemas/Int32Id"
+                },
+                "group": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9
+                },
+                "expectedStatus": {
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "APPROVED"
+                  ]
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 128
+          }
+        }
+      },
+      "SmartGroupPreview": {
+        "type": "object",
+        "required": [
+          "revision",
+          "maxGroups",
+          "hasOverlapData",
+          "rows",
+          "choices",
+          "locked",
+          "changes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "maxGroups": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
+          },
+          "hasOverlapData": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subjectId",
+                "subjectCode",
+                "status",
+                "effectiveGroup",
+                "subjectCategory",
+                "isCore"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subjectId": {
+                  "$ref": "#/components/schemas/Int32Id"
+                },
+                "subjectCode": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "APPROVED",
+                    "REMOVED"
+                  ]
+                },
+                "effectiveGroup": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "NONE",
+                        null
+                      ],
+                      "nullable": true
+                    }
+                  ]
+                },
+                "subjectCategory": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "isCore": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subjectId",
+                "subjectCode",
+                "subjectName",
+                "eligible",
+                "status",
+                "decision"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subjectId": {
+                  "$ref": "#/components/schemas/Int32Id"
+                },
+                "subjectCode": {
+                  "type": "string"
+                },
+                "subjectName": {
+                  "type": "string"
+                },
+                "eligible": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "APPROVED"
+                  ]
+                },
+                "decision": {
+                  "type": "string",
+                  "enum": [
+                    "OFFER",
+                    "CHECK",
+                    "OFFER_EXCEPTION",
+                    "DO_NOT_OFFER"
+                  ]
+                }
+              }
+            }
+          },
+          "locked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subjectCode",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subjectCode": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subjectId",
+                "group",
+                "expectedStatus",
+                "explanation",
+                "extraOverlap"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "subjectId": {
+                  "$ref": "#/components/schemas/Int32Id"
+                },
+                "group": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9
+                },
+                "expectedStatus": {
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "APPROVED"
+                  ]
+                },
+                "explanation": {
+                  "type": "string"
+                },
+                "extraOverlap": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
           }
         }
       },

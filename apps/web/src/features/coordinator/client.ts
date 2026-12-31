@@ -1,3 +1,4 @@
+import type { GroupApply, GroupDraft, GroupPreview } from '../../../../../packages/shared/src/forecasting/smart-groups';
 import { catalogue, decisions, stageIds, type RuleAdvice } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { viewAsHeaders } from '../auth/view-as-header';
 import { accountSessionStamp, clearAccountCache } from '../auth/account-cache';
@@ -31,6 +32,8 @@ export interface MutationResult { receipt: OperationReceipt; revision: string; c
 export interface PageQuery { limit?: number; cursor?: string }
 
 export interface CoordinatorClient {
+  previewGroups(draft: GroupDraft, signal: AbortSignal): Promise<GroupPreview>;
+  applyGroups(draft: GroupApply): Promise<void>;
   context(programmeId?: number, signal?: AbortSignal): Promise<ForecastContext>;
   template(format?: 'native' | 'coordinator', signal?: AbortSignal): Promise<{ filename: string; text: string }>;
   uploadImport(input: UploadInput, signal?: AbortSignal): Promise<UploadOutcome>;
@@ -326,6 +329,19 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     getOfferingAdvice: async (scope, signal) => offeringAdvice((await request(prefix + 'forecast-live/advice' + liveQuery(scope), { method: 'GET' }, signal)).data, scope),
     getLiveSubjectStudents: async (scope, subjectId, signal) => liveSubjectStudents((await request(prefix + 'forecast-live/subjects/' + subjectId + '/students' + liveQuery(scope), { method: 'GET' }, signal)).data),
     getDecisions: async (scope, signal) => decisionSet((await request(prefix + 'offering-decisions' + scopeQuery(scope), { method: 'GET' }, signal)).data),
+    previewGroups: async (draft, signal) => {
+      const { data } = await request(prefix + 'offering-decisions/group-preview', {
+        method: 'POST', headers: jsonHeaders(), body: json({ ...draft, scope: plainScope(draft.scope) }),
+      }, signal);
+      requireKeys(data, ['maxGroups'], ['revision'], ['choices', 'rows', 'changes', 'locked']);
+      return data as GroupPreview;
+    },
+    applyGroups: async draft => {
+      const { data } = await request(prefix + 'offering-decisions/group-apply', {
+        method: 'POST', headers: jsonHeaders(), body: json({ ...draft, scope: plainScope(draft.scope) }),
+      });
+      if (object(data).applied !== draft.changes.length) invalid();
+    },
     decide: async input => {
       const body: DecideOfferingRequest = {
         scope: plainScope(input.scope), subjectId: input.subjectId, status: input.status, expectedStatus: input.expectedStatus,

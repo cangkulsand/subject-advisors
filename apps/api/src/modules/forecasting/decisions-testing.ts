@@ -45,6 +45,10 @@ export function fakeDecisionsRepository(subjects: Map<number, FakeDecisionSubjec
   const repository: OfferingDecisionsRepository = {
     get: async (scope) => [...decisions.entries()].filter(([key]) => key.startsWith(scopeKey(scope) + '|')).map(([, row]) => structuredClone(row))
       .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode)),
+    applyGroups: async ({ scope, changes, actor, maxSubjects }) => {
+      for (const change of changes) await repository.decide({ scope, actor, maxSubjects, ...change,
+        status: 'APPROVED', expectedGroup: null, importBatchId: null });
+    },
     decide: async (input) => {
       const key = scopeKey(input.scope) + '|' + input.subjectId;
       const existing = decisions.get(key);

@@ -554,3 +554,42 @@
   .coordinator-forecast-card .coordinator-group-tile-counts { font-size: var(--font-size-label); }
   .coordinator-forecast-card .coordinator-decisions tr[data-offering-group] th[scope="row"] { padding-left: 12px; }
 }
+
+/* Smart groups keeps the projected totals and changes separate from the saved table. */
+.sg-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-shell .sg-dialog { width: min(1060px, calc(100vw - 32px)); padding: 0; overflow: hidden; }
+.sg-frame { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100dvh - 36px); }
+.sg-frame > header, .sg-body, .sg-frame > footer { padding: 18px var(--dialog-pad); min-width: 0; }
+.sg-frame > header { border-bottom: 1px solid var(--admin-border); font-size: var(--font-size-label); }
+.sg-body { overflow: auto; overscroll-behavior: contain; }
+.sg-body > .sg-tools { justify-content: space-between; }
+.sg-frame h3 { margin: 0; }
+.sg-body > p, .sg-body > details { margin-block: 10px; }
+.sg-body summary { cursor: pointer; font-weight: 600; }
+.sg-body .offerings-advice-wait { background: linear-gradient(120deg, #101e38, #1e4d76); border-radius: 12px; padding: 18px; color: white; }
+.admin-shell .sg-body .offerings-advice-wait strong { color: white; }
+.admin-shell .sg-choice, .sg-change {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 6px 14px; border-bottom: 1px solid var(--admin-border); padding: 14px 4px;
+  font-size: var(--font-size-body); font-weight: 400; cursor: pointer;
+}
+.admin-shell .sg-choice input { width: 20px; height: 20px; margin: 0; }
+.sg-choice:has(input:checked) { background: color-mix(in srgb, var(--admin-text) 5%, transparent); }
+.sg-change { grid-template-columns: minmax(0, 1fr) auto; cursor: auto; }
+.sg-change > :is(details, span) { grid-column: 1 / -1; }
+.sg-frame small { display: block; font-size: var(--font-size-label); }
+.sg-body .coordinator-group-tile-heading { flex-wrap: wrap; }
+.sg-codes { color: var(--slot-ink); font-size: var(--font-size-label); overflow-wrap: anywhere; }
+.sg-frame > footer { border-top: 1px solid var(--admin-border); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.sg-frame > footer .sg-tools { margin-left: auto; }
+.sg-frame > footer .admin-form-error { width: 100%; }
+@media (max-width: 680px) {
+  .admin-shell .sg-dialog { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; --dialog-pad: 16px; }
+  .sg-frame { height: 100%; max-height: 100%; }
+  .sg-frame > header, .sg-frame > footer { padding-block: 12px; }
+  .admin-shell .sg-choice { grid-template-columns: auto minmax(0, 1fr); }
+  .sg-choice > :last-child { grid-column: 2; }
+  .sg-change { grid-template-columns: 1fr; }
+  .sg-frame > footer .sg-tools { justify-content: end; }
+  .coordinator-forecast-card .admin-card-title { flex-wrap: wrap; }
+}

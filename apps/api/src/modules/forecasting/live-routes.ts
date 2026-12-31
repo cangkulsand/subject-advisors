@@ -29,6 +29,11 @@ async function liveEngineRequest(deps: ForecastingDependencies, actor: string, u
   const { target } = await resolveTarget(deps);
   if (!target) throw new ForecastingError('TARGET_SEMESTER_UNAVAILABLE');
   const scope: ForecastScope = { programmeId, learningCentreId, targetSemesterId: target.semesterId };
+  return loadLiveInput(deps, scope, target);
+}
+
+export async function loadLiveInput(deps: ForecastingDependencies, scope: ForecastScope, target: SemesterOption) {
+  const { programmeId, learningCentreId } = scope;
   const selection = await deps.repository.systemStudents(programmeId);
   const curriculumIds = [...new Set(selection.students.filter((student) => student.eligible).map((student) => student.curriculumId))].sort((a, b) => a - b);
   if (curriculumIds.length === 0) return { scope, targetType: target.semesterType ?? 'NORMAL', request: null };
@@ -44,7 +49,7 @@ async function liveEngineRequest(deps: ForecastingDependencies, actor: string, u
 }
 
 /** The live forecast subjects for an engine request (shared by the forecast and the advice). */
-function liveSubjectsOf(request: ForecastEngineInput): LiveSubject[] {
+export function liveSubjectsOf(request: ForecastEngineInput): LiveSubject[] {
   const credits = new Map(request.curricula.flatMap((curriculum) => curriculum.subjects).map((subject) => [subject.subjectId, subject.creditHours]));
   // Prefer the programme's latest active curriculum when resolving a subject's category (S4-P004-027).
   const orderedCurricula = [...request.curricula].sort((left, right) => {

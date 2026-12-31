@@ -11,9 +11,10 @@ import type { StudentPicksList } from '../../../../../packages/shared/src/foreca
 import type { ForecastingDependencies, PortalContact } from './contracts';
 import { ForecastingError } from './errors';
 import { bad, decodeCursor, encodeCursor, methodNotAllowed, onlyParameters, positive, readJson } from './http';
+import { smartGroups } from './smart-groups';
 import { resolveSemesterWindow } from './semester-window';
 
-export const DECISION_ROUTE = /^offering-decisions(?:\/(audit|students)|\/([1-9]\d*)\/(pickers|requests|request-reply|move-impact))?$/;
+export const DECISION_ROUTE = /^offering-decisions(?:\/(audit|students|group-preview|group-apply)|\/([1-9]\d*)\/(pickers|requests|request-reply|move-impact))?$/;
 const REQUIRED_DECISION_KEYS = ['scope', 'subjectId', 'status', 'expectedStatus', 'importBatchId'];
 const ALLOWED_DECISION_KEYS = [...REQUIRED_DECISION_KEYS, 'group', 'expectedGroup'];
 const now = (deps: ForecastingDependencies) => (deps.now ?? (() => new Date()))();
@@ -284,6 +285,14 @@ export async function handleDecisionRoute(route: string, request: Request, url: 
     if (method !== 'GET') return methodNotAllowed(['GET']);
     if (match[3] === 'move-impact') return await moveImpact(url, subjectId, deps, actor);
     return match[3] === 'requests' ? await requestList(url, subjectId, deps, actor) : await pickers(url, subjectId, deps, actor);
+  }
+  if (match[1] === 'group-preview' || match[1] === 'group-apply') {
+    if (method !== 'POST') return methodNotAllowed(['POST']);
+    onlyParameters(url, []);
+    const body = await readJson(request);
+    const scope = bodyScope(body.scope);
+    await requireScope(deps, actor, scope);
+    return smartGroups(deps, actor, scope, body, match[1] === 'group-apply');
   }
   if (match[1]) {
     if (method !== 'GET') return methodNotAllowed(['GET']);

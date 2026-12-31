@@ -1,3 +1,5 @@
+import { SmartGroupsDialog } from './SmartGroupsDialog';
+import type { GroupRow } from '../../../../../packages/shared/src/forecasting/smart-groups';
 import { AdvicePanel } from './AdvicePanel';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -89,7 +91,7 @@ const SORT_LABELS = { eligible: 'Eligible to take', group: 'Group', name: 'Subje
 type SubjectSort = keyof typeof SORT_LABELS;
 interface SubjectFilters { q: string; type: string; status: string; sort: SubjectSort }
 const NO_FILTERS: SubjectFilters = { q: '', type: '', status: '', sort: 'eligible' };
-const isNotOffered = (row: SubjectRow, closed: boolean) => row.status === 'REMOVED' || (closed && row.status === 'PENDING');
+const isNotOffered = (row: Pick<SubjectRow, 'status'>, closed: boolean) => row.status === 'REMOVED' || (closed && row.status === 'PENDING');
 function matchesFilters(row: SubjectRow, { q, type, status }: SubjectFilters, closed: boolean) {
   const term = q.trim().toLowerCase();
   if (term && !row.subjectCode.toLowerCase().includes(term) && !row.subjectName.toLowerCase().includes(term)) return false;
@@ -321,11 +323,11 @@ function StatusPill({ status, group, closed }: { status: OfferingDecisionStatus;
 interface Motion { leaving: number | null; arriving: number | null }
 const motionClass = (motion: Motion, row: SubjectRow) => row.subjectId === motion.leaving ? 'is-leaving' : row.subjectId === motion.arriving ? 'is-arriving' : '';
 
-function SubjectCounter({ label, total, core }: { label: string; total: number; core: number }) {
+function SubjectCounter({ label, total, core, before }: { before?: number; label: string; total: number; core: number }) {
   return <>
     <div className="coordinator-group-tile-heading">
       <strong className="coordinator-group-tile-title">{label}</strong>
-      <span className="coordinator-group-total">{total}<span className="admin-sr-only"> {total === 1 ? 'subject' : 'subjects'}</span></span>
+      <span className="coordinator-group-total">{before !== undefined && before !== total && before + " → "}{total}<span className="admin-sr-only"> {total === 1 ? 'subject' : 'subjects'}</span></span>
     </div>
     {total > 0 && <span className="coordinator-group-tile-counts">
       Core {core} · Elective {total - core}
@@ -333,7 +335,7 @@ function SubjectCounter({ label, total, core }: { label: string; total: number; 
   </>;
 }
 
-function GroupSummaryBar({ rows, maxSubjects, closed }: { rows: SubjectRow[]; maxSubjects: number; closed: boolean }) {
+function GroupSummaryBar({ rows, maxSubjects, closed, before }: { rows: GroupRow[]; before?: GroupRow[]; maxSubjects: number; closed: boolean }) {
   const summary = summarizeOfferingGroups(
     rows.map(row => ({ status: row.status, group: row.effectiveGroup, subjectCategory: row.subjectCategory })),
     maxSubjects,
@@ -351,7 +353,8 @@ function GroupSummaryBar({ rows, maxSubjects, closed }: { rows: SubjectRow[]; ma
         data-group-tile={tile.groupNo} data-offering-group={tile.groupNo}
         className={'coordinator-group-tile' + (tile.muted ? ' is-muted' : tile.warning ? ' is-warning' : ' is-ok')}
       >
-        <SubjectCounter label={offeringGroupLabel(tile.groupNo)} total={tile.total} core={tile.coreCount}/>
+        <SubjectCounter label={offeringGroupLabel(tile.groupNo)} total={tile.total} core={tile.coreCount} {...(before ? { before: before.filter(r => r.effectiveGroup === tile.groupNo).length } : {})}/>
+        {before && tile.total > 0 && <span className="sg-codes">{rows.filter(r => r.effectiveGroup === tile.groupNo).map(r => r.subjectCode).join(" · ")}</span>}
         {tile.warningText && <span className="coordinator-group-tile-warning">{tile.warningText}</span>}
       </div>)}
       <div className="coordinator-group-tile is-neutral" data-group-tile="NONE" data-offering-group="NONE">
@@ -502,6 +505,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   const decisions = useRead(signal => client.getDecisions(scope, signal), 'decisions|' + scopeKey);
   const audit = usePagedList<OfferingDecisionAuditEntry>(signal => client.listDecisionAudit(scope, { limit: 20 }, signal), cursor => client.listDecisionAudit(scope, { limit: 20, cursor }), 'decision-audit|' + scopeKey);
   const studentCache = useRef<StudentListCache>(new Map()), pickerCache = useRef<PickerListCache>(new Map()), requestCache = useRef<RequestListCache>(new Map()), busy = useRef(false);
+  const [smart, setSmart] = useState(false);
   const [adviceSearch, setAdviceSearch] = useState<{ q: string; seq: number } | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [motion, setMotion] = useState<Motion>({ leaving: null, arriving: null }), arrivalTimer = useRef<number | undefined>(undefined);
@@ -616,7 +620,17 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
             : <button type="button" className="ra-table" aria-label={"Don't offer " + row.subjectCode} disabled={saving !== null}
                 onClick={() => { close?.(); void request(row, 'REMOVED'); }}>Don’t offer</button>}/> : null}/>
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Demand forecast</h2></div>
-        <IconButton icon="refresh" label="Refresh" onClick={refresh}/></div>
+        <div className="sg-tools">
+          {rows && set?.editable && <button type="button" aria-haspopup="dialog" disabled={saving !== null}
+            onClick={() => setSmart(true)}>Smart groups</button>}
+          <IconButton icon="refresh" label="Refresh" onClick={refresh}/>
+        </div>
+      </div>
+      {smart && set && <SmartGroupsDialog key={scopeKey} scope={scope} semester={set.semester} client={client}
+        onCancel={() => setSmart(false)} onSaved={count => {
+          setSmart(false); refresh(); notify(plural(count, 'subject') + ' assigned.', 'success');
+        }} onUncertain={async () => { await Promise.all([decisions.reload(), audit.refresh(), forecast.reload()]); }}
+        summary={(rows, before, max) => <GroupSummaryBar rows={rows} before={before} maxSubjects={max} closed={false}/>}/>}
       {shifted && <p className="admin-form-error" role="alert">The target semester changed since this page was opened. Reload the page to see the new semester.</p>}
       <Panel error={forecast.error ?? decisions.error} retry={() => { forecast.retry(); decisions.retry(); }} label="forecast">{rows && live && set && <>
         {live.studentsInScope === 0 && <p className="admin-empty">No students in this programme and learning centre yet.</p>}
@@ -643,7 +657,7 @@ export function ForecastsPage({ client, search }: { client: CoordinatorClient; s
   return <>
     <PageHeading title="Subjects Offered" text="Review demand and assign groups for next semester."/>
     <Panel error={context.error} retry={context.retry} label="forecast scope">{context.data && (scope
-      ? <Forecast key={`${scope.programmeId}-${scope.learningCentreId}`} client={client} scope={scope} scopeFields={fields(context.data)}/>
+      ? <Forecast key={`${scope.programmeId}-${scope.learningCentreId}-${scope.targetSemesterId}`} client={client} scope={scope} scopeFields={fields(context.data)}/>
       : <section className="admin-card coordinator-forecast-card" aria-label="Forecast scope">
         <OfferingHeader fields={fields(context.data)}/>
       </section>)}

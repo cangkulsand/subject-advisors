@@ -1,5 +1,6 @@
 import type { ForecastScope, Int32Id } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionStatus, SubjectRequestCount, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { GroupChange } from '../../../../../packages/shared/src/forecasting/smart-groups';
 import type { StudentPick } from '../../../../../packages/shared/src/forecasting/student-picks';
 import type { OfferingPickLimits } from '../../../../../packages/shared/src/offerings/offerings';
 import type { OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
@@ -41,6 +42,11 @@ export interface MoveImpactCounts { pickedCount: number; clashingStudents: numbe
  * when an approved subject stops being approved, withdraws the scoped student picks and records the withdrawals.
  */
 export interface OfferingDecisionsRepository {
+  applyGroups(input: {
+    scope: ForecastScope; actor: string; maxSubjects: number; maxCredits: number; phase: 'OPEN' | 'PLANNING';
+    expected: DecisionRow[]; changes: GroupChange[];
+    curriculumIds: number[]; lockIds: number[];
+  }): Promise<void>;
   get(scope: ForecastScope): Promise<DecisionRow[]>;
   decide(input: DecideInput): Promise<DecideOutcome>;
   /** Dry-run impact of moving an approved subject to a group (counts only; S4-P004-027). */

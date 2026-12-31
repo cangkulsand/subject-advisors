@@ -7,6 +7,8 @@ import type { AdviceAiInput, AdviceWriterResult } from './ai-advice';
 import type { ForecastingDependencies, ForecastingRepository, PortalStudentSelection, ProgrammeCatalogue } from './contracts';
 import { handleForecastingRequest } from './routes';
 import type { EngineInputRows } from './runs-contracts';
+import { sharedEligibility, type GroupPreview } from '../../../../../packages/shared/src/forecasting/smart-groups';
+import { fakeDecisionsRepository } from './decisions-testing';
 import { fakeRunsRepository } from './runs-testing';
 import type { ScopeProvider } from './scope-provider';
 import { assignedTo, testScopeProvider } from './scope-provider.test-support';
@@ -249,5 +251,112 @@ describe('coordinator AI advice (S4-P004-001)', () => {
     expect(data).toMatchObject({ summary: 'No students in this scope yet.', notes: {}, ai: { status: 'UNAVAILABLE', reason: 'NO_STUDENTS' } });
     expect(data.ranking.subjects).toEqual([]);
     expect(writer).not.toHaveBeenCalled();
+  });
+});
+
+describe('Smart groups API', () => {
+  const scope = { programmeId: 5, learningCentreId: 1, targetSemesterId: 2 };
+  function setup() {
+    const { deps } = fixture();
+    const store = fakeDecisionsRepository(new Map(curriculum.subjects.map(s => [s.subjectId, { ...s, classType: 'LECTURE' as const }])));
+    deps.decisions = store.repository;
+    deps.runs.catalogueInputs = async () => ({ target: inputs.target, curricula: [curriculum],
+      capacityRules: capacityRules.map(rule => ({ ...rule, minimumEnrollment: 1 })) });
+    const post = (body: object, apply = false) => call(deps, 'offering-decisions/group-' + (apply ? 'apply' : 'preview'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope, pins: [], subjectIds: [A, B], ...body }),
+    });
+    return { post, store, deps };
+  }
+  const confirm = (p: GroupPreview) => ({ revision: p.revision,
+    changes: p.changes.map(({ subjectId, group, expectedStatus }) => ({ subjectId, group, expectedStatus })) });
+  it('previews without writes or student information, rejects tampering and commits only once', async () => {
+    const { post, store, deps } = setup();
+    const response = await post({});
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    const p = await dataOf<GroupPreview>(response);
+    expect(p.changes).toHaveLength(2);
+    expect(JSON.stringify(p)).not.toMatch(/PORTAL-|Student 1|studentId/);
+    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(store.audit).toHaveLength(0);
+    const tampered = confirm(p);
+    tampered.changes[0]!.group = 6;
+    expect((await post(tampered, true)).status).toBe(409);
+    expect((await post(confirm(p), true)).status).toBe(200);
+    expect((await post(confirm(p), true)).status).toBe(409);
+    expect(store.audit).toHaveLength(2);
+    expect((await post({})).status).toBe(409);
+  });
+  it('locks registrations and rejects out-of-scope or invalid drafts', async () => {
+    const { post, store } = setup();
+    const p = await dataOf<GroupPreview>(await post({}));
+    store.seedPicks(scope, A, [{ studentId: 7, studentName: 'Private', matricNo: null }]);
+    expect((await post(confirm(p), true)).status).toBe(409);
+    expect(store.audit).toHaveLength(0);
+    expect((await post({ subjectIds: [A, A] })).status).toBe(400);
+    expect((await post({ pins: [{ subjectId: 123, group: 1 }] })).status).toBe(400);
+    expect((await post({ scope: { ...scope, learningCentreId: 907 } })).status).toBe(403);
+    expect((await post({ scope: { ...scope, targetSemesterId: 1 } })).status).toBe(409);
+  });
+  it('allows an admin acting in the selected scope only and records the actual actor', async () => {
+    const { deps, store } = setup();
+    deps.auth.verify = async () => ({ clerkUserId: 'user_admin', sessionId: 's', primaryEmail: { address: 'admin@gmail.com', verified: true } });
+    deps.auth.access.find = async id => ({ clerkUserId: id, appRole: 'SYSTEM_ADMIN', roles: ['SYSTEM_ADMIN'], accessStatus: 'ACTIVE' });
+    const send = (centre: number, extra?: object) => call(deps, 'offering-decisions/group-' + (extra ? 'apply' : 'preview'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-View-As': 'COORDINATOR;programme=5;centre=' + centre },
+      body: JSON.stringify({ scope, subjectIds: [A], pins: [], ...extra }),
+    });
+    expect((await send(2)).status).toBe(403);
+    const result = await send(1);
+    expect(result.status).toBe(200);
+    expect((await send(1, confirm(await dataOf<GroupPreview>(result)))).status).toBe(200);
+    expect(store.audit[0]?.recordedBy).toBe('user_admin');
+  });
+  it('counts excluded locked groups without using them as eligibility evidence', async () => {
+    const { post, store, deps } = setup();
+    await store.repository.decide({ scope, subjectId: A, status: 'APPROVED', group: 1, expectedGroup: null,
+      expectedStatus: 'PENDING', actor: 'user_coord', maxSubjects: 3, importBatchId: null });
+    const before = await dataOf<GroupPreview>(await post({ subjectIds: [B] }));
+    expect(before.hasOverlapData).toBe(true);
+    deps.runs.catalogueInputs = async () => ({ target: inputs.target, capacityRules: capacityRules.map(r => ({ ...r, minimumEnrollment: 1 })),
+      curricula: [{ ...curriculum, subjects: curriculum.subjects.map(s => ({ ...s, includeInOfferingForecast: s.subjectId !== A })) }] });
+    const after = await dataOf<GroupPreview>(await post({ subjectIds: [B] }));
+    expect(after.locked[0]?.reason).toContain('No forecast evidence');
+    expect(after.rows.find(r => r.subjectId === A)?.effectiveGroup).toBe(1);
+    expect(after.hasOverlapData).toBe(false);
+  });
+  it('builds one preview for 36 subjects and 500 students with a single cohort and catalogue read', async () => {
+    const { post, deps } = setup();
+    const subjects = Array.from({ length: 36 }, (_, i) => engineSubject(101 + i, 'DEMO' + i));
+    const students = Array.from({ length: 500 }, (_, i) => ({ studentId: i + 1, studentName: 'Demo ' + i, curriculumId: 10, eligible: true }));
+    deps.repository.systemStudents = vi.fn(async () => ({ students, otherProgrammeStudents: 0, records: students.map(s => ({
+      studentId: s.studentId, subjectId: 101 + (s.studentId % 36), status: 'COMPLETED' as const, semesterId: 1, recognizedCredits: 3,
+    })) }));
+    deps.runs.catalogueInputs = vi.fn(async () => ({ target: inputs.target, capacityRules, curricula: [{ ...curriculum, subjects }] }));
+    const preview = await dataOf<GroupPreview>(await post({ subjectIds: subjects.map(s => s.subjectId) }));
+    expect(preview.changes).toHaveLength(36);
+    expect(preview.hasOverlapData).toBe(true);
+    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(deps.runs.catalogueInputs).toHaveBeenCalledTimes(1);
+  });
+  it('counts distinct supported pairs only within the same curriculum and workload', () => {
+    const second = { ...curriculum, curriculumId: 20, subjects: [A, 103].map(id =>
+      ({ ...engineSubject(id, String(id)), curriculumId: 20 })) };
+    const students = [10, 20, 10].map((curriculumId, i) => ({ externalReference: String(i), studentName: null, curriculumId,
+      cohortStatus: 'ACTIVE', historyCompleteness: i === 2 ? 'UNKNOWN' as const : 'COMPLETE' as const, records: [] }));
+    const input = { ...inputs, scope, curricula: [{ ...curriculum, subjects: [...curriculum.subjects, curriculum.subjects[0]!] }, second],
+      snapshot: { students, rejectedRowsByStudent: {} } };
+    const ids = new Set([A, B, 103]);
+    expect(sharedEligibility(input, ids, 3, 6)).toEqual(new Map([[A, new Map([[B, 1], [103, 1]])]]));
+    expect(sharedEligibility(input, ids, 3, 5).size).toBe(0);
+    expect(sharedEligibility(input, ids, 1, 12).size).toBe(0);
+  });
+  it('excludes no-class subjects, respects the close time and does not allow moving valid groups', async () => {
+    const { post, deps } = setup();
+    deps.runs.catalogueInputs = async () => ({ target: inputs.target, capacityRules, curricula: [{ ...curriculum,
+      subjects: curriculum.subjects.map(s => ({ ...s, hasScheduledClass: false })) }] });
+    expect((await post({})).status).toBe(409);
+    deps.repository.semesters = async () => semesters.map(s => ({ ...s, selectionOpensAt: '2025-01-01', selectionClosesAt: '2025-02-01' }));
+    expect((await post({ subjectIds: [] })).status).toBe(409);
   });
 });

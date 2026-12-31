@@ -36,6 +36,13 @@ export function createState(options = {}) {
   if (state.seed !== 'empty' && state.seed !== 'system') addImport(state, 'September cohort');
   if (state.seed === 'system') { addSystemImport(state); addRun(state, 1); }
   if (state.seed === 'run') addRun(state, 1);
+  if (state.smartExample) {
+    for (let i = 0; i < 31; i++) {
+      decisionCatalogue.set(300+i, ['TEST'+(300+i), 'Example course '+(i+1), 3, 'LECTURE', i%2 ? 'Core' : 'Elective E1', i>1]);
+      if (i < 12) decideSubject(state, 300+i, 'APPROVED', i<2 ? 'NONE' : (i-2)%3+1);
+    }
+    decideSubject(state, 102, 'REMOVED');
+  }
   if (state.seed === 'decided') {
     addRun(state, 1);
     if (state.secondImport) addImport(state, 'October cohort');
@@ -128,6 +135,11 @@ function makeRun(state, id, importBatchId) {
   // `noClassSubject`: includes a no-weekend-class Project I subject (`hasScheduledClass: false`, S4-P004-028).
   if (state.noClassSubject) run.subjects.push(subject(108, 'SECJ3032', 'Software Engineering Project I', 'LECTURE', 22, 0, [], 6, [section(8, 1, 22, lec)], { subjectCategory: 'Core', hasScheduledClass: false }));
   // `manySubjects`: 21 reviewed filler subjects listed before the real ones, so the subjects table has two pages and the pending subjects sit on page 2.
+  if (state.smartExample) run.subjects.push(subject(107, 'SECJ2203', 'Software Engineering', 'LECTURE', 20, 0, [], 0, [], { subjectCategory: 'Elective E1' }));
+  if (state.smartExample) for (let i = 0; i < 31; i++) {
+    const [code, name, , , subjectCategory, hasScheduledClass] = decisionCatalogue.get(300+i);
+    run.subjects.push(subject(300+i, code, name, 'LECTURE', 20, 0, [], 0, [], { subjectCategory, hasScheduledClass }));
+  }
   if (state.manySubjects) { run.subjects.unshift(...Array.from({ length: 21 }, (_, i) => subject(200 + i, `FILL${String(1001 + i)}`, `Advanced filler ${String(i + 1).padStart(2, '0')}`, 'LECTURE', 20, 0, [], 0, [section(100 + i, 1, 20, lec, 'APPROVED')]))); run.nextSection = 300; }
   return run;
 }
@@ -394,6 +406,25 @@ function studentPicks(state) {
   };
 }
 function handleDecisions(state, route, method, url, headers, text) {
+  if (route.startsWith('offering-decisions/group-')) {
+    const { subjectIds, pins, changes } = safeJson(text);
+    if (route.endsWith('apply')) {
+      if (state.smartStale) { state.smartStale = false; state.smartRefreshError = true; return failure(409, 'DECISION_STALE', 'Refresh preview'); }
+      for (const c of changes) decideSubject(state, c.subjectId, 'APPROVED', c.group);
+      return ok({ applied: changes.length });
+    }
+    if (state.smartRefreshError) { state.smartRefreshError = false; return failure(503, 'UNAVAILABLE', 'Try again'); }
+    const rows = liveRun(state).subjects.filter(s => !s.excluded && !s.semesterTypeExcluded).map(s => {
+      const d = state.decisions.get(s.subjectId);
+      return { ...s, isCore: s.subjectCategory === 'Core', status: d?.status ?? 'PENDING', effectiveGroup: d?.group ?? null };
+    });
+    const choices = rows.filter(r => !r.effectiveGroup && r.status !== 'REMOVED' && r.hasScheduledClass !== false)
+      .map(r => ({ ...r, decision: [101, 103, 107].includes(r.subjectId) ? 'OFFER' : 'CHECK', eligible: r.supportedEligibleCount }));
+    return ok({ rows, choices, maxGroups: 3, hasOverlapData: true, revision: 'preview', locked: rows.filter(r => typeof r.effectiveGroup === 'number')
+      .map(r => ({ subjectCode: r.subjectCode, reason: 'Group ' + r.effectiveGroup })),
+      changes: subjectIds.map((id, i) => ({ subjectId: id, group: pins.find(p => p.subjectId === id)?.group ?? i % 3 + 1,
+        expectedStatus: state.decisions.get(id)?.status ?? 'PENDING', extraOverlap: 0, explanation: 'Balanced by subject mix and group size.' })) });
+  }
   const match = /^offering-decisions(?:\/(audit|students)|\/(\d+)\/(pickers|requests|request-reply|move-impact))?$/.exec(route);
   if (!match) return null;
   const phase = state.phase.toUpperCase();

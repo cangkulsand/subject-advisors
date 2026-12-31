@@ -2,6 +2,7 @@ import type { ClassType, ForecastScope } from '../../../../../packages/shared/sr
 import type { OfferingDecisionAuditEntry, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import { effectiveOfferingGroup, offeringGroupFromDb, offeringGroupToDb } from '../../../../../packages/shared/src/offerings/groups';
 import type { SubjectRequestReason } from '../../../../../packages/shared/src/offerings/subject-requests';
+import { groupTransaction } from './group-transaction';
 import { DECISION_GUARD_STALE, mapForecastingDatabaseError } from './errors';
 import type { DecisionRow, OfferingDecisionsRepository, PickerRow, StudentPickRow } from './decisions-contracts';
 import type { ForecastingQuery, ForecastingStatement, ForecastingTransaction } from './repository';
@@ -53,6 +54,10 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
         ...(row.has_scheduled_class !== undefined ? { hasScheduledClass: row.has_scheduled_class !== false } : {}),
         decidedBy: text(row.decided_by), decidedAt: text(row.decided_at),
       }));
+    }),
+
+    applyGroups: input => guarded(async () => {
+      await transaction(groupTransaction(input, PICKS_FROM, SCOPED, isoSql('decided_at')));
     }),
 
     decide: (input) => guarded(async () => {

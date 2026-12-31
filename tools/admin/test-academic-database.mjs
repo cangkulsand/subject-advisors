@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { resolve, join } from 'node:path';
 import { Client } from 'pg';
 import { loadMigrations, applyMigrations } from '../db/migrations.mjs';
+import { checkSmartGroups } from '../coordinator/smart-groups-db.mjs';
 import { runAcademicRaces } from './academic-database-races.mjs';
 
 const cache = resolve('.wrangler/multi-role-postgres');
@@ -61,6 +62,7 @@ try{
   process.stderr.write(repositoryTests.stderr||'');
   assert.equal(repositoryTests.status,0,'Academic repository PostgreSQL suite failed: '+(repositoryTests.error?.message||repositoryTests.status));
   await runAcademicRaces(db,()=>connect('utm_db_foundation_admin_academic_test'));
+  await checkSmartGroups(db,()=>connect('utm_db_foundation_admin_academic_test'));
 }finally{
   await Promise.allSettled(clients.map(client=>client.end()));
   if(started)command('pg_ctl',['-D',data,'-m','fast','-w','stop']);

@@ -516,6 +516,66 @@ else {
       await page.clock.resume();
       await panel.screenshot({ path: shots + 'advice-credit.png', animations: 'disabled' });
     });
+    await check('Smart groups across pages, cancel, pin, stale retry and one batch save', async page => {
+      const state = await mock(page, { smartExample: true, phase: 'open', smartStale: true });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const action = name => page.getByRole('button', { name, exact: true });
+      const modal = page.getByRole('dialog', { name: 'Smart groups' });
+      assert.equal(await reviewed(page), 13);
+      await page.getByLabel('Search subjects', { exact: true }).fill('TEST310');
+      for (const cancel of [true, false]) {
+        await action('Smart groups').click();
+        await action('Select recommended').click();
+        await action('Preview groups').click();
+        await modal.getByText('3 new approvals · 16 of 36 reviewed · 20 pending').waitFor();
+        assert.equal(await reviewed(page), 13);
+        assert.equal(state.decisionAudit.length, 13);
+        if (cancel) {
+          await assertReadable(page, 'Smart groups review');
+          await modal.screenshot({ path: shots + 'smart-review.png' });
+          await action('Cancel').click();
+          assert.equal(await reviewed(page), 13);
+          continue;
+        }
+        await modal.getByRole('combobox').first().selectOption('3');
+        assert.equal(await action('Approve & apply').count(), 0);
+        await action('Recalculate').click();
+        await action('Approve & apply').click();
+        await action('Refresh preview').click();
+        await modal.getByRole('button', { name: 'Refresh preview', disabled: false }).waitFor();
+        assert.equal(await action('Approve & apply').count(), 0);
+        await action('Refresh preview').click();
+        await action('Preview groups').click();
+        await action('Approve & apply').click();
+        await page.locator('progress[value="16"]').waitFor();
+        assert.equal(state.decisionAudit.length, 16);
+        assert.equal(state.decisions.get(101).group, 3);
+      }
+    });
+    await check('Smart groups mobile missing group and keyboard cancel', async page => {
+      const state = await mock(page, { seed: 'import', noClassSubject: true });
+      state.decisions.set(101, { status: 'APPROVED', group: null });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const trigger = page.getByRole('button', { name: 'Smart groups' });
+      await trigger.click();
+      const modal = page.getByRole('dialog', { name: 'Smart groups' });
+      await modal.getByText('Needs a group').waitFor();
+      assert.equal(await modal.getByText(/SECJ3032/).count(), 0);
+      await modal.screenshot({ path: shots + 'smart-choose-mobile.png' });
+      await modal.getByText('Preview groups').click();
+      await modal.getByText('Apply groups').waitFor();
+      assert.ok(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+      await assertReadable(page, 'Smart groups phone');
+      await page.keyboard.press('Escape');
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+      await trigger.click();
+      await modal.getByText('Preview groups').click();
+      await modal.getByText('Apply groups').click();
+      await modal.waitFor({ state: 'hidden' });
+      assert.equal(await reviewed(page), 1);
+      assert.equal(state.decisions.get(101).group, 1);
+    }, 375);
     await check('Subjects Offered: shared loading motion, scope totals and group colours', async page => {
       await page.clock.install();
       await mock(page, { seed: 'decided', phase: 'open' });
