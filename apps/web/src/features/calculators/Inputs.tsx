@@ -41,8 +41,8 @@ export function Reset({ name, dirty, clear }: { name: string; dirty: boolean; cl
   </>;
 }
 
-export function SubjectPicker({ catalogue, selected, onAdd, label }: {
-  catalogue: Catalogue; selected: SubjectOption[]; onAdd: (subjects: SubjectOption[]) => void; label: string;
+export function SubjectPicker({ catalogue, selected, onAdd, label, action }: {
+  catalogue: Catalogue; selected: SubjectOption[]; onAdd: (subjects: SubjectOption[]) => void; label: string; action?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -57,16 +57,16 @@ export function SubjectPicker({ catalogue, selected, onAdd, label }: {
   }
   return <>
     <div className="calc-buttons">
-      <button aria-label={'Add subject to ' + label} className="calc-primary" aria-haspopup="dialog" disabled={!available.length}
+      <button aria-label={action ?? 'Add subject to ' + label} className="calc-primary" aria-haspopup="dialog" disabled={!available.length}
         onClick={() => { setQuery(''); dialog.current?.showModal(); input.current?.focus(); }}>
-        {available.length ? '+ Add subject' : 'All subjects added'}
+        {action ?? (available.length ? '+ Add subject' : 'All subjects added')}
       </button>
       {catalogue.retryPicks && <button onClick={catalogue.retryPicks}>Retry saved offerings</button>}
       {picks.length > 0 && <button onClick={() => onAdd(picks)}>Use saved offerings</button>}
     </div>
     {catalogue.pickNotice && <small>{catalogue.pickNotice}</small>}
     <dialog ref={dialog} aria-labelledby={id} className="calc-dialog">
-      <DialogHead onClose={() => dialog.current?.close()}><h2 id={id}>Add subject to {label}</h2></DialogHead>
+      <DialogHead onClose={() => dialog.current?.close()}><h2 id={id}>{action ?? 'Add subject to ' + label}</h2></DialogHead>
       <input type="search" ref={input} aria-label="Search subjects" placeholder="Search by name or code" value={query}
         onChange={event => setQuery(event.currentTarget.value)}
         onKeyDown={event => {
