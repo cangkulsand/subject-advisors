@@ -524,7 +524,14 @@
   align-content: start; gap: 5px; background: var(--slot-soft); border-color: color-mix(in srgb, var(--slot) 22%, white);
   border-left: 4px solid var(--slot);
 }
-.coordinator-forecast-card .coordinator-group-tile-title { font-size: var(--font-size-body); color: var(--slot-ink); }
+.coordinator-forecast-card .coordinator-group-tile.is-not-offered {
+  --slot: #64748b; --slot-soft: #f1f5f9; --slot-ink: #334155;
+}
+.coordinator-group-tile-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.admin-shell .coordinator-forecast-card .coordinator-group-tile-title { font-size: var(--font-size-body); color: var(--slot-ink); }
+.coordinator-group-total {
+  color: var(--slot-ink); font-size: var(--font-size-metric); font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.25;
+}
 .coordinator-forecast-card .coordinator-group-tile-counts { font-size: var(--font-size-control); color: #334155; }
 .coordinator-group-tile.is-warning .coordinator-group-tile-warning { justify-self: start; background: #fef3c7; color: #854d0e; border-radius: 5px; padding: 2px 6px; }
 .admin-shell .coordinator-decision-option.is-approved[data-offering-group] {
@@ -543,5 +550,7 @@
   .admin-shell .coordinator-forecast-card { --forecast-pad: 16px; }
   .coordinator-forecast-card .coordinator-group-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .coordinator-forecast-card .coordinator-group-tile { padding: 10px; overflow-wrap: anywhere; }
+  .coordinator-group-tile.is-not-offered:nth-child(odd) { grid-column: 1 / -1; }
+  .coordinator-forecast-card .coordinator-group-tile-counts { font-size: var(--font-size-label); }
   .coordinator-forecast-card .coordinator-decisions tr[data-offering-group] th[scope="row"] { padding-left: 12px; }
 }

@@ -106,6 +106,9 @@ else {
   }
   /** Badge and count chips above the table (S4-P004-009). */
   const stateBar = page => page.locator('.coordinator-state');
+  const groupTotals = page => page.locator('[data-group-tile] .coordinator-group-total')
+    .evaluateAll(counters => counters.map(el => Number.parseInt(el.textContent, 10)));
+  const reviewed = page => page.getByRole('progressbar', { name: 'Subjects reviewed' }).evaluate(el => el.value);
   const stateText = async page => (await stateBar(page).innerText()).replace(/\s+/g, ' ').trim();
   /** The decisions screen is ready when its subjects table and the decision set are loaded. */
   async function forecastReady(page) {
@@ -519,13 +522,20 @@ else {
       await page.goto(base + forecastUrl); await forecastReady(page);
       await page.getByRole('heading', { name: 'Subjects Offered', level: 1 }).waitFor();
       await page.getByRole('heading', { name: 'Demand forecast' }).waitFor();
-      const progress = page.getByRole('progressbar', { name: 'Decisions made' });
+      const progress = page.getByRole('progressbar', { name: 'Subjects reviewed' });
       assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), [3, 5]);
+      assert.equal(await progress.getAttribute('aria-valuetext'), '3 of 5 subjects reviewed, 2 approved, 1 not offered');
       const groups = page.locator('[data-group-tile]');
-      assert.equal(new Set(await groups.evaluateAll(items => items.map(el => getComputedStyle(el).backgroundColor))).size, 4);
+      assert.equal(new Set(await groups.evaluateAll(items => items.map(el => getComputedStyle(el).backgroundColor))).size, 5);
+      assert.deepEqual(await groups.locator('.coordinator-group-tile-title').allInnerTexts(), ['Group 1', 'Group 2', 'Group 3', 'No class', 'Not offered']);
+      assert.deepEqual(await groupTotals(page), [1, 1, 0, 0, 1]);
+      assert.deepEqual(await groups.locator('.coordinator-group-tile-counts').allInnerTexts(), ['Core 1 · Elective 0', 'Core 0 · Elective 1', 'Core 1 · Elective 0']);
+      assert.equal((await groupTotals(page)).reduce((a, b) => a + b), await reviewed(page));
+      await page.locator('.coordinator-group-summary').screenshot({ path: shots + 'subject-counters.png' });
       await page.screenshot({ path: shots + 'subjects-offered.png', fullPage: true });
       await page.setViewportSize({ width: 375, height: 900 });
       await page.screenshot({ path: shots + 'subjects-offered-mobile.png', fullPage: true });
+      await page.locator('.coordinator-group-summary').screenshot({ path: shots + 'subject-counters-mobile.png' });
       await page.setViewportSize({ width: 1440, height: 960 });
       let releaseAdvice;
       const waiting = new Promise(resolve => { releaseAdvice = resolve; });
@@ -635,10 +645,14 @@ else {
       assert.equal((await subjectCodes(page)).at(-1), 'SECD2523', 'a Not offered subject moves to the bottom of the main table');
       assert.equal(await decisionOf(page, 'SECD2523'), 'Not offered');
       await auditFirst().getByText('Pending → Not offered').waitFor();
+      assert.deepEqual(await groupTotals(page), [1, 0, 0, 0, 1]);
+      assert.equal(await reviewed(page), 2);
       await page.screenshot({ path: shots + 'forecast-decisions-removed-desktop.png', fullPage: true });
       await pickAction(page, 'SECD2523', 'Pending');
       await page.getByText('SECD2523 added back.').waitFor();
       await subjects.locator('tr[data-subject="SECD2523"].is-arriving').waitFor();
+      assert.deepEqual(await groupTotals(page), [1, 0, 0, 0, 0]);
+      assert.equal(await reviewed(page), 1);
       assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 104, status: 'PENDING', expectedStatus: 'REMOVED', group: null, expectedGroup: null, importBatchId: null });
       await subjects.locator('tr[data-subject="SECD2523"]:not(.is-not-offered)').waitFor(); assert.equal(await decisionOf(page, 'SECD2523'), 'Pending');
       await auditFirst().getByText('Not offered → Pending').waitFor();
@@ -908,6 +922,7 @@ else {
       assert.deepEqual(await statusGroup.getByRole('button').allInnerTexts(), ['All', 'Approved', 'Not offered'], 'no Pending tab once closed; Not offered tab available');
       await statusGroup.getByRole('button', { name: 'Not offered', exact: true }).click();
       assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523', 'SECJ1023']);
+      assert.deepEqual(await groupTotals(page), [1, 1, 0, 0, 3], 'closed totals include pending and ignore table filters');
       assert.equal(state.bodies.filter(item => item.method === 'POST' && item.path.includes('offering-decisions')).length, 0);
     });
 
@@ -1894,6 +1909,8 @@ else {
       state.decisions.set(107, { status: 'APPROVED', group: null, decidedAt: '2026-10-01T00:00:00.000Z' });
       await page.getByRole('button', { name: 'Refresh' }).click();
       await page.locator('.coordinator-not-set-banner').getByText("1 subject needs a group. Students can't pick it yet.", { exact: true }).waitFor();
+      assert.deepEqual(await groupTotals(page), [2, 1, 1, 0, 0]);
+      assert.equal(await reviewed(page), 5, 'the fifth approval appears in the missing-group banner');
       await decision(page, 'SECJ2203').locator('button.is-approved.is-not-set').getByText('Set group', { exact: true }).waitFor();
       await page.goto(base + '/coordinator');
       await page.getByRole('list', { name: 'Your programmes' }).locator(':scope > li').first().getByText("1 subject needs a group. Students can't pick it yet.", { exact: true }).waitFor();
@@ -1984,7 +2001,8 @@ else {
       await trigger.getByText('Offered', { exact: true }).waitFor();
       assert.equal(await trigger.getAttribute('aria-pressed'), 'true');
       assert.equal(await page.getByRole('menu', { name: 'Choose group for SECJ3032' }).count(), 0);
-      await page.locator('[data-group-tile="NONE"]').getByText('1 subject', { exact: true }).waitFor();
+      assert.deepEqual(await groupTotals(page), [1, 1, 0, 1, 1]);
+      assert.equal(await reviewed(page), 4);
       await trigger.click();
       await trigger.getByText('Offer', { exact: true }).waitFor();
       assert.equal(state.decisions.has(108), false);

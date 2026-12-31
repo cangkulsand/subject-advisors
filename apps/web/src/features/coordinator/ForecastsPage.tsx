@@ -321,14 +321,29 @@ function StatusPill({ status, group, closed }: { status: OfferingDecisionStatus;
 interface Motion { leaving: number | null; arriving: number | null }
 const motionClass = (motion: Motion, row: SubjectRow) => row.subjectId === motion.leaving ? 'is-leaving' : row.subjectId === motion.arriving ? 'is-arriving' : '';
 
+function SubjectCounter({ label, total, core }: { label: string; total: number; core: number }) {
+  return <>
+    <div className="coordinator-group-tile-heading">
+      <strong className="coordinator-group-tile-title">{label}</strong>
+      <span className="coordinator-group-total">{total}<span className="admin-sr-only"> {total === 1 ? 'subject' : 'subjects'}</span></span>
+    </div>
+    {total > 0 && <span className="coordinator-group-tile-counts">
+      Core {core} · Elective {total - core}
+    </span>}
+  </>;
+}
+
 function GroupSummaryBar({ rows, maxSubjects, closed }: { rows: SubjectRow[]; maxSubjects: number; closed: boolean }) {
   const summary = summarizeOfferingGroups(
     rows.map(row => ({ status: row.status, group: row.effectiveGroup, subjectCategory: row.subjectCategory })),
     maxSubjects,
   );
+  const noClassCore = rows.filter(row => row.status === 'APPROVED' && row.effectiveGroup === 'NONE' && row.isCore).length;
+  const notOffered = rows.filter(row => isNotOffered(row, closed));
   return <div className="coordinator-group-summary-wrap">
-    {!closed && summary.notSetCount > 0 && <p className="coordinator-warning coordinator-not-set-banner" role="status">
-      {summary.notSetCount === 1 ? "1 subject needs a group. Students can't pick it yet." : `${summary.notSetCount} subjects need a group. Students can't pick them yet.`}
+    {summary.notSetCount > 0 && <p className="coordinator-warning coordinator-not-set-banner" role="status">
+      {closed ? plural(summary.notSetCount, 'approved subject', 'approved subjects') + ' without a group.'
+        : summary.notSetCount === 1 ? "1 subject needs a group. Students can't pick it yet." : `${summary.notSetCount} subjects need a group. Students can't pick them yet.`}
     </p>}
     <div className="coordinator-group-summary" role="region" aria-label="Group summary">
       {summary.tiles.map(tile => <div
@@ -336,13 +351,14 @@ function GroupSummaryBar({ rows, maxSubjects, closed }: { rows: SubjectRow[]; ma
         data-group-tile={tile.groupNo} data-offering-group={tile.groupNo}
         className={'coordinator-group-tile' + (tile.muted ? ' is-muted' : tile.warning ? ' is-warning' : ' is-ok')}
       >
-        <strong className="coordinator-group-tile-title">Group {tile.groupNo}</strong>
-        <span className="coordinator-group-tile-counts">{plural(tile.total, 'subject')} · {tile.coreCount} core</span>
+        <SubjectCounter label={offeringGroupLabel(tile.groupNo)} total={tile.total} core={tile.coreCount}/>
         {tile.warningText && <span className="coordinator-group-tile-warning">{tile.warningText}</span>}
       </div>)}
       <div className="coordinator-group-tile is-neutral" data-group-tile="NONE" data-offering-group="NONE">
-        <strong className="coordinator-group-tile-title">No class</strong>
-        <span className="coordinator-group-tile-counts">{plural(summary.noGroupCount, 'subject')}</span>
+        <SubjectCounter label="No class" total={summary.noGroupCount} core={noClassCore}/>
+      </div>
+      <div className="coordinator-group-tile is-not-offered" data-group-tile="REMOVED">
+        <SubjectCounter label="Not offered" total={notOffered.length} core={notOffered.filter(row => row.isCore).length}/>
       </div>
     </div>
   </div>;
@@ -449,7 +465,8 @@ export function phaseText(set: Pick<OfferingDecisionSet, 'phase' | 'semester'>) 
 /** Also used by the Overview cards (S4-P004-011), without the update time. */
 export function StateBar({ set, rows, calculatedAt }: { set: OfferingDecisionSet; rows: SubjectRow[]; calculatedAt?: string }) {
   const closed = set.phase === 'CLOSED', count = (status: OfferingDecisionStatus) => rows.filter(row => row.status === status).length;
-  const pending = count('PENDING'), approved = count('APPROVED'), notOffered = count('REMOVED') + (closed ? pending : 0);
+  const pending = count('PENDING'), approved = count('APPROVED'), notOffered = rows.filter(row => isNotOffered(row, closed)).length;
+  const reviewed = approved + notOffered;
   return <div className="coordinator-state-row">
     <div className="coordinator-state" role="status">
       <span className={'coordinator-state-badge is-' + set.phase.toLowerCase()}><span className="coordinator-state-dot" aria-hidden="true"/>{phaseText(set)}</span>
@@ -461,9 +478,10 @@ export function StateBar({ set, rows, calculatedAt }: { set: OfferingDecisionSet
     </div>
     {calculatedAt && <span className="coordinator-updated">Updated {when(calculatedAt)}</span>}
     {calculatedAt && !closed && rows.length > 0 && <div className="coordinator-progress">
-      <span>Decisions made</span>
-      <strong>{rows.length - pending} / {rows.length}</strong>
-      <progress aria-label="Decisions made" value={rows.length - pending} max={rows.length}/>
+      <span>Subjects reviewed</span>
+      <strong>{reviewed} / {rows.length}</strong>
+      <progress aria-label="Subjects reviewed" value={reviewed} max={rows.length}
+        aria-valuetext={`${reviewed} of ${rows.length} subjects reviewed, ${approved} approved, ${notOffered} not offered`}/>
     </div>}
   </div>;
 }
