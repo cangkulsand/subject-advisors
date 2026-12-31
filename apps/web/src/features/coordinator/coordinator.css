@@ -478,7 +478,7 @@
 
 /* Subjects Offered. Keep the shared Overview state and history tables unchanged. */
 .admin-shell .coordinator-forecast-card { --forecast-pad: 24px; padding: var(--forecast-pad); }
-.admin-shell .coordinator-advice, .coordinator-offered-header {
+.coordinator-offered-header {
   background: var(--off-night); color: #e0edff;
 }
 .coordinator-offered-header {
@@ -486,7 +486,11 @@
   margin: calc(-1 * var(--forecast-pad)) calc(-1 * var(--forecast-pad)) 16px;
   border-radius: 12px 12px 0 0;
 }
+.coordinator-offered-header:only-child { margin-bottom: calc(-1 * var(--forecast-pad)); border-radius: 12px; }
 .coordinator-offered-header .coordinator-forecast-scope { margin: 0; }
+.coordinator-offered-header .coordinator-advice { margin-top: 16px; padding-top: 12px; border-top: 1px solid #ffffff38; }
+.coordinator-offered-header .coordinator-forecast-scope .admin-notice { margin-top: 16px; }
+.admin-shell .coordinator-offered-header .coordinator-progress strong { color: white; }
 .admin-shell .coordinator-offered-header :is(.coordinator-field-label, .coordinator-field-label svg, .coordinator-updated) { color: #e0edff; }
 .admin-shell .coordinator-offered-header output.coordinator-readonly-value { background: #ffffff12; border-color: #ffffff61; color: white; }
 .admin-shell .coordinator-offered-header .coordinator-lock-icon { color: #e0edff; }
@@ -507,7 +511,9 @@
 .admin-shell .coordinator-advice-head h2, .admin-shell .coordinator-advice .offerings-advice-wait strong { color: white; }
 .coordinator-advice .coordinator-advice-mark { background: #ffffff17; color: #99f6e4; }
 .admin-shell .coordinator-advice-head .coordinator-advice-run { color: #103358; background: #f0fdfa; border-color: transparent; opacity: 1; }
-.admin-shell .coordinator-advice-head .coordinator-advice-run:hover { background: #ccfbf1; }
+.admin-shell .coordinator-advice-head .coordinator-advice-run:enabled:hover { background: #ccfbf1; }
+.admin-shell .coordinator-advice-head .coordinator-advice-run:disabled { color: #e0edff; background: #ffffff15; border-color: #ffffff52; cursor: not-allowed; }
+.admin-shell .coordinator-advice-head[aria-busy="true"] .coordinator-advice-run { cursor: wait; }
 .admin-shell .coordinator-advice-head .coordinator-advice-toggle { color: #fff; background: transparent; border-color: #ffffff59; width: 44px; height: 44px; }
 .admin-shell .coordinator-advice-head .coordinator-advice-toggle:hover { background: #ffffff22; }
 .admin-shell .coordinator-advice .coordinator-previous { color: #e0edff; }

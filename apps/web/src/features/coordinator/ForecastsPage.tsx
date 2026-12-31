@@ -1,5 +1,4 @@
 import { AdvicePanel } from './AdvicePanel';
-import { AdviceRulesButton } from './AdviceRulesPage';
 import { ClearFilters, FilterMenu, SearchField, SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -468,6 +467,14 @@ export function StateBar({ set, rows, calculatedAt }: { set: OfferingDecisionSet
     </div>}
   </div>;
 }
+function OfferingHeader({ fields, summary, advice }: { fields: ReactNode; summary?: ReactNode; advice?: ReactNode }) {
+  return <div className="coordinator-offered-header">
+    <div className="coordinator-forecast-scope">{fields}</div>
+    {summary && <div className="coordinator-forecast-state">{summary}</div>}
+    {advice ?? <AdvicePanel unavailable/>}
+  </div>;
+}
+
 /** The live forecast of one scope, with the decision of every subject (S3-P004-032). The semester is always the next Normal one (`targetSemesterId`); there is no snapshot or semester choice. */
 function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; scope: ChosenScope; scopeFields: ReactNode }) {
   const scopeKey = [scope.programmeId, scope.learningCentreId, scope.targetSemesterId].join('|');
@@ -577,22 +584,19 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   const shifted = live !== undefined && live !== null && live.targetSemesterId !== scope.targetSemesterId;
   const rows = live && set && !shifted ? buildRows(live, set.decisions, SUBJECT_REQUESTS_COORDINATOR_VISIBLE ? set.requestCounts : [], maxSubjects) : null;
   return <>
-    {set && rows && rows.length > 0 && <AdvicePanel key={scopeKey} client={client} scope={scope} rows={rows} editable={set.editable}
-      onPick={code => {
-        setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }));
-        document.getElementById('coordinator-subjects-heading')?.scrollIntoView({ block: 'center' });
-      }}
-      decide={(row, status, close) => status === 'APPROVED'
-        ? <DecisionToggle row={row} maxSubjects={maxSubjects} saving={saving !== null} approveOnly
-            onDecide={(target, next, group) => { close?.(); void request(target, next, group); }}/>
-        : <button type="button" className="ra-table" aria-label={"Don't offer " + row.subjectCode} disabled={saving !== null}
-            onClick={() => { close?.(); void request(row, 'REMOVED'); }}>Don’t offer</button>}/>}
     <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
-      <div className="coordinator-offered-header">
-        <div className="coordinator-forecast-scope">{scopeFields}</div>
-        {rows?.length === 0 && <AdviceRulesButton/>}
-        {set && rows && live && <div className="coordinator-forecast-state"><StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/></div>}
-      </div>
+      <OfferingHeader fields={scopeFields}
+        summary={set && rows && live && <StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/>}
+        advice={set && rows && rows.length > 0 ? <AdvicePanel key={scopeKey} client={client} scope={scope} rows={rows} editable={set.editable}
+          onPick={code => {
+            setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }));
+            document.getElementById('coordinator-subjects-heading')?.scrollIntoView({ block: 'center' });
+          }}
+          decide={(row, status, close) => status === 'APPROVED'
+            ? <DecisionToggle row={row} maxSubjects={maxSubjects} saving={saving !== null} approveOnly
+                onDecide={(target, next, group) => { close?.(); void request(target, next, group); }}/>
+            : <button type="button" className="ra-table" aria-label={"Don't offer " + row.subjectCode} disabled={saving !== null}
+                onClick={() => { close?.(); void request(row, 'REMOVED'); }}>Don’t offer</button>}/> : null}/>
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Demand forecast</h2></div>
         <IconButton icon="refresh" label="Refresh" onClick={refresh}/></div>
       {shifted && <p className="admin-form-error" role="alert">The target semester changed since this page was opened. Reload the page to see the new semester.</p>}
@@ -619,12 +623,11 @@ export function ForecastsPage({ client, search }: { client: CoordinatorClient; s
   const scope = context.data ? chooseScope(context.data, programmeId, learningCentreId) : null;
   const fields = (data: ForecastContext) => <ScopeFields context={data} path="/coordinator/forecasts" programmeId={programmeId} learningCentreId={learningCentreId}/>;
   return <>
-    <PageHeading title="Subjects Offered" text="Review demand and assign groups for next semester." actions={context.data && !scope && <AdviceRulesButton/>}/>
+    <PageHeading title="Subjects Offered" text="Review demand and assign groups for next semester."/>
     <Panel error={context.error} retry={context.retry} label="forecast scope">{context.data && (scope
       ? <Forecast key={`${scope.programmeId}-${scope.learningCentreId}`} client={client} scope={scope} scopeFields={fields(context.data)}/>
-      : <section className="admin-card coordinator-setup" aria-label="Forecast scope">
-        <div className="coordinator-setup-section">{fields(context.data)}</div>
-        {context.data.programmes.length > 0 && context.data.targetSemesterId != null && <div className="coordinator-setup-section"><p className="admin-muted">Select a programme and a learning centre to see its forecast.</p></div>}
+      : <section className="admin-card coordinator-forecast-card" aria-label="Forecast scope">
+        <OfferingHeader fields={fields(context.data)}/>
       </section>)}
     </Panel>
   </>;

@@ -422,6 +422,49 @@ else {
       assert.equal(state.runs.size, 1, 'a repeat reuses the same forecast');
     });
 
+    await check('Subjects Offered: one blue header from the first selection through advice', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'open' });
+      await page.goto(base + '/coordinator/forecasts');
+      const header = page.locator('.coordinator-offered-header');
+      const programme = header.getByLabel('Programme', { exact: true });
+      const centre = header.getByLabel('Learning centre', { exact: true });
+      const advise = header.getByRole('button', { name: 'Advise me', exact: true });
+      await programme.waitFor();
+      const background = () => header.evaluate(el => getComputedStyle(el).backgroundImage);
+      const initial = await background();
+      assert.match(initial, /gradient/);
+      assert.ok(await centre.isDisabled());
+      assert.ok(await advise.isDisabled());
+      await header.screenshot({ path: shots + 'offering-header-initial.png' });
+      await header.getByRole('button', { name: 'Rules', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Advice Rules' }).waitFor();
+      await page.keyboard.press('Escape');
+      await programme.selectOption('5');
+      await centre.locator('option[value="1"]').waitFor({ state: 'attached' });
+      assert.ok(await advise.isDisabled());
+      assert.equal(await background(), initial);
+      assert.ok(!state.requests.some(r => r.path.includes('forecast-live') || r.path.includes('offering-decisions')));
+      await page.setViewportSize({ width: 375, height: 830 });
+      assert.ok(await noOverflow(page));
+      await header.screenshot({ path: shots + 'offering-header-partial-mobile.png' });
+      await centre.selectOption('1');
+      await forecastReady(page);
+      assert.equal(await background(), initial);
+      assert.ok(await advise.isEnabled());
+      assert.equal(state.adviceHits ?? 0, 0);
+      assert.ok(await noOverflow(page));
+      await header.screenshot({ path: shots + 'offering-header-ready-mobile.png' });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await header.screenshot({ path: shots + 'offering-header-ready.png' });
+      await advise.click();
+      await header.locator('.coordinator-advice-result').waitFor();
+      await programme.selectOption('');
+      await page.locator('section[aria-label="Forecast scope"]').waitFor();
+      assert.ok(await advise.isDisabled());
+      assert.equal(await header.locator('.coordinator-advice-result').count(), 0);
+      assert.equal(state.adviceHits, 1);
+    });
+
     await check('Subjects Offered: ranking rules, keyboard focus and rule engine credit', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open' });
       await page.goto(base + forecastUrl); await forecastReady(page);
@@ -528,13 +571,14 @@ else {
       const option = decision(page, 'SECJ1013').locator('button.is-approved');
       const border = await option.evaluate(element => { const style = getComputedStyle(element); return { width: parseFloat(style.borderTopWidth), colour: style.borderTopColor }; });
       assert.ok(border.width >= 1.5 && !/rgba\(0, 0, 0, 0\)|transparent/.test(border.colour), JSON.stringify(border));
-      // S4-P004-012 (owner): programme and centre sit in the Subjects card; advice comes before it.
+      // Scope fields and advice share one header above Demand forecast.
       const subjectsCard = page.locator('section.admin-card:has(#coordinator-subjects-heading)');
       await subjectsCard.getByLabel('Programme', { exact: true }).waitFor();
       await subjectsCard.locator('.coordinator-state').waitFor();
       assert.equal(await page.locator('section[aria-label="Forecast scope"]').count(), 0, 'no separate scope card');
-      const order = await page.evaluate(() => { const advice = document.querySelector('.coordinator-advice'), subjects = document.getElementById('coordinator-subjects-heading'); return !!advice && !!subjects && !!(advice.compareDocumentPosition(subjects) & Node.DOCUMENT_POSITION_FOLLOWING); });
-      assert.ok(order, 'advice is above the Subjects card');
+      const header = subjectsCard.locator('.coordinator-offered-header');
+      assert.equal(await header.locator('.coordinator-forecast-scope ~ .coordinator-advice').count(), 1);
+      assert.equal(await header.locator('.admin-card').count(), 0);
       await page.screenshot({ path: shots + 'forecast-decisions-desktop.png', fullPage: true });
     });
 
@@ -1078,9 +1122,9 @@ else {
     await check('forecast: a scope with no students says so and creates nothing', async page => {
       const state = await mock(page, { seed: 'empty', liveEmpty: true }); await page.goto(base + forecastUrl);
       await page.getByText('No students in this programme and learning centre yet.').waitFor();
-      assert.equal(await page.getByRole('region', { name: 'System advice', exact: true }).count(), 0, 'no advice until the table has subjects (S4-P004-012)');
+      assert.ok(await page.getByRole('button', { name: 'Advise me', exact: true }).isDisabled());
       assert.equal(await page.getByRole('link', { name: 'Go to Data Imports' }).count(), 0);
-      await page.getByRole('button', { name: 'Advice Rules' }).click();
+      await page.getByRole('button', { name: 'Rules', exact: true }).click();
       await page.getByRole('dialog', { name: 'Advice Rules' }).waitFor();
       await page.keyboard.press('Escape');
       assert.equal(state.adviceHits ?? 0, 0);

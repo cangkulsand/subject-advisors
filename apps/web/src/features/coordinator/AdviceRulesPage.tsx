@@ -44,15 +44,6 @@ function WarningList({ selected }: { selected?: string }) {
   </li>)}</ul>;
 }
 
-/** Keep the reference accessible before a scope is selected or when it has no subjects. */
-export function AdviceRulesButton() {
-  const [open, setOpen] = useState(false);
-  return <>
-    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>Advice Rules</button>
-    {open && <AdviceRulesDialog onClose={() => setOpen(false)}/>}
-  </>;
-}
-
 const views = { overview: 'How it works', rules: 'Rules', settings: 'Settings' } as const;
 
 export function AdviceRulesDialog({ initialView = 'rules', highlight, onClose }: {

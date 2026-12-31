@@ -18,25 +18,28 @@ function storedOpen(): boolean { try { return window.localStorage.getItem(OPEN_K
 function storeOpen(open: boolean) { try { window.localStorage.setItem(OPEN_KEY, String(open)); } catch { /* not stored */ } }
 
 
-export function AdvicePanel({ client, scope, ...actions }: AdviceActions & { client: CoordinatorClient; scope: ForecastScope }) {
+type AdvicePanelProps = (AdviceActions & { client: CoordinatorClient; scope: ForecastScope }) | { unavailable: true };
+
+export function AdvicePanel(props: AdvicePanelProps) {
+  const ready = 'scope' in props;
   const [advice, setAdvice] = useState<RuleAdvice | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const [open, setOpenState] = useState(storedOpen);
   const [rulesView, setRulesView] = useState<'overview' | 'rules' | null>(null);
   const setOpen = (next: boolean) => { setOpenState(next); storeOpen(next); };
-  const key = `${scope.programmeId}:${scope.learningCentreId}:${scope.targetSemesterId}`;
+  const key = ready ? [props.scope.programmeId, props.scope.learningCentreId, props.scope.targetSemesterId].join(':') : null;
   useEffect(() => {
     setAdvice(null); setError(null); setLoading(false);
     return () => { controller.current?.abort(); controller.current = null; };
   }, [key]);
   const run = async () => {
-    if (controller.current) return;
+    if (!ready || controller.current) return;
     const current = new AbortController(); controller.current = current;
     setLoading(true); setError(null); setOpen(true);
     // Let the robot move on fast responses. The request runs during the animation.
     const started = performance.now();
     try {
-      const data = await client.getOfferingAdvice(scope, current.signal);
+      const data = await props.client.getOfferingAdvice(props.scope, current.signal);
       const remaining = 1500 - (performance.now() - started);
       if (!current.signal.aborted && remaining > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         await new Promise<void>(resolve => {
@@ -49,7 +52,7 @@ export function AdvicePanel({ client, scope, ...actions }: AdviceActions & { cli
     catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Try again.'); }
     finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
   };
-  return <section className="admin-card coordinator-advice" aria-labelledby="coordinator-advice-heading">
+  return <section className="coordinator-advice" aria-labelledby="coordinator-advice-heading">
     <div className="coordinator-advice-head" aria-busy={loading}>
       <div className="coordinator-advice-title">
         <h2 id="coordinator-advice-heading"><span className="coordinator-advice-mark"><HandIcon/></span>System advice</h2>
@@ -59,10 +62,10 @@ export function AdvicePanel({ client, scope, ...actions }: AdviceActions & { cli
         </button>
       </div>
       <button type="button" className="ra-rules-link" aria-haspopup="dialog" onClick={() => setRulesView('rules')}>Rules</button>
-      <button type="button" className="admin-button coordinator-advice-run" disabled={loading} onClick={() => void run()}>
+      <button type="button" className="admin-button coordinator-advice-run" disabled={!ready || loading} onClick={() => void run()}>
         <span className={loading ? 'coordinator-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Getting advice…' : error ? 'Retry' : 'Advise me'}</button>
-      <button type="button" className="coordinator-advice-toggle" aria-expanded={open} aria-controls="coordinator-advice-body"
-        aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>
+      {ready && <button type="button" className="coordinator-advice-toggle" aria-expanded={open} aria-controls="coordinator-advice-body"
+        aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>}
     </div>
     {rulesView && <AdviceRulesDialog initialView={rulesView} onClose={() => setRulesView(null)}/>}
     <div id="coordinator-advice-body" className="coordinator-advice-body" data-open={open} inert={!open}><div className="coordinator-advice-inner">
@@ -71,8 +74,8 @@ export function AdvicePanel({ client, scope, ...actions }: AdviceActions & { cli
       {loading && <AdviceLoading message="Checking demand and class sizes…" />}
     </div>
     {advice && (loading || error) && <strong className="coordinator-previous">Previous advice</strong>}
-    {advice && <div className="coordinator-advice-result">
-      <RuleResults key={advice.calculatedAt} data={advice} {...actions} editable={actions.editable && !loading && !error}/>
+    {ready && advice && <div className="coordinator-advice-result">
+      <RuleResults key={advice.calculatedAt} data={advice} {...props} editable={props.editable && !loading && !error}/>
       <p className="coordinator-advice-credit">Powered by Sharhan’s rule engine</p>
     </div>}
     </div></div>

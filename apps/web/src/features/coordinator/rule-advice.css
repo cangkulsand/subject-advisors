@@ -76,7 +76,6 @@
 @media (max-width: 760px) {
   .ra-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .ra-reference small { display: block; margin: 4px 0; }
-  .admin-shell .coordinator-advice { padding: 12px; }
   .admin-shell .coordinator-advice-head { gap: 6px; }
   .admin-shell .coordinator-advice-head .coordinator-advice-run { padding-inline: 10px; }
   .admin-shell .coordinator-advice-head .ra-rules-link { padding: 0 3px; }
