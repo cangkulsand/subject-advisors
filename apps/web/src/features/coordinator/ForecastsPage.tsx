@@ -19,7 +19,7 @@ import type { ClassType, ForecastContext, ForecastScope } from '../../../../../p
 import { inDemandForecast, type LiveForecast, type LiveSubject } from '../../../../../packages/shared/src/forecasting/live';
 import type { MoveImpact, OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionSet, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import {
-  effectiveOfferingGroup, formatDecisionAuditChange, isCoreSubjectCategory, MAX_OFFERING_GROUP, offeringGroupLabel, summarizeOfferingGroups,
+  approvedOfferingLabel, effectiveOfferingGroup, formatDecisionAuditChange, isCoreSubjectCategory, MAX_OFFERING_GROUP, offeringGroupLabel, summarizeOfferingGroups,
   type OfferingGroup,
 } from '../../../../../packages/shared/src/offerings/groups';
 import { IconButton, PagerButtons } from '../../components/icon-button/IconButton';
@@ -123,10 +123,7 @@ const classTypeLabel = (classType: ClassType) => classType === 'LAB' ? 'Lab' : c
 const checkIcon = <svg className="coordinator-check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4.5 4.5L19 7"/></svg>;
 const chevronIcon = <svg className="coordinator-chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>;
 
-/**
- * A subject's decision (S4-P004-009, S4-P004-027): Approve opens a non-clipped portal menu to pick Group 1..maxSubjects
- * or No group (no class), or Back to pending when already approved. Not offered toggles REMOVED / PENDING.
- */
+/** Scheduled classes use the group menu. Subjects without a class can be offered directly. */
 function DecisionToggle({ row, maxSubjects, saving, onDecide, approveOnly = false }: {
   approveOnly?: boolean;
   row: SubjectRow; maxSubjects: number; saving: boolean;
@@ -151,7 +148,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide, approveOnly = fals
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return null;
     const menuWidth = Math.max(210, Math.round(rect.width));
-    const estimatedHeight = (groups.length + (row.status === 'APPROVED' ? 3 : 2)) * 42 + (!row.hasScheduledClass ? 28 : 0) + 16;
+    const estimatedHeight = (groups.length + (row.status === 'APPROVED' && !approveOnly ? 1 : 0)) * 42 + 24;
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
     const top = openUp ? Math.max(12, rect.top - estimatedHeight - 6) : Math.min(window.innerHeight - 60, rect.bottom + 6);
@@ -224,8 +221,10 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide, approveOnly = fals
   }
 
   const isApproved = row.status === 'APPROVED';
-  const isNotSet = isApproved && row.effectiveGroup === null;
-  const approveLabel = !isApproved ? 'Approve' : isNotSet ? 'Set group' : offeringGroupLabel(row.effectiveGroup, 'coordinator');
+  const offered = isApproved && row.effectiveGroup === 'NONE' && !row.hasScheduledClass;
+  const isNotSet = isApproved && (row.hasScheduledClass ? typeof row.effectiveGroup !== 'number' : !offered);
+  const approveLabel = !row.hasScheduledClass ? (offered ? 'Offered' : 'Offer')
+    : !isApproved ? 'Approve' : isNotSet ? 'Set group' : offeringGroupLabel(row.effectiveGroup, 'coordinator');
   const approveClass = 'coordinator-decision-option is-approved' + (isNotSet ? ' is-not-set' : '');
   const portalTarget = typeof document !== 'undefined' ? (triggerRef.current?.closest('dialog') ?? document.querySelector('.admin-shell') ?? document.body) : null;
 
@@ -237,15 +236,22 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide, approveOnly = fals
       className={approveClass}
       data-offering-group={isApproved ? row.effectiveGroup ?? undefined : undefined}
       data-approved={isApproved && !isNotSet ? 'true' : undefined}
-      aria-haspopup="menu"
-      aria-expanded={open}
+      aria-haspopup={row.hasScheduledClass ? 'menu' : undefined}
+      aria-expanded={row.hasScheduledClass ? open : undefined}
+      aria-pressed={row.hasScheduledClass ? undefined : offered}
+      title={offered ? 'Back to pending' : undefined}
       aria-controls={open ? menuId : undefined}
       aria-disabled={saving || undefined}
-      onClick={() => { if (!saving) setOpen(value => !value); }}
+      onClick={() => {
+        if (saving) return;
+        if (row.hasScheduledClass) setOpen(value => !value);
+        else if (offered) onDecide(row, 'PENDING', null);
+        else onDecide(row, 'APPROVED', 'NONE');
+      }}
     >
       {isApproved && !isNotSet && checkIcon}
       <span>{approveLabel}</span>
-      {chevronIcon}
+      {row.hasScheduledClass && chevronIcon}
     </button>
     {!approveOnly && <button
       type="button"
@@ -266,51 +272,21 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide, approveOnly = fals
         style={{ top: `${coords.top}px`, left: `${coords.left}px`, minWidth: `${coords.width}px` }}
         onKeyDown={onMenuKeyDown}
       >
-        {!row.hasScheduledClass ? (
-          <div role="group" aria-label="No weekend class">
-            <p className="coordinator-group-menu-note" aria-hidden="true">No weekend class</p>
-            <button
-              type="button"
-              role="menuitemradio"
-              aria-checked={isApproved && row.effectiveGroup === 'NONE'}
-              className="coordinator-group-menu-item"
-              data-offering-group={'NONE'}
-              onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', 'NONE'); }}
-            >
-              <span className="coordinator-group-menu-check" aria-hidden="true">{isApproved && row.effectiveGroup === 'NONE' ? checkIcon : null}</span>
-              <span>No group (no class)</span>
-            </button>
-          </div>
-        ) : (
-          <>
-            {groups.map(groupNo => {
-              const checked = isApproved && row.effectiveGroup === groupNo;
-              return <button
-                key={groupNo}
-                type="button"
-                role="menuitemradio"
-                aria-checked={checked}
-                className="coordinator-group-menu-item"
-                data-offering-group={groupNo}
-                onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', groupNo); }}
-              >
-                <span className="coordinator-group-menu-check" aria-hidden="true">{checked ? checkIcon : null}</span>
-                <span>Group {groupNo}</span>
-              </button>;
-            })}
-            <button
-              type="button"
-              role="menuitemradio"
-              aria-checked={isApproved && row.effectiveGroup === 'NONE'}
-              className="coordinator-group-menu-item"
-              data-offering-group={'NONE'}
-              onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', 'NONE'); }}
-            >
-              <span className="coordinator-group-menu-check" aria-hidden="true">{isApproved && row.effectiveGroup === 'NONE' ? checkIcon : null}</span>
-              <span>No group (no class)</span>
-            </button>
-          </>
-        )}
+        {groups.map(groupNo => {
+          const checked = isApproved && row.effectiveGroup === groupNo;
+          return <button
+            key={groupNo}
+            type="button"
+            role="menuitemradio"
+            aria-checked={checked}
+            className="coordinator-group-menu-item"
+            data-offering-group={groupNo}
+            onClick={() => { closeMenu(true); onDecide(row, 'APPROVED', groupNo); }}
+          >
+            <span className="coordinator-group-menu-check" aria-hidden="true">{checked ? checkIcon : null}</span>
+            <span>Group {groupNo}</span>
+          </button>;
+        })}
         {isApproved && !approveOnly && <>
           <hr className="coordinator-group-menu-sep"/>
           <button
@@ -333,7 +309,7 @@ function DecisionToggle({ row, maxSubjects, saving, onDecide, approveOnly = fals
 function StatusPill({ status, group, closed }: { status: OfferingDecisionStatus; group: OfferingGroup; closed: boolean }) {
   const shown = closed && status === 'PENDING' ? 'REMOVED' : status;
   if (shown === 'APPROVED') {
-    const label = `Approved · ${offeringGroupLabel(group, 'coordinator')}`;
+    const label = approvedOfferingLabel(group);
     return <span data-offering-group={group ?? undefined} className={'admin-pill ' + (group === null ? 'coordinator-pill-warning' : statusClass.APPROVED)}>{label}</span>;
   }
   return <span className={'admin-pill ' + statusClass[shown]}>{statusLabels[shown]}</span>;
@@ -568,6 +544,8 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       // While selection is open, taking an approved subject away withdraws it from the students who registered it.
       if (result.phase === 'OPEN' && result.beforeStatus === 'APPROVED' && result.afterStatus !== 'APPROVED') {
         notify(result.affectedPicks > 0 ? `${row.subjectCode} withdrawn. ${plural(result.affectedPicks, 'student')} who registered it will see a note.` : `${row.subjectCode} withdrawn.`);
+      } else if (result.afterStatus === 'APPROVED' && (result.afterGroup ?? group) === 'NONE') {
+        notify(row.subjectCode + ' offered.');
       } else if (result.beforeStatus === 'APPROVED' && result.afterStatus === 'APPROVED' && result.beforeGroup !== result.afterGroup) {
         const targetLabel = offeringGroupLabel(result.afterGroup ?? group, 'coordinator');
         const clashes = result.clashingStudents ?? 0;
@@ -628,7 +606,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     {confirming?.kind === 'withdraw' && <ActionDialog title={`Withdraw ${confirming.row.subjectCode}?`} confirmLabel="Withdraw" danger reasonLabel={null}
       description={`${plural(confirming.picks, 'student')} registered it. They will see a note.`} onCancel={() => setConfirming(null)}
       onSubmit={async () => { const { row, status } = confirming; setConfirming(null); await decide(row, status, null); }}/>}
-    {confirming?.kind === 'move' && <ActionDialog title={`Move ${confirming.row.subjectCode} to ${offeringGroupLabel(confirming.targetGroup, 'coordinator')}?`} confirmLabel="Move" reasonLabel={null}
+    {confirming?.kind === 'move' && <ActionDialog title={confirming.targetGroup === 'NONE' ? 'Offer ' + confirming.row.subjectCode + ' without a scheduled class?' : `Move ${confirming.row.subjectCode} to ${offeringGroupLabel(confirming.targetGroup, 'coordinator')}?`} confirmLabel="Move" reasonLabel={null}
       description={`${plural(confirming.impact.pickedCount, 'student')} registered it. ${confirming.impact.clashingStudents > 0 ? `${confirming.impact.clashingStudents} will have a clash.` : 'No student will have a clash.'}`} onCancel={() => setConfirming(null)}
       onSubmit={async () => { const { row, targetGroup } = confirming; setConfirming(null); await decide(row, 'APPROVED', targetGroup); }}/>}
     <ToastStack toasts={toasts} onDismiss={dismissToast} onExitAnimationEnd={onToastAnimationEnd}/>

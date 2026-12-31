@@ -55,7 +55,7 @@ export interface DecideOfferingRequest {
   status: OfferingDecisionStatus;
   /** The status the caller last saw; a different current status is a stale change (409 DECISION_STALE). */
   expectedStatus: OfferingDecisionStatus;
-  /** Target group when status is APPROVED (1..maxSubjects or 'NONE'); null/omitted otherwise (S4-P004-027). */
+  /** APPROVED requires 1..maxSubjects for scheduled classes and 'NONE' only for hasScheduledClass=false. Otherwise null/omitted. */
   group?: OfferingGroup;
   /** The group the caller last saw when expectedStatus is APPROVED; guards concurrent moves (409 DECISION_STALE). */
   expectedGroup?: OfferingGroup;
@@ -96,6 +96,7 @@ export interface MoveImpact {
   scope: ForecastScope;
   subjectId: Int32Id;
   subjectCode: string;
+  /** Move previews enforce the same target restriction as DecideOfferingRequest.group. */
   group: number | 'NONE';
   pickedCount: number;
   clashingStudents: number;

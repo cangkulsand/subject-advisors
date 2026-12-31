@@ -65,7 +65,7 @@ describe('offering groups shared rules (S4-P004-027)', () => {
     expect(offeringGroupLabel(2, 'coordinator')).toBe('Group 2');
     expect(offeringGroupLabel(2, 'student')).toBe('Group 2');
     expect(offeringGroupLabel(2, 'short')).toBe('G2');
-    expect(offeringGroupLabel('NONE', 'coordinator')).toBe('No group');
+    expect(offeringGroupLabel('NONE', 'coordinator')).toBe('Offered');
     expect(offeringGroupLabel('NONE', 'student')).toBe('No class');
     expect(offeringGroupLabel(null)).toBe('Not set');
   });
@@ -186,11 +186,11 @@ describe('offering groups shared rules (S4-P004-027)', () => {
     expect(formatDecisionAuditChange({ beforeStatus: 'APPROVED', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: 1 }))
       .toBe('Not set → Group 1');
     expect(formatDecisionAuditChange({ beforeStatus: 'APPROVED', afterStatus: 'APPROVED', beforeGroup: 1, afterGroup: 'NONE' }))
-      .toBe('Group 1 → No group');
+      .toBe('Group 1 → Offered');
     expect(formatDecisionAuditChange({ beforeStatus: 'PENDING', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: 2 }))
       .toBe('Pending → Approved (Group 2)');
     expect(formatDecisionAuditChange({ beforeStatus: 'REMOVED', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: 'NONE' }))
-      .toBe('Not offered → Approved (No group)');
+      .toBe('Not offered → Offered');
     expect(formatDecisionAuditChange({ beforeStatus: 'APPROVED', afterStatus: 'REMOVED', beforeGroup: 2, afterGroup: null }))
       .toBe('Approved (Group 2) → Not offered');
     expect(formatDecisionAuditChange({ beforeStatus: 'PENDING', afterStatus: 'APPROVED', beforeGroup: null, afterGroup: null }))

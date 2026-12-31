@@ -407,7 +407,8 @@ function handleDecisions(state, route, method, url, headers, text) {
     const subjectId = Number(match[2]);
     const rawGroup = url.searchParams.get('group');
     const group = rawGroup === 'NONE' ? 'NONE' : Number(rawGroup);
-    const [subjectCode] = decisionCatalogue.get(subjectId);
+    const [subjectCode, , , , , scheduled = true] = decisionCatalogue.get(subjectId);
+    if (scheduled === (group === 'NONE')) return failure(400, 'INVALID_REQUEST', 'Invalid group for this subject.');
     const pickedCount = (state.picks.get(subjectId) ?? []).length;
     return ok({ scope, subjectId, subjectCode, group, pickedCount, clashingStudents: countClashes(state, subjectId, group) });
   }
@@ -471,7 +472,7 @@ function handleDecisions(state, route, method, url, headers, text) {
   if (!decisionCatalogue.has(body.subjectId)) return failure(422, 'DECISION_SUBJECT_NOT_FOUND', 'The subject is not in the programme catalogue.');
   if (body.subjectId === 105 && body.status === 'APPROVED') return failure(422, 'SUBJECT_EXCLUDED', 'Subjects excluded from the offering forecast cannot be approved.');
   const [, , , , , subjectHasClass = true] = decisionCatalogue.get(body.subjectId);
-  if (body.status === 'APPROVED' && !subjectHasClass && body.group !== 'NONE') return failure(400, 'INVALID_REQUEST', 'This subject has no scheduled class and can only be approved under No group (no class).');
+  if (body.status === 'APPROVED' && subjectHasClass === (body.group === 'NONE')) return failure(400, 'INVALID_REQUEST', 'Invalid group for this subject.');
   if (state.staleDecision) { state.staleDecision = false; decideSubject(state, body.subjectId, state.decisions.has(body.subjectId) ? 'PENDING' : 'REMOVED', null); }
   const existing = state.decisions.get(body.subjectId);
   const current = existing?.status ?? 'PENDING';

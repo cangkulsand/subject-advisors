@@ -24,7 +24,7 @@ export function reason(s: Recommendation, target: string) {
     case 'R2': return `Does not run in ${target.toLowerCase()} semesters`;
     case 'R3': return 'No eligible students or records awaiting verification';
     case 'R4': return f.problem ?? 'Check the class size rule';
-    case 'R5': return `All marked Unqualified · Verify records (${f.uncertain})`;
+    case 'R5': return `All marked Unqualified (${f.uncertain})`;
     case 'R6': return f.scheduled ? `${f.eligible} eligible, minimum ${min}` : `${f.eligible} eligible, no scheduled class`;
     case 'R7': return `${f.nearGraduation} near graduation, ${f.eligible} eligible (minimum ${min})`;
     case 'R8': return `${f.eligible} eligible + ${f.uncertain} marked Unqualified could meet the minimum of ${min} after verification`;
@@ -39,7 +39,7 @@ export function warnings(s: Recommendation, status: Status) {
   const f = s.facts;
   const text: Record<Warning, string> = {
     W1: `Below break-even (${f.rule?.breakEven})`,
-    W2: `${Math.round(100 * f.uncertain / (f.eligible + f.uncertain || 1))}% Unqualified · Verify records`,
+    W2: `${Math.round(100 * f.uncertain / (f.eligible + f.uncertain || 1))}% Unqualified`,
     W3: `${f.blocked} waiting on a prerequisite`,
     W4: status === 'APPROVED' ? 'Saved as Approved' : 'Saved as Not offered',
   };

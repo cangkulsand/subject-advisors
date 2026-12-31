@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ForecastContext, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { OfferingDecisionAuditEntry } from '../../../../../packages/shared/src/forecasting/offering-decisions';
-import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
+import { approvedOfferingLabel } from '../../../../../packages/shared/src/offerings/groups';
 import type { CoordinatorClient } from './client';
 import { CellLabel, PageHeading, semesterLabel, usePagedList, useRead } from './coordinator-ui';
 import { AuditTable } from './ForecastsPage';
@@ -49,7 +49,7 @@ function History({ client, scope }: { client: CoordinatorClient; scope: Forecast
               <th scope="row"><strong>{row.name}</strong><span className="coordinator-subject-code">{row.code}</span></th>
               <td><CellLabel>Credits</CellLabel>{row.credits}</td>
               <td><CellLabel>Decision</CellLabel><span className={'admin-pill ' + (row.decision === 'Approved' ? 'coordinator-pill-success' : 'coordinator-pill-muted')}>
-                {row.decision === 'Approved' ? (row.group !== null ? `Approved · ${offeringGroupLabel(row.group, 'coordinator')}` : 'Approved') : 'Not offered'}
+                {row.decision === 'Approved' ? (row.group !== null ? approvedOfferingLabel(row.group) : 'Approved') : 'Not offered'}
               </span></td>
               <td><CellLabel>Registered by</CellLabel>{row.picks
                 ? <button type="button" className="coordinator-count-button" aria-haspopup="dialog" aria-label={`View students for ${row.code}`} title="View students" onClick={() => setViewing({ subjectId: row.subjectId, code: row.code })}><span className="coordinator-number">{row.picks}</span>{studentsIcon}</button>

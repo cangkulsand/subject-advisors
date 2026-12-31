@@ -148,7 +148,9 @@ describe('coordinator offering advice', () => {
     const { rows, flags } = primaryExplanation(result,'PENDING','NORMAL',1,1);
     expect(rows.find(r => r.matched)).toMatchObject({ id: 'R5', title: 'Unqualified students',
       text: expect.stringContaining('3 marked Unqualified') });
-    expect(flags).toEqual([{ id: 'W2', text: '30% Unqualified · Verify records' }]);
+    expect(flags).toEqual([{ id: 'W2', text: '30% Unqualified' }]);
+    const example = primaryExplanation(run(subject(10,0,7)), 'PENDING', 'NORMAL', 1, 1);
+    expect(example.flags).toContainEqual({ id: 'W2', text: '41% Unqualified' });
     expect(JSON.stringify({ rows, flags })).not.toMatch(/\buncertain(?:ty)?\b/i);
   });
   it('keeps warnings informational and compares only definite decisions with live saves', () => {

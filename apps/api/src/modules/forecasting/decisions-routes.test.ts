@@ -492,7 +492,10 @@ describe('offering groups, move impact, clash flags and stale moves (S4-P004-027
     fake.seedRoster(scope, roster, { maxSubjects: 3, maxCredits: 10 });
     expect((await decide(deps, A, 'APPROVED', 'PENDING', { group: 1 })).status).toBe(200);
     expect((await decide(deps, B, 'APPROVED', 'PENDING', { group: 2 })).status).toBe(200);
-    expect((await decide(deps, C, 'APPROVED', 'PENDING', { group: 'NONE' })).status).toBe(200);
+    const rejected = await decide(deps, C, 'APPROVED', 'PENDING', { group: 'NONE' });
+    expect(rejected.status).toBe(400);
+    expect(await errorCode(rejected)).toBe('INVALID_REQUEST');
+    expect(fake.audit).toHaveLength(2);
     fake.seedPicks(scope, A, [roster[0]!]);
     fake.seedPicks(scope, B, [roster[0]!, roster[1]!]);
 
@@ -502,9 +505,13 @@ describe('offering groups, move impact, clash flags and stale moves (S4-P004-027
     expect(impact.headers.get('cache-control')).toBe('no-store');
     expect(await readData(impact)).toEqual({ scope, subjectId: B, subjectCode: 'LAB102', group: 1, pickedCount: 2, clashingStudents: 1 });
 
-    // Dry-run move impact for moving B -> NONE never clashes.
+    // A scheduled subject cannot bypass clashes by moving out of the timetable.
     const noneImpact = await get(deps, `offering-decisions/${B}/move-impact?${QUERY}&group=NONE`);
-    expect(await readData(noneImpact)).toMatchObject({ group: 'NONE', pickedCount: 2, clashingStudents: 0 });
+    expect(noneImpact.status).toBe(400);
+    expect(await errorCode(noneImpact)).toBe('INVALID_REQUEST');
+    const invalidMove = await decide(deps, B, 'APPROVED', 'APPROVED', { expectedGroup: 2, group: 'NONE' });
+    expect(invalidMove.status).toBe(400);
+    expect(fake.audit).toHaveLength(2);
 
     // Execute the move B: Group 2 -> Group 1. Picks stay intact; Siti now has a clash.
     const moved = await decide(deps, B, 'APPROVED', 'APPROVED', { expectedGroup: 2, group: 1 });

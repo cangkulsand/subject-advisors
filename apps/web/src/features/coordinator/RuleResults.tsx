@@ -4,7 +4,7 @@ import { SegmentedFilter, TableToolbar } from '../../components/table-toolbar/Ta
 import { decisions, labels, unqualifiedDefinition, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { primaryExplanation } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
 import { advisedStatus, classesText, reason, warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
-import { offeringGroupLabel } from '../../../../../packages/shared/src/offerings/groups';
+import { approvedOfferingLabel } from '../../../../../packages/shared/src/offerings/groups';
 import type { SubjectRow } from './ForecastsPage';
 import { ReadOnlyDialog } from './coordinator-ui';
 import { comparisonPrompt, resultTable } from '../../../../../packages/shared/src/forecasting/rule-advice/compare';
@@ -97,7 +97,7 @@ export function RuleResults({ data, rows, editable, onPick, decide }: AdviceActi
     const expected = advisedStatus(s.decision);
     const close = inDialog ? () => setCurrent(null) : undefined;
     if (!editable || (expected === row.status && !(row.status === 'APPROVED' && row.effectiveGroup === null))) {
-      return <span className="ra-saved">{row.status === 'APPROVED' ? '✓ Approved · ' + offeringGroupLabel(row.effectiveGroup, 'coordinator')
+      return <span className="ra-saved">{row.status === 'APPROVED' ? '✓ ' + approvedOfferingLabel(row.effectiveGroup)
         : row.status === 'REMOVED' ? 'Not offered' : 'Pending'}</span>;
     }
     if (!expected) return <button type="button" className="ra-table" onClick={() => { close?.(); onPick(s.subjectCode); }}>Show in table</button>;

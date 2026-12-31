@@ -63,8 +63,12 @@ export function offeringGroupLabel(
   style: 'coordinator' | 'student' | 'short' = 'coordinator',
 ): string {
   if (typeof group === 'number') return style === 'short' ? `G${group}` : `Group ${group}`;
-  if (group === 'NONE') return style === 'student' ? 'No class' : 'No group';
+  if (group === 'NONE') return style === 'coordinator' ? 'Offered' : 'No class';
   return 'Not set';
+}
+
+export function approvedOfferingLabel(group: OfferingGroup): string {
+  return group === 'NONE' ? 'Offered' : 'Approved · ' + offeringGroupLabel(group);
 }
 
 export type GroupTileWarning = 'EMPTY' | 'NEEDS_CORE' | 'NEEDS_OTHER' | null;
@@ -303,13 +307,11 @@ export function formatDecisionAuditChange(entry: {
   if (entry.beforeStatus === 'APPROVED' && entry.afterStatus === 'APPROVED') {
     return `${offeringGroupLabel(entry.beforeGroup ?? null, 'coordinator')} → ${offeringGroupLabel(entry.afterGroup ?? null, 'coordinator')}`;
   }
-  const before =
-    entry.beforeStatus === 'APPROVED' && entry.beforeGroup !== undefined && entry.beforeGroup !== null
-      ? `Approved (${offeringGroupLabel(entry.beforeGroup, 'coordinator')})`
-      : AUDIT_STATUS_LABEL[entry.beforeStatus];
-  const after =
-    entry.afterStatus === 'APPROVED' && entry.afterGroup !== undefined && entry.afterGroup !== null
-      ? `Approved (${offeringGroupLabel(entry.afterGroup, 'coordinator')})`
-      : AUDIT_STATUS_LABEL[entry.afterStatus];
+  function label(status: keyof typeof AUDIT_STATUS_LABEL, group?: OfferingGroup) {
+    if (status !== 'APPROVED' || group == null) return AUDIT_STATUS_LABEL[status];
+    return group === 'NONE' ? 'Offered' : 'Approved (' + offeringGroupLabel(group) + ')';
+  }
+  const before = label(entry.beforeStatus, entry.beforeGroup);
+  const after = label(entry.afterStatus, entry.afterGroup);
   return `${before} → ${after}`;
 }

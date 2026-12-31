@@ -751,10 +751,9 @@ else {
       await first.getByText(/Approved · Group 2/).waitFor();
       assert.equal(state.adviceHits, 1);
       await panel.getByRole('button', { name: /^All / }).click();
-      await row('SECJ3032').getByRole('button', { name: 'Approve SECJ3032' }).click();
-      const menu = page.getByRole('menu', { name: 'Choose group for SECJ3032' });
-      assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['No group (no class)']);
-      await page.keyboard.press('Escape');
+      await row('SECJ3032').getByRole('button', { name: 'Offer SECJ3032' }).click();
+      await row('SECJ3032').getByText('✓ Offered', { exact: true }).waitFor();
+      assert.equal(state.decisions.get(108).group, 'NONE');
       await row('SECD2523').getByText('Show in table').click();
       await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECD2523');
       assert.deepEqual(await subjectCodes(page), ['SECD2523']);
@@ -1629,7 +1628,7 @@ else {
       assert.match(await rows.nth(1).innerText(), /Not offered\s+—/);
       assert.equal(await page.getByText(/^Read only/).count(), 0, 'no explanation line');
       assert.equal(await rows.nth(1).getByRole('button').count(), 0, 'no View students for a removed subject');
-      assert.match(await rows.nth(2).innerText(), /Approved · No group\s+0/);
+      assert.match(await rows.nth(2).innerText(), /Offered\s+0/);
       assert.equal(await rows.nth(2).getByRole('button').count(), 0);
       assert.equal(await page.getByRole('group', { name: /^Decision for / }).count(), 0, 'read only');
       await openAudit(page);
@@ -1810,6 +1809,7 @@ else {
       await trigger.click();
       const menu = page.getByRole('menu', { name: 'Choose group for SECJ1013', exact: true });
       await menu.waitFor();
+      assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['Group 1', 'Group 2', 'Group 3']);
       assert.equal(await menu.evaluate(el => el.closest('.admin-table-scroll') === null), true, 'menu is portalled outside the scroll container');
       await page.keyboard.press('Escape');
       await menu.waitFor({ state: 'detached' });
@@ -1829,10 +1829,8 @@ else {
       await page.getByText('SECD2523 approved (Group 1).').waitFor();
       assert.equal(await summary.locator('[data-group-tile="1"].is-ok').count(), 1);
 
-      // Approve SCSJ1013 (Core) into No group (no class).
-      await pickAction(page, 'SCSJ1013', 'Approved', 'No group (no class)');
-      await page.getByText('SCSJ1013 approved (No group).').waitFor();
-      await summary.locator('[data-group-tile="NONE"]').getByText('1 subject', { exact: true }).waitFor();
+      await pickAction(page, 'SCSJ1013', 'Approved', 'Group 3');
+      await page.getByText('SCSJ1013 approved (Group 3).').waitFor();
 
       // Approve SECJ1023 (Core) into Group 2 via keyboard ArrowDown -> Group 2.
       await decision(page, 'SECJ1023').locator('button.is-approved').click();
@@ -1841,7 +1839,7 @@ else {
       await page.keyboard.press('Enter');
       await page.getByText('SECJ1023 approved (Group 2).').waitFor();
 
-      // Sort by Group orders Group 1, Group 2, No group.
+      // Sort by Group orders Group 1, Group 2, Group 3.
       const bar = page.getByRole('search', { name: 'Filter and sort subjects' });
       await bar.getByRole('button', { name: /^Sort:/ }).click();
       await page.getByRole('menuitemradio', { name: 'Group', exact: true }).click();
@@ -1914,28 +1912,41 @@ else {
       assert.equal(await pickersDialog.locator('tbody tr', { hasText: 'Bakri bin Hassan' }).locator('.coordinator-pill-danger').count(), 0);
     });
 
-    await check('offering groups: no-class subject locks menu to No group (no class) only (S4-P004-028)', async page => {
+    await check('offering groups: cancelling a project withdrawal keeps its registrations', async page => {
+      const state = await mock(page, { seed: 'decided', phase: 'open', noClassSubject: true });
+      state.decisions.set(108, { status: 'APPROVED', group: 'NONE', decidedAt: '2026-10-01T00:00:00.000Z' });
+      state.picks.set(108, pickers.slice(0, 1));
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const offered = decision(page, 'SECJ3032').getByRole('button', { name: 'Offered', exact: true });
+      await offered.click();
+      const confirm = page.getByRole('dialog', { name: 'Withdraw SECJ3032?' });
+      await confirm.getByText('1 student registered it. They will see a note.').waitFor();
+      await confirm.getByRole('button', { name: 'Cancel' }).click();
+      await confirm.waitFor({ state: 'detached' });
+      assert.equal(await offered.getAttribute('aria-pressed'), 'true');
+      assert.equal(state.decisions.get(108).group, 'NONE');
+      assert.equal(state.picks.get(108).length, 1);
+    });
+
+    await check('offering groups: offer and undo a project directly without a group menu', async page => {
       const state = await mock(page, { seed: 'decided', noClassSubject: true });
       await page.goto(base + forecastUrl); await forecastReady(page);
       const trigger = decision(page, 'SECJ3032').locator('button.is-approved');
-      await trigger.click();
-      const menu = page.getByRole('menu', { name: 'Choose group for SECJ3032', exact: true });
-      await menu.waitFor();
-      await menu.getByText('No weekend class', { exact: true }).waitFor();
-      assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['No group (no class)'], 'numbered groups 1..3 are not offered for no-class subjects');
-      await page.screenshot({ path: shots + 'forecast-no-class-menu-desktop.png', fullPage: true });
-      await menu.getByRole('menuitemradio', { name: 'No group (no class)', exact: true }).click();
-      await page.getByText('SECJ3032 approved (No group).').waitFor();
+      assert.equal(await trigger.innerText(), 'Offer');
+      assert.equal(await trigger.getAttribute('aria-haspopup'), null);
+      await trigger.press('Enter');
+      await page.getByText('SECJ3032 offered.').waitFor();
       assert.equal(state.decisions.get(108).group, 'NONE');
-      // Re-open menu when approved: still only No group (no class) + Back to pending.
+      await trigger.getByText('Offered', { exact: true }).waitFor();
+      assert.equal(await trigger.getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('menu', { name: 'Choose group for SECJ3032' }).count(), 0);
+      await page.locator('[data-group-tile="NONE"]').getByText('1 subject', { exact: true }).waitFor();
       await trigger.click();
-      await menu.waitFor();
-      await menu.getByText('No weekend class', { exact: true }).waitFor();
-      assert.deepEqual(await menu.getByRole('menuitemradio').allInnerTexts(), ['No group (no class)']);
-      assert.equal(await menu.getByRole('menuitemradio', { name: 'No group (no class)', exact: true }).getAttribute('aria-checked'), 'true');
-      await menu.getByRole('menuitem', { name: 'Back to pending', exact: true }).waitFor();
-      await page.keyboard.press('Escape');
-      // Sort by Group keeps Not offered at the bottom while placing No group after numbered groups.
+      await trigger.getByText('Offer', { exact: true }).waitFor();
+      assert.equal(state.decisions.has(108), false);
+      await trigger.click();
+      await trigger.getByText('Offered', { exact: true }).waitFor();
+      // Sort by Group keeps Not offered at the bottom after numbered groups and projects.
       const bar = page.getByRole('search', { name: 'Filter and sort subjects' });
       await bar.getByRole('button', { name: /^Sort:/ }).click();
       await page.getByRole('menuitemradio', { name: 'Group', exact: true }).click();

@@ -83,6 +83,14 @@ async function read(url: URL, deps: ForecastingDependencies, actor: string): Pro
   return authJson({ data: set });
 }
 
+function validateTargetGroup(hasScheduledClass: boolean | undefined, group: OfferingGroup): void {
+  if (hasScheduledClass === false) {
+    if (group !== 'NONE') bad('This subject has no scheduled class. Choose Offer.');
+  } else if (group === 'NONE') {
+    bad('Choose a numbered group for a scheduled class.');
+  }
+}
+
 async function decide(request: Request, deps: ForecastingDependencies, actor: string): Promise<Response> {
   const key = request.headers.get('idempotency-key');
   if (key !== null && (key.length < 1 || key.length > 128)) bad('Idempotency-Key must be 1-128 characters.');
@@ -104,10 +112,7 @@ async function decide(request: Request, deps: ForecastingDependencies, actor: st
   if (!subject) throw new ForecastingError('DECISION_SUBJECT_NOT_FOUND');
   // Excluded subjects cannot be approved, but an earlier decision must stay removable.
   if (!subject.includeInOfferingForecast && input.status === 'APPROVED') throw new ForecastingError('SUBJECT_EXCLUDED');
-  // No-class subjects (e.g. Project I/II, Industrial Training; S4-P004-028) can only be approved as No group (no class).
-  if (input.status === 'APPROVED' && subject.hasScheduledClass === false && input.group !== 'NONE') {
-    bad('This subject has no weekend class and can only be approved as No group (no class).');
-  }
+  if (input.status === 'APPROVED') validateTargetGroup(subject.hasScheduledClass, input.group);
   if (input.importBatchId !== null) {
     const batch = await deps.repository.getBatch(input.importBatchId);
     // A removed snapshot (S3-P004-022) cannot be the source of a new decision (S3-P004-026).
@@ -150,9 +155,7 @@ async function moveImpact(url: URL, subjectId: number, deps: ForecastingDependen
   const maxSubjects = Math.min(window.semester.maxSubjects ?? MAX_OFFERING_GROUP, MAX_OFFERING_GROUP);
   const group = parseQueryGroup(url.searchParams.get('group'), maxSubjects);
   const subject = await catalogueSubject(deps, scope, subjectId);
-  if (subject.hasScheduledClass === false && group !== 'NONE') {
-    bad('This subject has no scheduled class and can only be approved under No group (no class).');
-  }
+  validateTargetGroup(subject.hasScheduledClass, group);
   const counts = await deps.decisions.moveImpact(scope, subjectId, group);
   const data: MoveImpact = { scope, subjectId, subjectCode: subject.subjectCode, group, ...counts };
   return authJson({ data });
