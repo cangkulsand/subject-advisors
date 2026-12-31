@@ -73,7 +73,7 @@ async function mock(page,state={}){
   const studentProfileState=availableRoles.includes('STUDENT')?(state.setup?'SETUP_REQUIRED':'COMPLETE'):'NOT_APPLICABLE';
   const data=path==='/api/me'?{clerkUserId:'user_test',appRole:role,roles,availableRoles,studentProfileState,accessStatus:'ACTIVE',profileState:role==='STUDENT'?studentProfileState:'NOT_APPLICABLE',landingPath:role==='SYSTEM_ADMIN'?'/admin':role==='COORDINATOR'?'/coordinator':state.setup?'/student/setup':'/student'}
    :path==='/api/profile'?(state.setup?null:profile):path==='/api/profile/options'?{learningCentres:[{learningCentreId:1,centreCode:'KL',centreName:'DEMO Kuala Lumpur'},{learningCentreId:2,centreCode:'JB',centreName:'DEMO Johor Bahru'}],curricula:[{curriculumId:1,curriculumVersion:'DEMO',programmeId:1,programmeCode:'DEMO',programmeName:'DEMO',effectiveYear:2022,totalCreditRequired:131}],subjects:[{subjectId:1,subjectCode:'DEMO101',subjectName:'DEMO Subject',creditHours:3,subjectCategory:'CORE'}],currentSemester:{semesterId:1,academicYear:'1001/1002',semesterNo:1,semesterType:'NORMAL'},currentAcademicYear:'1001/1002',semesters:[{semesterId:1,academicYear:'1001/1002',semesterNo:1,semesterType:'NORMAL'}]}
-   :path==='/api/academic-records'?[]:path==='/api/semester-offerings'?{currentSemesterId:'1',window:{status:'OPEN',targetSemesterId:'1',selectionOpensAt:null,selectionClosesAt:null,learningCentreName:'KL'},curriculum:{curriculumId:'1',name:'DEMO',programmeName:'DEMO'},subjects:[{subjectId:'102',curriculumSubjectId:'1',code:'DEMO101',name:'DEMO Subject',creditHours:3}],semesters:[{semesterId:'1',academicYear:'1001/1002',semesterNo:1}],selection:{semesterId:'1',curriculumSubjectIds:[]}}
+   :path==='/api/academic-records'?(state.calculatorHistory ?? []):path==='/api/semester-offerings'?{currentSemesterId:'1',window:{status:'OPEN',targetSemesterId:'1',selectionOpensAt:null,selectionClosesAt:null,learningCentreName:'KL'},curriculum:{curriculumId:'1',name:'DEMO',programmeName:'DEMO'},subjects:[{subjectId:'102',curriculumSubjectId:'1',code:'DEMO101',name:'DEMO Subject',creditHours:3}],semesters:[{semesterId:'1',academicYear:'1001/1002',semesterNo:1}],selection:{semesterId:'1',curriculumSubjectIds:[]}}
    :path==='/api/pathway/graph'?(state.pathway??{curriculumId:1,curriculumVersion:'DEMO',programmeName:'Fictional demo programme',demo:true,nodes:[
     {id:'1',subjectCode:'DEMO101',subjectName:'Foundations',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'COMPLETED',grade:'A',recognizedCredits:3},
     {id:'2',subjectCode:'DEMO201',subjectName:'Applied study',creditHours:3,isCompulsory:true,subjectCategory:'CORE',status:'REMAINING',grade:null,recognizedCredits:null},
@@ -170,8 +170,10 @@ try{
   await fill('GPA credit hours', '60');
   await click('Use saved offerings');
   assert.deepEqual(await calc.getByRole('table').locator('tbody td:nth-child(3)').allTextContents(),
-    ['3.24', '3.19', '3.14', '3.10', '3.05']);
+    ['3.24', '3.24', '3.22', '3.21', '3.19', '3.17', '3.16', '3.14', '3.13', '3.11', '3.10', '3.08', '3.05']);
   const grade = (code, value) => calc.getByLabel('Grade for ' + code).selectOption(value);
+  await grade('DEMO101','A-');
+  assert.equal(await summary.locator('dd').nth(1).textContent(), '3.22');
   await grade('DEMO101','A');
   await add('CGPA simulation','DEMO102');
   await grade('DEMO102','B');
@@ -191,7 +193,7 @@ try{
   await calc.getByText('Advanced settings', { exact: true }).click();
   await fill('Quality points (optional)', '192');
   await fill('A points','3');
-  assert.equal(await calc.getByText(/Use decreasing grade points/).count(), 1);
+  assert.equal(await calc.getByText(/Points must decrease from A to E/).count(), 1);
   await fill('A points','4');
   await calc.getByText('Advanced settings', { exact: true }).click();
   await click('Clear predicted grades');
@@ -215,6 +217,75 @@ try{
   assert.equal(await calc.getByLabel('Current CGPA').inputValue(), '');
   assert.ok(state.requests.every(r => r.method === 'GET'));
  }, width);
+ await check('P001 calculators filter prior grades and require explicit repeats', async page => {
+  page.setDefaultTimeout(20000);
+  const state = await mock(page, { calculatorFixtures: true, calculatorHistory: [
+   { subjectId: 1, status: 'FAILED', grade: 'E' },
+   { subjectId: 1, status: 'COMPLETED', grade: 'C+' },
+   { subjectId: 2, status: 'FAILED', grade: 'E' },
+   { subjectId: 3, status: 'WITHDRAWN', grade: null },
+  ] });
+  await page.goto(base + '/student/calculators');
+  const calc = page.locator('.s4-calc');
+  const click = name => calc.getByRole('button', { name, exact: true }).click();
+  await calc.getByRole('button', { name: 'Use saved offerings' }).waitFor();
+  await calc.getByRole('button', { name: 'CGPA impact', exact: true }).click();
+  await calc.getByText(/Saved offerings skip/).waitFor();
+  assert.equal(await calc.getByRole('button', { name: 'Use saved offerings' }).count(), 0);
+  await calc.getByLabel('Current CGPA').fill('3.20');
+  await calc.getByLabel('GPA credit hours', { exact: true }).fill('60');
+  await click('Add subject to CGPA simulation');
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByLabel('Search subjects');
+  const options = dialog.locator('.calc-results button');
+  assert.equal(await options.count(), 1);
+  await search.fill('DEMO101');
+  assert.equal(await options.count(), 0);
+  await search.fill('DEMO103');
+  await search.press('Enter');
+  assert.equal(await calc.getByLabel('Previous attempt for DEMO103').inputValue(), 'new');
+  assert.ok(await calc.getByRole('button', { name: 'Add subject to CGPA simulation' }).isDisabled());
+  await click('Retake / Retarget');
+  assert.equal(await options.count(), 2);
+  await assertReadable(page, 'Retake search');
+  await search.fill('DEMO101');
+  await search.press('Enter');
+  await calc.getByLabel('Grade for DEMO101').selectOption('B+');
+  const previous = calc.getByLabel('Previous attempt for DEMO101');
+  assert.equal(await previous.inputValue(), '');
+  assert.equal(await calc.getByRole('table').count(), 0);
+  await previous.selectOption('count');
+  assert.equal(await calc.getByRole('table').locator('tbody tr').count(), 13);
+  await click('Retake / Retarget');
+  assert.equal(await options.count(), 1);
+  await options.first().click();
+  assert.equal(await calc.getByLabel('Previous attempt for DEMO102').inputValue(), '');
+  assert.ok(await calc.getByRole('button', { name: 'Retake / Retarget' }).isDisabled());
+  await click('Remove DEMO101');
+  await click('Retake / Retarget');
+  assert.equal(await options.count(), 1);
+  await page.keyboard.press('Escape');
+  assert.ok(state.requests.every(r => r.method === 'GET'));
+ }, 320);
+ await check('P001 calculators keep retakes accessible when no new subjects are available', async page => {
+  await mock(page, { calculatorFixtures: true, calculatorHistory: [
+   { subjectId: 1, status: 'COMPLETED', grade: 'B' },
+   { subjectId: 2, status: 'FAILED', grade: 'E' },
+   { subjectId: 3, status: 'EXEMPTED', grade: null },
+  ] });
+  await page.goto(base + '/student/calculators');
+  const calc = page.locator('.s4-calc');
+  await calc.getByRole('button', { name: 'CGPA impact', exact: true }).click();
+  const empty = calc.getByRole('button', { name: 'No new subjects available', exact: true });
+  await empty.waitFor();
+  assert.ok(await empty.isDisabled());
+  await calc.getByRole('button', { name: 'Retake / Retarget' }).click();
+  const options = page.getByRole('dialog').locator('.calc-results button');
+  assert.equal(await options.count(), 2);
+  await options.first().click();
+  await calc.getByLabel(/Previous attempt for DEMO/).waitFor();
+  assert.ok(await empty.isDisabled());
+ }, 320);
  await check('P001 calculators recover records independently and keep a manual budget in dark mode', async page => {
   const state = await mock(page, { calculatorFixtures:true, offeringsFail:true, recordsFail:true });
   await page.goto(base + '/student/calculators');

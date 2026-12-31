@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AcademicRecord } from '../../../../api/src/modules/records/contracts';
 import { InfoTip } from '../../components/info-tip/InfoTip';
 import { Amount, Remove, Reset, SubjectName, SubjectPicker, Summary, type Catalogue } from './Inputs';
-import { baselineFor, exampleScale, grades, newPrediction, project, type Baseline, type Grade, type Prediction } from './cgpa';
+import { baselineFor, exampleScale, grades, newPrediction, project, subjectGroups, type Baseline, type Grade, type Prediction } from './cgpa';
 
 const initial: Baseline = { firstTerm: false, cgpa: '', hours: '', qualityPoints: '' };
 
@@ -40,6 +40,18 @@ export function Cgpa({ catalogue, records }: { catalogue: Catalogue; records: Ac
   const [rows, setRows] = useState<Prediction[]>([]);
   const [advanced, setAdvanced] = useState(false);
   const [focusId, setFocusId] = useState<number>();
+  const { isNew, isRepeat } = subjectGroups(records);
+  const newSubjects = catalogue.subjects.filter(isNew);
+  const repeats = catalogue.subjects.filter(isRepeat);
+  const selectedSubjects = rows.map(row => row.subject);
+  const saved = catalogue.picks.filter(isNew);
+
+  function addSubjects(subjects: Catalogue['subjects']) {
+    const added = subjects.map(subject => newPrediction(subject, isRepeat(subject)));
+    setRows([...rows, ...added]);
+    setFocusId(added[0]?.subject.subjectId);
+  }
+
   const selected = rows.find(row => row.subject.subjectId === focusId) ?? rows[0];
   const baseline = baselineFor(base, scale);
   const semester = project(base, scale, rows);
@@ -95,12 +107,15 @@ export function Cgpa({ catalogue, records }: { catalogue: Catalogue; records: Ac
         <div className="calc-heading"><h2>Semester grades</h2>
           {rows.some(r => r.grade) && <button className="calc-quiet" onClick={resetGrades}>Clear predicted grades</button>}
         </div>
-        <SubjectPicker catalogue={catalogue} selected={rows.map(row => row.subject)} label="CGPA simulation"
-          onAdd={subjects => {
-            const added = subjects.map(s => newPrediction(s, records.some(r => s.subjectId === r.subjectId)));
-            setRows([...rows, ...added]);
-            setFocusId(added[0]?.subject.subjectId);
-          }} />
+        <SubjectPicker catalogue={{ ...catalogue, subjects: newSubjects, picks: saved }}
+          action={newSubjects.length === 0 ? 'No new subjects available' : undefined}
+          selected={selectedSubjects} label="CGPA simulation" onAdd={addSubjects} />
+        {saved.length < catalogue.picks.length && <small>Saved offerings skip previously graded and exempted subjects.</small>}
+        {repeats.length > 0 && <>
+          <SubjectPicker catalogue={{ subjects: repeats, picks: [], pickNotice: '' }}
+            selected={selectedSubjects} label="CGPA simulation" action="Retake / Retarget" onAdd={addSubjects} />
+          <small>Choose a failed subject to retake or a completed subject to target a higher grade.</small>
+        </>}
         <ul className="calc-list">
           {rows.map(row => {
             const { subject } = row;
@@ -131,7 +146,7 @@ export function Cgpa({ catalogue, records }: { catalogue: Catalogue; records: Ac
       </div>
       <section className="calc-card calc-impact">
         <h2>What if I get…?</h2>
-        {!selected ? <p className="calc-empty">Add a subject to compare five possible grades.</p> : <>
+        {!selected ? <p className="calc-empty">Add a subject to compare all {grades.length} grades.</p> : <>
           <label>Compare one subject<select value={selected.subject.subjectId} onChange={e => setFocusId(Number(e.target.value))}>
             {rows.map(({ subject }) => <option key={subject.subjectId} value={subject.subjectId}>{subject.subjectCode} · {subject.subjectName}</option>)}
           </select></label>

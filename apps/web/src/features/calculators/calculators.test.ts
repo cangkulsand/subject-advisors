@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { estimate, money, toSen } from './budget';
-import { baselineFor, exampleScale, grades, newPrediction, project, type Baseline, type Grade } from './cgpa';
+import { baselineFor, exampleScale, grades, newPrediction, project, subjectGroups, type Baseline, type Grade } from './cgpa';
 
 const subject = (id: number, credits = 3) => ({
   subjectId: id, subjectName: 'Example ' + id, subjectCode: 'EX' + id, creditHours: credits,
@@ -36,11 +36,36 @@ describe('UC28 semester estimates', () => {
 });
 
 describe('UC29 CGPA scenarios', () => {
-  it('compares the five grade impacts against one fixed baseline', () => {
+  it('compares each grade against the same 60-hour baseline', () => {
     expect(grades.map(g => {
       const result = project(base, exampleScale, [predict(1, g)]);
-      return [result.cgpa, result.change];
-    })).toEqual([['3.24', '+0.04'], ['3.19', '−0.01'], ['3.14', '−0.06'], ['3.10', '−0.10'], ['3.05', '−0.15']]);
+      return [g, exampleScale[g], result.cgpa, result.change];
+    })).toEqual([
+      ['A+', '4.00', '3.24', '+0.04'], ['A', '4.00', '3.24', '+0.04'], ['A-', '3.67', '3.22', '+0.02'],
+      ['B+', '3.33', '3.21', '+0.01'], ['B', '3.00', '3.19', '−0.01'], ['B-', '2.67', '3.17', '−0.03'],
+      ['C+', '2.33', '3.16', '−0.04'], ['C', '2.00', '3.14', '−0.06'], ['C-', '1.67', '3.13', '−0.07'],
+      ['D+', '1.33', '3.11', '−0.09'], ['D', '1.00', '3.10', '−0.10'], ['D-', '0.67', '3.08', '−0.12'],
+      ['E', '0.00', '3.05', '−0.15'],
+    ]);
+  });
+  it('allows a tie only for A+ and A and weights intermediate points before rounding', () => {
+    for (const change of [{ 'A+': '3.99' }, { 'B+': '3' }, { 'C-': '' }, { E: '-1' }, { 'D-': '0.671' }]) {
+      expect(baselineFor(base, { ...exampleScale, ...change })).toHaveProperty('error');
+    }
+    expect(project(base, exampleScale, [predict(1, 'A-'), predict(2, 'B+', 2)])).toMatchObject({
+      semester: '3.53', cgpa: '3.23',
+    });
+  });
+  it('separates new subjects, repeat attempts and exemptions regardless of record order', () => {
+    const { isNew, isRepeat } = subjectGroups([
+      { subjectId: 1, status: 'FAILED' }, { subjectId: 1, status: 'COMPLETED' },
+      { subjectId: 2, status: 'FAILED' }, { subjectId: 2, status: 'WITHDRAWN' },
+      { subjectId: 3, status: 'WITHDRAWN' }, { subjectId: 4, status: 'EXEMPTED' },
+      { subjectId: 6, status: 'COMPLETED' },
+    ]);
+    const list = [1, 2, 3, 4, 5, 6].map(id => subject(id));
+    expect(list.filter(isNew)).toEqual([subject(3), subject(5)]);
+    expect(list.filter(isRepeat)).toEqual([subject(1), subject(2), subject(6)]);
   });
   it('recomputes weighted projections on edits with no stale results', () => {
     const a = predict(1, 'A');

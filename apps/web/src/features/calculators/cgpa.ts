@@ -1,10 +1,31 @@
+import type { AcademicRecord } from '../../../../api/src/modules/records/contracts';
 import type { SubjectOption } from '../../../../api/src/modules/profile/contracts';
 
-export const grades = ['A', 'B', 'C', 'D', 'Fail'] as const;
+export const grades = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'E'] as const;
 export type Grade = typeof grades[number];
 export type Scale = Record<Grade, string>;
 // Illustration only. The student can edit the scale to match their programme.
-export const exampleScale: Scale = { A: '4', B: '3', C: '2', D: '1', Fail: '0' };
+export const exampleScale: Scale = {
+  'A+': '4.00', A: '4.00', 'A-': '3.67',
+  'B+': '3.33', B: '3.00', 'B-': '2.67',
+  'C+': '2.33', C: '2.00', 'C-': '1.67',
+  'D+': '1.33', D: '1.00', 'D-': '0.67', E: '0.00',
+};
+
+export function subjectGroups(records: Pick<AcademicRecord, 'subjectId' | 'status'>[]) {
+  const repeats = new Set<number>();
+  const exemptions = new Set<number>();
+  for (const { subjectId, status } of records) {
+    if (status === 'COMPLETED' || status === 'FAILED') repeats.add(subjectId);
+    if (status === 'EXEMPTED') exemptions.add(subjectId);
+  }
+  // A withdrawal alone does not establish an earlier graded attempt.
+  function isNew(subject: SubjectOption) {
+    return !repeats.has(subject.subjectId) && !exemptions.has(subject.subjectId);
+  }
+  return { isNew, isRepeat: (subject: SubjectOption) => repeats.has(subject.subjectId) };
+}
+
 export interface Baseline {
   cgpa: string;
   hours: string;
@@ -53,8 +74,8 @@ function signedChange(delta: number, divisor: number) {
 export function baselineFor(data: Baseline, scale: Scale) {
   const values = grades.map(grade => points(scale[grade]));
   const max = values[0]!;
-  if (values.some((value, i) => !Number.isFinite(value) || value > 400 || (i > 0 && value >= values[i - 1]!))) {
-    return { error: 'Use decreasing grade points from A to Fail within the 0–4 scale.' } as const;
+  if (values.some((value, i) => !Number.isFinite(value) || value > 400 || (i === 1 && value > max) || (i > 1 && value >= values[i - 1]!))) {
+    return { error: 'Use 0 to 4 points. A+ may equal A or be higher. Points must decrease from A to E.' } as const;
   }
   if (data.firstTerm) return { total: 0, hours: 0, cgpa: 0, max };
   const cgpa = points(data.cgpa);
