@@ -251,6 +251,7 @@ export function RecordsPage({ api }: { api: AcademicClient }) {
       subjectId: subject.subjectId, subjectCode: subject.subjectCode, subjectName: subject.subjectName, credits: subject.creditHours,
       subjectCategory: subject.subjectCategory,
       isCompulsory: subject.isCompulsory,
+      grade: record?.grade ?? null,
       savedStatus: duplicate ? 'AMBIGUOUS' as const : record?.status ?? 'NOT_RECORDED' as const,
       notice, selectionDisabled: multiple || Boolean(details && detailsDirty && details.subjectId === subject.subjectId),
       actionDisabled: multiple || (!record && choice !== 'EXEMPTED') || (selectionChanged && choice !== 'EXEMPTED'),

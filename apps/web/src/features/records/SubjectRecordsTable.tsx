@@ -11,6 +11,7 @@ export interface SubjectRecordsTableRow {
   subjectName: string;
   credits: number;
   savedStatus: SavedSubjectStatus;
+  grade: string | null;
   notice?: string;
   selectionDisabled?: boolean;
   actionDisabled?: boolean;
@@ -67,10 +68,11 @@ export function SubjectRecordsTable({
               <th scope="col">Subject code</th>
               <th scope="col">Subject name</th>
               <th scope="col">Subject credits</th>
-              <th scope="col">Status</th>
+              <th scope="col" className="subject-records-table__choice-heading">Status</th>
               <th scope="col" className="subject-records-table__choice-heading">Taken</th>
+              <th scope="col" className="subject-records-table__choice-heading">Grade</th>
               <th scope="col" className="subject-records-table__choice-heading">Exempted</th>
-              {onDetails && <th scope="col">Details</th>}
+              {onDetails && <th scope="col" className="subject-records-table__choice-heading">Edit</th>}
             </tr>
           </thead>
           <tbody>
@@ -88,7 +90,7 @@ export function SubjectRecordsTable({
                     </span>
                     {row.notice && <p className="subject-records-table__notice">{row.notice}</p>}
                   </td>
-                  <td>
+                  <td className="subject-records-table__choice-cell">
                     <label className="subject-records-table__choice">
                       <input
                         type="checkbox"
@@ -98,6 +100,14 @@ export function SubjectRecordsTable({
                         aria-label={`Taken for ${subjectLabel}`}
                       />
                     </label>
+                  </td>
+                  <td className="subject-records-table__choice-cell">
+                    {row.grade || (
+                      <>
+                        <span aria-hidden="true">—</span>
+                        <span className="subject-records-table__sr-only">No grade recorded</span>
+                      </>
+                    )}
                   </td>
                   <td className="subject-records-table__choice-cell">
                     <label className="subject-records-table__choice">
@@ -111,9 +121,11 @@ export function SubjectRecordsTable({
                     </label>
                   </td>
                   {onDetails && (
-                    <td>
-                      <button type="button" className="subject-records-table__details" disabled={pending || row.actionDisabled} onClick={event => onDetails(row, event.currentTarget)} aria-label={`View details for ${subjectLabel}`} title={`View details for ${subjectLabel}`}>
-                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.7"/></svg>
+                    <td className="subject-records-table__choice-cell">
+                      <button type="button" className="subject-records-table__details" disabled={pending || row.actionDisabled} onClick={event => onDetails(row, event.currentTarget)} aria-label={`Edit details for ${subjectLabel}`} title={`Edit details for ${subjectLabel}`}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                          <path d="M15 5l4 4M3 21l5-1L21 7a2.83 2.83 0 0 0-4-4L4 16l-1 5Z" />
+                        </svg>
                       </button>
                     </td>
                   )}
