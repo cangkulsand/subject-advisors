@@ -46,6 +46,11 @@ export interface SubjectRequestList {
   requests: Array<{ requestId: number; studentId: number; studentName: string; matricNo: string | null; reason: SubjectRequestReason; notes: string | null; createdAt: string }>;
   reply: SubjectRequestReply | null;
 }
+/** The dashboard has one scope and one window for all requested subjects. */
+export interface SubjectRequestDashboard extends Pick<OfferingDecisionSet, 'scope' | 'semester' | 'phase' | 'asOf' | 'editable'> {
+  subjects: Array<Omit<SubjectRequestList, 'scope'> & { creditHours: number; decision: OfferingDecisionStatus }>;
+}
+
 export interface SubjectRequestReply { remark: string; repliedBy: string; repliedAt: string }
 export interface RequestReplyInput { scope: ForecastScope; remark: string }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanningInput, PlanningSubject } from './contracts';
-import { comparePlans, planBaseline, planScenario } from './engine';
+import { comparePlans, completionForChoices, planBaseline, planScenario } from './engine';
 import { limitsFor, nextAcademicYear, semesterAt, semesterIndex, semesterLabel } from './semesters';
 
 const subject = (id: number, code: string, credits: number, extra: Partial<PlanningSubject> = {}): PlanningSubject => ({
@@ -48,6 +48,22 @@ describe('semester helpers', () => {
     expect(limitsFor({ academicYear: '2026/2027', semesterNo: 1 }, limits)).toMatchObject({ maxSubjects: 4, maxCredits: 12 });
     expect(limitsFor({ academicYear: '2030/2031', semesterNo: 2 }, limits)).toMatchObject({ maxSubjects: 4, maxCredits: 12 });
     expect(limitsFor({ academicYear: '2030/2031', semesterNo: 3 }, limits)).toEqual({ maxSubjects: 3, maxCredits: 6, configured: false });
+  });
+});
+
+describe('completionForChoices', () => {
+  it('matches full plans with different calendars, picks, missing prerequisites and corequisites in any order', () => {
+    for (const data of [input(), input({ start: null }), input({ picked: [1, 4], passed: [5] }),
+      input({ subjects: [subject(1, 'A', 3, { corequisites: [2] }), subject(2, 'B', 3)] }),
+      input({ subjects: [subject(1, 'A', 3, { prerequisites: [99] })] }),
+      input({ passed: subjects.map(s => s.curriculumSubjectId) })]) {
+      const original = structuredClone(data);
+      const run = completionForChoices(data);
+      for (const approvedFirst of [[1], [], [4, 1], [2], [1, 2], [1]]) {
+        expect(run(approvedFirst)).toEqual(planBaseline({ ...data, approvedFirst }).completion);
+      }
+      expect(data).toEqual(original);
+    }
   });
 });
 

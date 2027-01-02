@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{baseUrl}}/api/coordinator/offering-decisions/7621/request-eligibility?programmeId=7621&learningCentreId=7621&targetSemesterId=7622"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200", () => pm.response.to.have.status(200));
+      pm.test("Only current requesters with no contact fields", () => {
+          const data = pm.response.json().data;
+          pm.expect(data.scope).to.eql({programmeId:7621, learningCentreId:7621, targetSemesterId:7622});
+          pm.expect(data.subjectId).to.equal(7621);
+          pm.expect(data.students.map(s => [s.externalReference, s.outcome])).to.eql([["PORTAL-7621","PASSED"],["PORTAL-7622","UNCERTAIN"]]);
+          for (const row of data.students) pm.expect(row).to.have.all.keys("externalReference","outcome","nearGraduation","remainingCredits");
+      });
+      pm.test("No cache", () => pm.expect(pm.response.headers.get("Cache-Control")).to.include("no-store"));
+    language: text/javascript
+order: 5000

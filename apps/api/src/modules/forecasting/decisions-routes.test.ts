@@ -416,6 +416,37 @@ describe('subject requests (S4-P004-004, FR-H18)', () => {
     ]);
   });
 
+  const dashboardPath = 'offering-decisions/requests?' + QUERY;
+  it('loads one no-store dashboard with scoped, ordered requesters and replies without per-subject reads', async () => {
+    const { deps, fake } = fixture({ window: openWindow }); seed(fake);
+    await deps.decisions.setReply(scope, C, 'No lecturer', COORDINATOR);
+    const dashboard = vi.spyOn(deps.decisions, 'requestDashboard');
+    const single = vi.spyOn(deps.decisions, 'requests');
+    const response = await get(deps, dashboardPath);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const data = await readData<import('../../../../../packages/shared/src/forecasting/offering-decisions').SubjectRequestDashboard>(response);
+    expect(data).toMatchObject({ scope, editable: true, phase: 'OPEN' });
+    expect(data.subjects.map(s => s.requests.map(r => r.requestId))).toEqual([[2, 3, 1], [4]]);
+    expect(data.subjects[1]).toMatchObject({ subjectId: C, decision: 'PENDING', reply: { remark: 'No lecturer' } });
+    expect(dashboard).toHaveBeenCalledExactlyOnceWith(scope);
+    expect(single).not.toHaveBeenCalled();
+    expect(deps.repository.catalogue).not.toHaveBeenCalled();
+  });
+  it('returns an empty read-only dashboard after closing', async () => {
+    const { deps } = fixture({ window: closedWindow });
+    expect(await readData(await get(deps, dashboardPath))).toMatchObject({ scope, phase: 'CLOSED', editable: false, subjects: [] });
+  });
+  it('rejects unassigned, Short, malformed and non-GET dashboard requests before reading student information', async () => {
+    const { deps } = fixture();
+    const dashboard = vi.spyOn(deps.decisions, 'requestDashboard');
+    expect((await get(deps, dashboardPath.replace('learningCentreId=1', 'learningCentreId=9'))).status).toBe(403);
+    expect((await get(deps, dashboardPath.replace('targetSemesterId=2', 'targetSemesterId=3'))).status).toBe(400);
+    expect((await get(deps, dashboardPath + '&studentId=4')).status).toBe(400);
+    expect((await call(deps, dashboardPath, { method: 'POST' })).status).toBe(405);
+    expect(dashboard).not.toHaveBeenCalled();
+  });
+
   it('lists requests by priority with the reply, no-store, even without a decision', async () => {
     const { deps, fake } = fixture({ window: openWindow }); seed(fake);
     const response = await get(deps, requestsPath(A));

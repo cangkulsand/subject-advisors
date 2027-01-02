@@ -73,6 +73,8 @@ export interface ForecastingRepository {
   catalogue(programmeId: number): Promise<ProgrammeCatalogue | null>;
   /** Read-only selection of the students in the system for a programme (never writes student tables). */
   systemStudents(programmeId: number): Promise<PortalStudentSelection>;
+  /** Active students of this centre only. Pass a subject to restrict the read to its current requesters. */
+  liveStudents(scope: ForecastScope, requestedSubjectId?: number): Promise<PortalStudentSelection>;
   /** Removed snapshots are skipped, so the same data creates a new snapshot. */
   findAcceptedByFingerprint(scope: ForecastScope, fingerprint: string): Promise<ImportBatchRow | null>;
   /** One transaction: batch UPLOADED, students, records, then VALIDATED/REJECTED (and ACCEPTED when asked). */

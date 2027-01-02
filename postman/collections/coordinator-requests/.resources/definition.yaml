@@ -1,0 +1,5 @@
+$kind: collection
+name: Coordinator subject requests
+description: Synthetic local scope for node tools/admin/test-academic-database.mjs --postman. The loopback fixture supplies a test identity. No live credentials.
+variables:
+  baseUrl: http://127.0.0.1:1

@@ -2,14 +2,16 @@ import type { GroupApply, GroupDraft, GroupPreview } from '../../../../../packag
 import { catalogue, decisions, stageIds, type RuleAdvice } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { viewAsHeaders } from '../auth/view-as-header';
 import { accountSessionStamp, clearAccountCache } from '../auth/account-cache';
-import type { LiveForecast, LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
+import type { LiveForecast, LiveSubjectStudents, RequestEligibility } from '../../../../../packages/shared/src/forecasting/live';
 import type {
   AcceptedImport, ForecastContext, ForecastScope, ImportListData, ImportStudentListData, ImportValidationReport, OperationReceipt, Paginated,
   SystemSnapshotRequest,
 } from '../../../../../packages/shared/src/forecasting/contracts';
 import type {
-  DecideOfferingRequest, DecideOfferingResult, DecisionPickers, MoveImpact, OfferingDecisionAuditEntry, OfferingDecisionSet, SubjectRequestList, SubjectRequestReply, RequestReplyInput,
+  DecideOfferingRequest, DecideOfferingResult, DecisionPickers, MoveImpact, OfferingDecisionAuditEntry, OfferingDecisionSet, SubjectRequestDashboard, SubjectRequestList, SubjectRequestReply, RequestReplyInput,
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import { OFFERING_DECISION_STATUSES } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import { SUBJECT_REQUEST_REASONS } from '../../../../../packages/shared/src/offerings/subject-requests';
 import { MAX_OFFERING_GROUP } from '../../../../../packages/shared/src/offerings/groups';
 import type { StudentPicksList } from '../../../../../packages/shared/src/forecasting/student-picks';
 import type {
@@ -56,8 +58,10 @@ export interface CoordinatorClient {
   /** Coordinator AI advice (S4-P004-001): rules ranking plus AI wording; never changes a decision. */
   getOfferingAdvice(scope: ForecastScope, signal?: AbortSignal, includeGroups?: boolean): Promise<RuleAdvice>;
   /** View only: the live students behind one subject's numbers, from the same calculation as `getLiveForecast`. */
+  getRequestEligibility(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<RequestEligibility>;
   getLiveSubjectStudents(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<LiveSubjectStudents>;
   /** Decisions (Approved / Removed; no row is Pending) of one scope, with the selection phase of its semester. */
+  getRequestDashboard(scope: ForecastScope, signal?: AbortSignal): Promise<SubjectRequestDashboard>;
   getDecisions(scope: ForecastScope, signal?: AbortSignal): Promise<OfferingDecisionSet>;
   /** One click, no reason: sets a subject to Pending, Approved (with group) or Removed. 409 DECISION_STALE when stored status or group differs. */
   decide(input: DecideOfferingRequest): Promise<DecideOfferingResult>;
@@ -138,6 +142,22 @@ function offeringAdvice(value: unknown, scope: ForecastScope): RuleAdvice {
   if (decisions.some(key => actual[key] !== (value as RuleAdvice).counts[key])) invalid();
   return value as RuleAdvice;
 }
+function requestEligibility(value: unknown, scope: ForecastScope, subjectId: number): RequestEligibility {
+  const data = requireKeys(value, ['subjectId'], [], ['students']);
+  const selected = object(data.scope);
+  if (data.subjectId !== subjectId || selected.programmeId !== scope.programmeId || selected.learningCentreId !== scope.learningCentreId
+    || selected.targetSemesterId !== scope.targetSemesterId) invalid();
+  const seen = new Set<string>();
+  for (const item of data.students as unknown[]) {
+    const row = requireKeys(item, [], ['externalReference', 'outcome'], []);
+    const reference = String(row.externalReference);
+    if (!/^PORTAL-[1-9]\d*$/.test(reference) || seen.has(reference) || typeof row.nearGraduation !== 'boolean'
+      || (row.remainingCredits !== null && typeof row.remainingCredits !== 'number')
+      || !['PASSED', 'NOT_OFFERED', 'PREREQUISITE_NOT_MET', 'SUPPORTED', 'UNCERTAIN'].includes(String(row.outcome))) invalid();
+    seen.add(reference);
+  }
+  return data as unknown as RequestEligibility;
+}
 function liveSubjectStudents(value: unknown) { requireKeys(value, ['subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as LiveSubjectStudents; }
 function subjectStudents(value: unknown) { requireKeys(value, ['forecastRunId', 'subjectId'], ['subjectCode'], ['students']); object(object(value).summary); return value as RunSubjectStudents; }
 function checkOptionalGroup(value: unknown) {
@@ -203,6 +223,24 @@ function requestList(value: unknown) {
   for (const request of item.requests as unknown[]) requireKeys(request, ['requestId', 'studentId'], ['studentName', 'reason', 'createdAt'], []);
   if (item.reply !== null) requireKeys(item.reply, [], ['remark', 'repliedBy', 'repliedAt'], []);
   return item as unknown as SubjectRequestList;
+}
+function requestDashboard(value: unknown): SubjectRequestDashboard {
+  const data = requireKeys(value, [], ['phase', 'asOf'], ['subjects']);
+  requireKeys(data.scope, ['programmeId', 'learningCentreId', 'targetSemesterId'], [], []);
+  const semester = requireKeys(data.semester, ['semesterId', 'semesterNumber'], ['academicYear'], []);
+  if (typeof data.editable !== 'boolean' || !['PLANNING', 'OPEN', 'CLOSED'].includes(String(data.phase))
+    || ![1, 2].includes(Number(semester.semesterNumber)) || (semester.semesterType !== undefined && semester.semesterType !== 'NORMAL')) invalid();
+  const ids = new Set<number>();
+  for (const subject of data.subjects as unknown[]) {
+    const item = requireKeys(subject, ['creditHours'], ['decision'], []);
+    const list = requestList({ ...item, scope: data.scope });
+    if (ids.has(list.subjectId) || !list.requests.length || !OFFERING_DECISION_STATUSES.some(status => status === item.decision)
+      || list.requests.some(row => !SUBJECT_REQUEST_REASONS.includes(row.reason)
+        || (row.notes !== null && typeof row.notes !== 'string')
+        || (row.matricNo !== null && typeof row.matricNo !== 'string'))) invalid();
+    ids.add(list.subjectId);
+  }
+  return data as unknown as SubjectRequestDashboard;
 }
 function replyResult(value: unknown) {
   const item = requireKeys(value, ['subjectId'], [], []);
@@ -328,6 +366,8 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     getSubjectStudents: async (id, subjectId, signal) => subjectStudents((await request(prefix + 'forecast-runs/' + id + '/subjects/' + subjectId + '/students', { method: 'GET' }, signal)).data),
     getLiveForecast: async (scope, signal) => liveForecast((await request(prefix + 'forecast-live' + liveQuery(scope), { method: 'GET' }, signal)).data),
     getOfferingAdvice: async (scope, signal, includeGroups) => offeringAdvice((await request(prefix + 'forecast-live/advice' + liveQuery(scope) + (includeGroups ? '&includeGroups=1' : ''), { method: 'GET' }, signal)).data, scope),
+    getRequestEligibility: async (scope, subjectId, signal) => requestEligibility(
+      (await request(prefix + 'offering-decisions/' + subjectId + '/request-eligibility' + scopeQuery(scope), { method: 'GET' }, signal)).data, scope, subjectId),
     getLiveSubjectStudents: async (scope, subjectId, signal) => liveSubjectStudents((await request(prefix + 'forecast-live/subjects/' + subjectId + '/students' + liveQuery(scope), { method: 'GET' }, signal)).data),
     getDecisions: async (scope, signal) => decisionSet((await request(prefix + 'offering-decisions' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     previewGroups: async (draft, signal) => {
@@ -360,6 +400,7 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     }),
     getPickers: async (scope, subjectId, signal) => decisionPickers((await request(prefix + 'offering-decisions/' + subjectId + '/pickers' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     getStudentPicks: async (scope, signal) => studentPicksList((await request(prefix + 'offering-decisions/students' + scopeQuery(scope), { method: 'GET' }, signal)).data),
+    getRequestDashboard: async (scope, signal) => requestDashboard((await request(prefix + 'offering-decisions/requests' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     getRequests: async (scope, subjectId, signal) => requestList((await request(prefix + 'offering-decisions/' + subjectId + '/requests' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     setRequestReply: async (scope, subjectId, remark) => {
       const body: RequestReplyInput = { scope: plainScope(scope), remark };

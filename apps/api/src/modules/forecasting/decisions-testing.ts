@@ -121,6 +121,14 @@ export function fakeDecisionsRepository(subjects: Map<number, FakeDecisionSubjec
     requestCounts: async (scope) => [...requests.entries()].filter(([key, rows]) => key.startsWith(scopeKey(scope) + '|') && rows.length)
       .map(([key, rows]) => { const subjectId = Number(key.split('|')[1]); return { subjectId, ...subjects.get(subjectId)!, requestCount: rows.length }; })
       .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode)),
+    requestDashboard: async scope => [...requests.entries()].flatMap(([key, rows]) => {
+      if (!key.startsWith(scopeKey(scope) + '|') || !rows.length) return [];
+      const subjectId = Number(key.split('|')[1]);
+      const subject = subjects.get(subjectId);
+      if (!subject) return [];
+      return [{ subjectId, subjectName: subject.subjectName, subjectCode: subject.subjectCode, creditHours: subject.creditHours,
+        decision: decisions.get(key)?.status ?? 'PENDING', requests: structuredClone(rows), reply: structuredClone(replies.get(key) ?? null) }];
+    }),
     requests: async (scope, subjectId) => structuredClone(requests.get(scopeKey(scope) + '|' + subjectId) ?? []),
     reply: async (scope, subjectId) => structuredClone(replies.get(scopeKey(scope) + '|' + subjectId) ?? null),
     setReply: async (scope, subjectId, remark, actor) => { replies.set(scopeKey(scope) + '|' + subjectId, { remark, repliedBy: actor, repliedAt: clock() }); },

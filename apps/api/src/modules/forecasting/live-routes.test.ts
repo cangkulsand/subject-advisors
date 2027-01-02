@@ -60,7 +60,7 @@ function fixture(options: { scopes?: ScopeProvider; selection?: PortalStudentSel
       access: { find: vi.fn(async (id: string) => ({ clerkUserId: id, appRole: 'COORDINATOR' as const, roles: ['COORDINATOR' as const], accessStatus: 'ACTIVE' as const })), initializeStudent: vi.fn() },
     },
     repository: {
-      catalogue: vi.fn(async () => catalogue), systemStudents: vi.fn(async () => options.selection ?? selection()), semesters: vi.fn(async () => semesters), storeImport,
+      catalogue: vi.fn(async () => catalogue), liveStudents: vi.fn(async () => options.selection ?? selection()), semesters: vi.fn(async () => semesters), storeImport,
     } as unknown as ForecastingRepository,
     runs: fake.repository,
     decisions: {} as ForecastingDependencies['decisions'],
@@ -108,6 +108,41 @@ describe('live forecast (S3-P004-032)', () => {
     const { deps } = fixture({ currentSemesterId: null });
     const response = await call(deps, 'forecast-live' + QUERY);
     expect((await errorOf(response)).code).toBe('TARGET_SEMESTER_UNAVAILABLE');
+  });
+
+  const eligibility = 'offering-decisions/101/request-eligibility' + QUERY + '&targetSemesterId=2';
+  it('returns the same requester outcomes as the full roster with no contacts or names', async () => {
+    const { deps } = fixture();
+    const contacts = vi.fn(async () => ({ contacts: new Map(), emailsAvailable: true }));
+    deps.portalContacts = contacts;
+    const response = await call(deps, eligibility);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+    const scope = { programmeId: 5, learningCentreId: 1, targetSemesterId: 2 };
+    expect(deps.repository.liveStudents).toHaveBeenCalledWith(scope, A);
+    expect(contacts).not.toHaveBeenCalled();
+    const full = await dataOf<LiveSubjectStudents>(await call(deps, 'forecast-live/subjects/101/students' + QUERY));
+    expect(contacts).toHaveBeenCalledOnce();
+    expect(await dataOf(response)).toEqual({ scope, subjectId: A, students: full.students.map(
+      ({ externalReference, outcome, nearGraduation, remainingCredits }) => ({ externalReference, outcome, nearGraduation, remainingCredits }),
+    ) });
+  });
+
+  it('denies unassigned, stale, Short and caller-selected student requests before reading records', async () => {
+    const { deps } = fixture({ scopes: assignedTo([5, 1]) });
+    expect((await call(deps, eligibility.replace('CentreId=1', 'CentreId=2'))).status).toBe(403);
+    expect((await call(deps, eligibility.replace('SemesterId=2', 'SemesterId=1'))).status).toBe(409);
+    expect((await call(deps, eligibility.replace('SemesterId=2', 'SemesterId=3'))).status).toBe(400);
+    expect((await call(deps, eligibility + '&studentId=1')).status).toBe(400);
+    expect((await call(deps, eligibility, { method: 'POST' })).status).toBe(405);
+    expect(deps.repository.liveStudents).not.toHaveBeenCalled();
+  });
+
+  it('no remaining requester skips the catalogue and returns an empty list', async () => {
+    const { deps } = fixture({ selection: { students: [], records: [], otherProgrammeStudents: 0 } });
+    const catalogue = vi.spyOn(deps.runs, 'catalogueInputs');
+    expect(await dataOf(await call(deps, eligibility))).toMatchObject({ students: [] });
+    expect(catalogue).not.toHaveBeenCalled();
   });
 
   it('students match the table count', async () => {
@@ -273,7 +308,7 @@ describe('Smart groups API', () => {
     const { deps, store, post } = setup();
     const path = 'forecast-live/advice' + QUERY;
     const data = await dataOf<RuleAdvice>(await call(deps, path + '&includeGroups=1'));
-    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(deps.repository.liveStudents).toHaveBeenCalledTimes(1);
     expect(deps.repository.semesters).toHaveBeenCalledTimes(1);
     expect(data.groups?.changes).toHaveLength(2);
     expect(data.groups?.changes[0]?.explanation).toMatch(/recommended together for 1 student near graduation/);
@@ -317,7 +352,7 @@ describe('Smart groups API', () => {
     const p = await dataOf<GroupPreview>(response);
     expect(p.changes).toHaveLength(2);
     expect(JSON.stringify(p)).not.toMatch(/PORTAL-|Student 1|studentId/);
-    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(deps.repository.liveStudents).toHaveBeenCalledTimes(1);
     expect(store.audit).toHaveLength(0);
     const tampered = confirm(p);
     tampered.changes[0]!.group = 6;
@@ -369,7 +404,7 @@ describe('Smart groups API', () => {
     const { post, deps } = setup();
     const subjects = Array.from({ length: 36 }, (_, i) => engineSubject(101 + i, 'DEMO' + i));
     const students = Array.from({ length: 500 }, (_, i) => ({ studentId: i + 1, studentName: 'Demo ' + i, curriculumId: 10, eligible: true }));
-    deps.repository.systemStudents = vi.fn(async () => ({ students, otherProgrammeStudents: 0, records: students.map(s => ({
+    deps.repository.liveStudents = vi.fn(async () => ({ students, otherProgrammeStudents: 0, records: students.map(s => ({
       studentId: s.studentId, subjectId: 101 + (s.studentId % 36), status: 'COMPLETED' as const, semesterId: 1, recognizedCredits: 3,
     })) }));
     deps.runs.catalogueInputs = vi.fn(async () => ({ target: inputs.target, capacityRules, curricula: [{ ...curriculum, subjects }] }));
@@ -378,14 +413,14 @@ describe('Smart groups API', () => {
     expect(preview.partialRecommendations).toBe(true);
     expect(preview.hasRecommendationData).toBe(false);
     expect(preview.hasOverlapData).toBe(true);
-    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(deps.repository.liveStudents).toHaveBeenCalledTimes(1);
     expect(deps.runs.catalogueInputs).toHaveBeenCalledTimes(1);
   });
   it('ranks repeated histories for 500 students with eight subjects remaining in a 36-subject curriculum', async () => {
     const { post, deps } = setup();
     const subjects = Array.from({ length: 36 }, (_, i) => ({ ...engineSubject(101 + i, 'DEMO' + i), isCompulsory: true }));
     const students = Array.from({ length: 500 }, (_, i) => ({ studentId: i + 1, studentName: 'Sample ' + i, curriculumId: 10, eligible: true }));
-    deps.repository.systemStudents = vi.fn(async () => ({ students, otherProgrammeStudents: 0, records: students.flatMap(s =>
+    deps.repository.liveStudents = vi.fn(async () => ({ students, otherProgrammeStudents: 0, records: students.flatMap(s =>
       Array.from({ length: 28 }, (_, i) => ({ studentId: s.studentId, subjectId: 101 + (i + s.studentId % 20) % 36,
         status: 'COMPLETED' as const, semesterId: 1, recognizedCredits: 3 }))) }));
     const target = { ...inputs.target, maxSubjects: 3, maxCredits: 12 };
@@ -395,7 +430,7 @@ describe('Smart groups API', () => {
     expect(preview.hasRecommendationData).toBe(true);
     expect(preview.partialRecommendations).toBe(false);
     expect(preview.changes.some(c => c.explanation.includes('near graduation'))).toBe(true);
-    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(deps.repository.liveStudents).toHaveBeenCalledTimes(1);
     expect(deps.runs.catalogueInputs).toHaveBeenCalledTimes(1);
   });
   it('counts distinct supported pairs only within the same curriculum and workload', () => {

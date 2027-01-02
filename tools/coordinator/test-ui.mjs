@@ -1244,6 +1244,9 @@ else {
       assert.equal(await table.locator('tbody tr').count(), 2);
       const individuals = page.getByRole('region', { name: 'Individual requests table' });
       await individuals.getByText('Prerequisite not met', { exact: true }).waitFor();
+      assert.deepEqual(state.requests.filter(r => r.path.startsWith('/api/coordinator/')).map(r => r.path), [
+        '/api/coordinator/forecast-context', '/api/coordinator/offering-decisions/requests', '/api/coordinator/offering-decisions/101/request-eligibility',
+      ], 'initial load only needs the scope, request dashboard and selected subject eligibility');
       assert.equal(await individuals.getByText('Already passed', { exact: true }).count(), 2);
       await page.getByLabel('Search subjects').fill('SECJ2203');
       await page.getByRole('heading', { name: 'Individual requests (1)' }).waitFor();
@@ -1265,6 +1268,9 @@ else {
       await page.getByRole('button', { name: 'Clear filters' }).click();
       assert.equal(await table.locator('tbody tr').count(), 2);
       assert.ok(state.requests.filter(r => r.path.includes('/offering-decisions') && r.method === 'GET').every(r => r.search.includes('programmeId=5') && r.search.includes('learningCentreId=1') && r.search.includes('targetSemesterId=2')));
+      assert.ok(!state.requests.some(r => r.path.startsWith('/api/coordinator/forecast-live/subjects/')), 'eligibility never loads the contact roster');
+      assert.deepEqual(state.requests.filter(r => r.method === 'GET' && r.path.includes('/offering-decisions') && !r.path.endsWith('/request-eligibility')).map(r => r.path),
+        ['/api/coordinator/offering-decisions/requests'], 'one dashboard request, including filtering, opening the dialog, declining and undoing');
       await assertReadable(page, 'Request dashboard desktop');
       await page.screenshot({ path: shots + 'subject-requests-dashboard-desktop.png', fullPage: true });
       await page.getByLabel('Programme', { exact: true }).selectOption('7');
@@ -2210,7 +2216,8 @@ else {
       // Approve SECD2523 (Elective) into Group 1 -> Group 1 becomes healthy (2 subjects, 1 core, 1 elective).
       await pickAction(page, 'SECD2523', 'Approved', 'Group 1');
       await page.getByText('SECD2523 approved (Group 1).').waitFor();
-      assert.equal(await summary.locator('[data-group-tile="1"].is-ok').count(), 1);
+      // The approval notice can appear before the refreshed decisions reach the summary.
+      await summary.locator('[data-group-tile="1"].is-ok').waitFor();
 
       await pickAction(page, 'SCSJ1013', 'Approved', 'Group 3');
       await page.getByText('SCSJ1013 approved (Group 3).').waitFor();

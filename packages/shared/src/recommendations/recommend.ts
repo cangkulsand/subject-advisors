@@ -1,5 +1,5 @@
 import type { PlanCompletion, PlanningInput } from '../planning/contracts';
-import { planBaseline, planningAnalysis } from '../planning/engine';
+import { completionForChoices, planningAnalysis } from '../planning/engine';
 import { limitsFor, semesterAt, semesterLabel, semesterTypeOf } from '../planning/semesters';
 import { clashingGroups, type OfferingGroup } from '../offerings/groups';
 
@@ -95,12 +95,13 @@ export function recommend(input: PlanningInput, options: RecommendOptions = {}):
     return { status: 'NO_CANDIDATES', semester, best: null, alternatives: [], warnings: [], assumptions };
   }
 
+  const completionFor = completionForChoices(input);
   const evaluate = (set: typeof candidates) => {
-    const plan = planBaseline({ ...input, approvedFirst: set.map(s => s.curriculumSubjectId) });
+    const completion = completionFor(set.map(s => s.curriculumSubjectId));
     return {
       set,
-      completion: plan.completion,
-      rank: plan.completion?.index ?? NEVER,
+      completion,
+      rank: completion?.index ?? NEVER,
       chain: set.reduce((n, s) => n + depth(s.curriculumSubjectId), 0),
       compulsory: set.filter(s => s.compulsory).length,
       credits: set.reduce((n, s) => n + s.creditHours, 0),

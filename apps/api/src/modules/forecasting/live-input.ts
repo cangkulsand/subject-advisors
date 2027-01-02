@@ -23,9 +23,9 @@ export function engineStudentsOf(built: BuiltSystemSnapshot): EngineStudent[] {
   }));
 }
 
-export async function loadLiveInput(deps: ForecastingDependencies, scope: ForecastScope, target: SemesterOption) {
+export async function loadLiveInput(deps: ForecastingDependencies, scope: ForecastScope, target: SemesterOption, requestedSubjectId?: number) {
   const { programmeId, learningCentreId } = scope;
-  const selection = await deps.repository.systemStudents(programmeId);
+  const selection = await deps.repository.liveStudents(scope, requestedSubjectId);
   const curriculumIds = [...new Set(selection.students.filter((student) => student.eligible).map((student) => student.curriculumId))].sort((a, b) => a - b);
   if (curriculumIds.length === 0) return { scope, targetType: target.semesterType ?? 'NORMAL', request: null };
   // One catalogue read (review): the engine curricula also give the credit hours the student selection needs.
@@ -33,7 +33,7 @@ export async function loadLiveInput(deps: ForecastingDependencies, scope: Foreca
   const built = await buildSystemSnapshot(selection, { programmeId, curricula: inputs.curricula }, learningCentreId, (ids) => deps.scopes.studentLearningCentres(ids), { fingerprint: false });
   if (built.students.length === 0) return { scope, targetType: target.semesterType ?? 'NORMAL', request: null };
   const students = engineStudentsOf(built);
-  // The catalogue read is programme-wide. Keep the live table and advice on the same centre's curricula.
+  // Keep only curricula represented after the current centre membership recheck.
   const represented = new Set(students.map(s => s.curriculumId));
   const curricula = inputs.curricula.filter(c => represented.has(c.curriculumId));
   return { scope, targetType: inputs.target.semesterType, request: { scope, target: inputs.target, curricula, capacityRules: inputs.capacityRules, snapshot: { students, rejectedRowsByStudent: {} } } };

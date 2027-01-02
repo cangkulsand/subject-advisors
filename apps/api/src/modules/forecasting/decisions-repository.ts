@@ -1,7 +1,8 @@
 import type { ClassType, ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
-import type { OfferingDecisionAuditEntry, OfferingDecisionStatus } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { OfferingDecisionAuditEntry, OfferingDecisionStatus, SubjectRequestDashboard } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import { effectiveOfferingGroup, offeringGroupFromDb, offeringGroupToDb } from '../../../../../packages/shared/src/offerings/groups';
 import type { SubjectRequestReason } from '../../../../../packages/shared/src/offerings/subject-requests';
+import { REQUEST_FROM, REQUEST_WHERE } from './request-scope';
 import { groupTransaction } from './group-transaction';
 import { DECISION_GUARD_STALE, mapForecastingDatabaseError } from './errors';
 import type { DecisionRow, OfferingDecisionsRepository, PickerRow, StudentPickRow } from './decisions-contracts';
@@ -36,6 +37,12 @@ const SUBJECT_CATEGORY_LATERAL = `LEFT JOIN LATERAL (
 ) cat ON true`;
 
 const SCOPED = 'programme_id = $1::integer AND learning_centre_id = $2::integer AND semester_id = $3::integer';
+
+const requestRow = (row: Record<string, unknown>) => ({
+  requestId: integer(row.request_id), studentId: integer(row.student_id), studentName: text(row.student_name),
+  matricNo: typeof row.matric_no === 'string' && row.matric_no.trim() ? row.matric_no.trim() : null,
+  reason: text(row.reason) as SubjectRequestReason, notes: typeof row.notes === 'string' ? row.notes : null, createdAt: text(row.created_at),
+});
 
 export function createOfferingDecisionsRepository(query: ForecastingQuery, transaction: ForecastingTransaction): OfferingDecisionsRepository {
   const guarded = async <T>(operation: () => Promise<T>): Promise<T> => {
@@ -264,9 +271,9 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
 
     requestCounts: (scope) => guarded(async () => {
       const rows = await query(`SELECT r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, cat.subject_category, (cat.runs_normally IS FALSE) AS outside_normal_scope, count(*)::int AS request_count
-        FROM public.offering_request r JOIN public.subject s ON s.subject_id = r.subject_id
+        ${REQUEST_FROM}
         ${SUBJECT_CATEGORY_LATERAL}
-        WHERE r.programme_id = $1::integer AND r.learning_centre_id = $2::integer AND r.semester_id = $3::integer
+        ${REQUEST_WHERE}
         GROUP BY r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, cat.subject_category, cat.runs_normally ORDER BY s.subject_code`,
       [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]);
       return rows.map((row) => ({
@@ -279,17 +286,43 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
       }));
     }),
 
+    // One snapshot for all requesters, decisions and replies in the selected scope.
+    requestDashboard: (scope) => guarded(async () => {
+      const rows = await query(`SELECT r.subject_id, s.subject_code, s.subject_name, s.credit_hours, d.status AS decision,
+          r.request_id, r.student_id, p.student_name, p.matric_no, r.reason, r.notes, ${isoSql('r.created_at')} AS created_at,
+          reply.remark, reply.replied_by, ${isoSql('reply.replied_at')} AS replied_at
+        ${REQUEST_FROM}
+        LEFT JOIN public.offering_decision d ON d.programme_id = r.programme_id AND d.learning_centre_id = r.learning_centre_id
+          AND d.semester_id = r.semester_id AND d.subject_id = r.subject_id
+        LEFT JOIN public.offering_request_reply reply ON reply.programme_id = r.programme_id AND reply.learning_centre_id = r.learning_centre_id
+          AND reply.semester_id = r.semester_id AND reply.subject_id = r.subject_id
+        ${REQUEST_WHERE}
+        ORDER BY r.subject_id, r.created_at, r.request_id`,
+      [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]);
+      const grouped = new Map<number, SubjectRequestDashboard['subjects'][number]>();
+      for (const row of rows) {
+        const subjectId = integer(row.subject_id);
+        let group = grouped.get(subjectId);
+        if (!group) {
+          group = {
+            subjectId, subjectCode: text(row.subject_code), subjectName: text(row.subject_name), creditHours: integer(row.credit_hours),
+            decision: (row.decision ?? 'PENDING') as OfferingDecisionStatus, requests: [],
+            reply: row.remark == null ? null : { remark: text(row.remark), repliedBy: text(row.replied_by), repliedAt: text(row.replied_at) },
+          };
+          grouped.set(subjectId, group);
+        }
+        group.requests.push(requestRow(row));
+      }
+      return [...grouped.values()];
+    }),
+
     requests: (scope, subjectId) => guarded(async () => {
       const rows = await query(`SELECT r.request_id, r.student_id, p.student_name, p.matric_no, r.reason, r.notes, ${isoSql('r.created_at')} AS created_at
-        FROM public.offering_request r JOIN public.student_profile p ON p.student_id = r.student_id
-        WHERE r.programme_id = $1::integer AND r.learning_centre_id = $2::integer AND r.semester_id = $3::integer AND r.subject_id = $4::integer
+        ${REQUEST_FROM}
+        ${REQUEST_WHERE} AND r.subject_id = $4::integer
         ORDER BY r.created_at, r.request_id`,
       [scope.programmeId, scope.learningCentreId, scope.targetSemesterId, subjectId]);
-      return rows.map((row) => ({
-        requestId: integer(row.request_id), studentId: integer(row.student_id), studentName: text(row.student_name),
-        matricNo: typeof row.matric_no === 'string' && row.matric_no.trim() ? row.matric_no.trim() : null,
-        reason: text(row.reason) as SubjectRequestReason, notes: typeof row.notes === 'string' ? row.notes : null, createdAt: text(row.created_at),
-      }));
+      return rows.map(requestRow);
     }),
 
     reply: (scope, subjectId) => guarded(async () => {

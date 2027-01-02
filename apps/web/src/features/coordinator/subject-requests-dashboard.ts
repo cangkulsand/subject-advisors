@@ -1,61 +1,42 @@
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
-import type { OfferingDecisionSet, SubjectRequestCount, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
-import type { LiveSubjectStudents } from '../../../../../packages/shared/src/forecasting/live';
+import type { SubjectRequestDashboard, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { RequestEligibility } from '../../../../../packages/shared/src/forecasting/live';
 import { SUBJECT_REQUEST_REASONS, subjectRequestStatus, compareRequestPriority, type SubjectRequestReason, type SubjectRequestStatus } from '../../../../../packages/shared/src/offerings/subject-requests';
 import type { CoordinatorClient } from './client';
 
 export interface RequestGroup {
-  subject: SubjectRequestCount;
+  subject: Pick<SubjectRequestDashboard['subjects'][number], 'subjectId' | 'subjectName' | 'subjectCode' | 'creditHours'>;
   list: SubjectRequestList;
   offered: boolean;
   status: SubjectRequestStatus;
   reasons: Record<SubjectRequestReason, number>;
 }
 
-export interface DashboardData {
-  decisions: OfferingDecisionSet;
-  lists: SubjectRequestList[];
-}
-
-/** Existing no-store, scope-authorized endpoints. Bound concurrency so many requested subjects do not flood the API. */
-export async function loadRequestDashboard(client: Pick<CoordinatorClient, 'getDecisions' | 'getRequests'>, scope: ForecastScope, signal: AbortSignal): Promise<DashboardData> {
-  const sameScope = (value: ForecastScope) => value.programmeId === scope.programmeId
-    && value.learningCentreId === scope.learningCentreId && value.targetSemesterId === scope.targetSemesterId;
-  const decisions = await client.getDecisions(scope, signal);
-  if (!sameScope(decisions.scope) || decisions.semester.semesterType === 'SHORT') throw new Error('Scope changed');
-  const lists: SubjectRequestList[] = [];
-  const hidden = new Set(decisions.decisions.filter(row => row.outsideNormalScope || row.hasScheduledClass === false).map(row => row.subjectId));
-  const subjects = decisions.requestCounts.filter(item => item.requestCount > 0 && !item.outsideNormalScope
-    && item.hasScheduledClass !== false && !hidden.has(item.subjectId));
-  for (let start = 0; start < subjects.length; start += 4) {
-    signal.throwIfAborted();
-    const batch = await Promise.all(subjects.slice(start, start + 4).map(subject => client.getRequests(scope, subject.subjectId, signal)));
-    if (batch.some((list, index) => !sameScope(list.scope) || list.subjectId !== subjects[start + index]?.subjectId)) {
-      throw new Error('Subject request scope changed');
-    }
-    lists.push(...batch);
-  }
+/** Never render a stale scope or a Short-semester response. */
+export async function loadRequestDashboard(client: Pick<CoordinatorClient, 'getRequestDashboard'>, scope: ForecastScope, signal: AbortSignal) {
   signal.throwIfAborted();
-  return { decisions, lists };
+  const data = await client.getRequestDashboard(scope, signal);
+  signal.throwIfAborted();
+  if (data.scope.programmeId !== scope.programmeId || data.scope.learningCentreId !== scope.learningCentreId
+    || data.scope.targetSemesterId !== scope.targetSemesterId || data.semester.semesterId !== scope.targetSemesterId
+    || data.semester.semesterType === 'SHORT' || data.semester.semesterNumber === 3) throw new Error('Subject request scope changed');
+  return data;
 }
 
-/** Count actual loaded request rows; avoid mixing counts from different moments on mutable data. */
-export function groupRequests(data: DashboardData, replies: ReadonlyMap<number, SubjectRequestReply | null> = new Map()): RequestGroup[] {
-  const decisions = new Map(data.decisions.decisions.map(item => [item.subjectId, item.status]));
-  const metadata = new Map(data.decisions.requestCounts.map(subject => [subject.subjectId, subject]));
-  return data.lists.flatMap(list => {
-    const subject = metadata.get(list.subjectId);
-    if (!subject || !list.requests.length) return [];
-    const reply = replies.has(list.subjectId) ? replies.get(list.subjectId) ?? null : list.reply;
-    const decision = decisions.get(list.subjectId) ?? 'PENDING';
+/** Counts, decisions and requester rows come from the same snapshot. */
+export function groupRequests(data: SubjectRequestDashboard, replies: ReadonlyMap<number, SubjectRequestReply | null> = new Map()): RequestGroup[] {
+  return data.subjects.map(({ decision, requests, reply: originalReply, subjectId, subjectName, subjectCode, creditHours }) => {
+    const subject = { subjectId, subjectName, subjectCode, creditHours };
+    const reply = replies.has(subjectId) ? replies.get(subjectId) ?? null : originalReply;
+    const list = { scope: data.scope, subjectId, subjectName, subjectCode, reply, requests };
     const reasons: Record<SubjectRequestReason, number> = { GRADUATION: 0, REPEATING: 0, PREREQUISITE: 0, TIMETABLE: 0, INTEREST: 0 };
     for (const request of list.requests) reasons[request.reason]++;
-    return [{
-      subject, list: { ...list, reply, requests: [...list.requests].sort(compareRequestPriority) },
+    return {
+      subject, list: { ...list, requests: [...requests].sort(compareRequestPriority) },
       offered: decision === 'APPROVED',
-      status: subjectRequestStatus({ decision, declined: reply !== null, phase: data.decisions.phase }),
+      status: subjectRequestStatus({ decision, declined: reply !== null, phase: data.phase }),
       reasons,
-    }];
+    };
   }).sort((a, b) => b.list.requests.length - a.list.requests.length || a.subject.subjectCode.localeCompare(b.subject.subjectCode));
 }
 
@@ -75,8 +56,8 @@ export function filterRequestGroups(groups: readonly RequestGroup[], query: stri
     && (!reason || SUBJECT_REQUEST_REASONS.some(key => key === reason && group.reasons[key] > 0)));
 }
 
-export type ForecastStudent = LiveSubjectStudents['students'][number];
+export type ForecastStudent = RequestEligibility['students'][number];
 /** The live system snapshot uses PORTAL-<student_id>, not a possibly non-unique matric number. */
-export function requesterForecast(data: LiveSubjectStudents | undefined, studentId: number): ForecastStudent | undefined {
+export function requesterForecast(data: RequestEligibility | undefined, studentId: number): ForecastStudent | undefined {
   return data?.students.find(student => student.externalReference === 'PORTAL-' + studentId);
 }

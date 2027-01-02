@@ -36,6 +36,7 @@ function fakeRepository() {
   const repository: ForecastingRepository = {
     semesters: vi.fn(async () => semesters),
     catalogue: vi.fn(async (programmeId: number) => programmeId === 5 ? catalogue : null),
+    liveStudents: vi.fn(async () => ({ students: [], records: [], otherProgrammeStudents: 0 })),
     systemStudents: vi.fn(async () => ({ students: [], records: [], otherProgrammeStudents: 0 })),
     findAcceptedByFingerprint: vi.fn(async (scope, fingerprint) => batches.find((b) => b.status === 'ACCEPTED' && !b.removedAt && b.programmeId === scope.programmeId && b.learningCentreId === scope.learningCentreId && b.targetSemesterId === scope.targetSemesterId && b.sourceFingerprint === fingerprint) ?? null),
     storeImport: vi.fn(async (input: StoreImportInput) => {

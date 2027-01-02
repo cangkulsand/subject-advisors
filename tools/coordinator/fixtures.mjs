@@ -434,12 +434,22 @@ function handleDecisions(state, route, method, url, headers, text) {
     if (state.smartRefreshError) { state.smartRefreshError = false; return failure(503, 'UNAVAILABLE', 'Try again'); }
     return ok(groupFixture(state, subjectIds, pins, adviceOf(state)));
   }
-  const match = /^offering-decisions(?:\/(audit|students)|\/(\d+)\/(pickers|requests|request-reply|move-impact))?$/.exec(route);
+  const match = /^offering-decisions(?:\/(audit|students|requests)|\/(\d+)\/(pickers|requests|request-eligibility|request-reply|move-impact))?$/.exec(route);
   if (!match) return null;
   const phase = state.phase.toUpperCase();
   // Subject requests (S4-P004-004): `subjectRequests` maps a subject to its requests; `requestReplies` holds declines.
   const requestsOf = (id) => (state.subjectRequests?.get(id) ?? []);
   state.requestReplies ??= new Map();
+  if (match[3] === 'request-eligibility') {
+    const scope = scopeFromQuery(url), subjectId = Number(match[2]);
+    if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'No access.');
+    const source = liveSubjectStudents(state, subjectId);
+    if (source.status !== 200) return source;
+    const references = new Set(requestsOf(subjectId).map(request => 'PORTAL-' + request.studentId));
+    const students = source.payload.data.students.filter(row => references.has(row.externalReference))
+      .map(({ externalReference, outcome, nearGraduation, remainingCredits }) => ({ externalReference, outcome, nearGraduation, remainingCredits }));
+    return ok({ scope, subjectId, students });
+  }
   if (match[3] === 'move-impact') {
     if (method !== 'GET') return failure(405, 'METHOD_NOT_ALLOWED', 'This method is not allowed.');
     const scope = scopeFromQuery(url);
@@ -475,6 +485,16 @@ function handleDecisions(state, route, method, url, headers, text) {
   if (method === 'GET') {
     const scope = scopeFromQuery(url);
     if (!inScope(scope)) return failure(403, 'SCOPE_NOT_ASSIGNED', 'You are not assigned to this programme and learning centre.');
+    if (match[1] === 'requests') {
+      const subjects = [...(state.subjectRequests ?? new Map())].flatMap(([subjectId, requests]) => {
+        const [subjectCode, subjectName, creditHours, , , scheduled = true] = decisionCatalogue.get(subjectId);
+        if (!requests.length || !scheduled) return [];
+        return [{ subjectId, subjectCode, subjectName, creditHours, requests,
+          decision: state.decisions.get(subjectId)?.status ?? 'PENDING', reply: state.requestReplies.get(subjectId) ?? null }];
+      });
+      return ok({ scope, semester: { ...target, ...selectionWindow(state) }, phase, asOf: new Date().toISOString(),
+        editable: scope.targetSemesterId === 2 && phase !== 'CLOSED', subjects });
+    }
     if (match[1] === 'students') return ok(studentPicks(state));
     if (state.history && scope.targetSemesterId !== 2) return historyDecisions(state, scope, match[2] ? Number(match[2]) : null, match[1] === 'audit');
     if (match[1]) return ok(paginate(state.decisionAudit, url));

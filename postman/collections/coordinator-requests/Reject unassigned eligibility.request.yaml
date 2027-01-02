@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{baseUrl}}/api/coordinator/offering-decisions/7621/request-eligibility?programmeId=7621&learningCentreId=7622&targetSemesterId=7622"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 403", () => pm.response.to.have.status(403));
+      pm.test("No outcomes disclosed", () => pm.expect(pm.response.json()).not.to.have.property("data"));
+    language: text/javascript
+order: 6000

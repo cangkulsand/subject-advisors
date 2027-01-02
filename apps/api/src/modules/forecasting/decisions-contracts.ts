@@ -1,5 +1,5 @@
 import type { ForecastScope, Int32Id } from '../../../../../packages/shared/src/forecasting/contracts';
-import type { OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionStatus, SubjectRequestCount, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
+import type { OfferingDecision, OfferingDecisionAuditEntry, OfferingDecisionStatus, SubjectRequestCount, SubjectRequestDashboard, SubjectRequestList, SubjectRequestReply } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import type { GroupChange } from '../../../../../packages/shared/src/forecasting/smart-groups';
 import type { StudentPick } from '../../../../../packages/shared/src/forecasting/student-picks';
 import type { OfferingPickLimits } from '../../../../../packages/shared/src/offerings/offerings';
@@ -60,6 +60,7 @@ export interface OfferingDecisionsRepository {
   /** Every student whose profile is in the programme and centre, with their picks (empty when none), sorted by name then id; plus the target semester's pick limits. */
   studentPicks(scope: ForecastScope): Promise<{ limits: OfferingPickLimits | null; students: StudentPickRow[] }>;
   /** Subject requests (S4-P004-004): counts per subject in the scope, one subject's requests (unsorted), and its decline. */
+  requestDashboard(scope: ForecastScope): Promise<SubjectRequestDashboard['subjects']>;
   requestCounts(scope: ForecastScope): Promise<SubjectRequestCount[]>;
   requests(scope: ForecastScope, subjectId: Int32Id): Promise<SubjectRequestList['requests']>;
   reply(scope: ForecastScope, subjectId: Int32Id): Promise<SubjectRequestReply | null>;

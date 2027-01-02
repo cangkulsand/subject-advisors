@@ -43,7 +43,9 @@ export const OFFERINGS_ADVICE_STATUS_TEXT: Record<Exclude<OfferingsAdviceStatus,
 
 export function offeringsAdviceRules(input: OfferingsAdviceRulesInput): OfferingsAdviceRules {
   const { subjects, catalogue, history } = input;
-  const byId = new Map(subjects.map(subject => [subject.curriculumSubjectId, subject]));
+  // Only a corequisite depends on the other picks. All other rules are fixed for this calculation.
+  const withCorequisites = new Map(subjects.filter(subject => subject.prerequisites?.status === 'available'
+    && subject.prerequisites.items.some(item => item.requirementType === 'COREQUISITE')).map(subject => [subject.curriculumSubjectId, subject]));
   const blocked = (subject: OfferingSubject, picked: readonly string[]) =>
     evaluateOfferingEligibility({ subject, catalogue, history, pickedCurriculumSubjectIds: picked }).reasons.some(reason => reason.blocking);
   const everyId = subjects.map(subject => subject.curriculumSubjectId);
@@ -68,13 +70,13 @@ export function offeringsAdviceRules(input: OfferingsAdviceRulesInput): Offering
   // The page would refuse a set that leaves a corequisite behind (MISSING_COREQUISITE), so such sets are never ranked.
   const accept = (ids: number[]) => {
     const picked = ids.map(String);
-    return picked.every(id => { const subject = byId.get(id); return !subject || !blocked(subject, picked); });
+    return picked.every(id => { const subject = withCorequisites.get(id); return !subject || !blocked(subject, picked); });
   };
   const recommendations = recommend({
     ...input.planning, start: { academicYear: input.target.academicYear, semesterNo: input.target.semesterNo },
     approvedFirst: advisable.map(Number), picked: [],
     ...(hasGroups ? { offeringGroups } : {}),
-  }, { accept });
+  }, withCorequisites.size ? { accept } : {});
   const status: OfferingsAdviceStatus = recommendations.status === 'DONE' ? 'DONE'
     : advisable.length === 0 ? 'NO_ELIGIBLE' : recommendations.status;
   return { status, recommendations, alsoPossible };

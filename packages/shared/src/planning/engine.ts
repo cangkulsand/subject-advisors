@@ -122,7 +122,7 @@ function chains(needed: Set<number>, subjects: PlanningSubject[]) {
   return { depth, next, unlocks: new Map([...needed].map(id => [id, descendants(id)])) };
 }
 
-function plan(input: PlanningInput, constraints: Constraints): GraduationPlan {
+function preparePlan(input: PlanningInput, constraints: Constraints) {
   const byId = new Map(input.subjects.map(s => [s.curriculumSubjectId, s]));
   const passed = new Set(input.passed);
   const needed = neededSubjects(input, byId, passed, constraints);
@@ -148,7 +148,19 @@ function plan(input: PlanningInput, constraints: Constraints): GraduationPlan {
     || unlocks.get(right.curriculumSubjectId)! - unlocks.get(left.curriculumSubjectId)!
     || Number(right.compulsory) - Number(left.compulsory)
     || left.subjectCode.localeCompare(right.subjectCode));
-  const remainingCredits = order.reduce((n, s) => n + s.creditHours, 0);
+  const semester = (index: number) => {
+    const ref = semesterAt(input.start, index);
+    return { ref, type: semesterTypeOf(ref.semesterNo), limits: limitsFor(ref, input.limits), label: semesterLabel(ref, index + 1, calendar) };
+  };
+  const calendarRows: ReturnType<typeof semester>[] = [];
+  const termAt = (index: number) => calendarRows[index] ??= semester(index);
+  return { order, byId, passed, needed, depth, next, unlocks, constraints, termAt };
+}
+
+// Each candidate has a fresh placement map and timetable. The subject order and term limits
+// depend on the same academic history and constraints, independent of the first-semester choice.
+function schedule(prepared: ReturnType<typeof preparePlan>, approvedFirst: PlanningInput['approvedFirst']) {
+  const { order, byId, passed, needed, constraints, termAt } = prepared;
 
   const toPlanned = (s: PlanningSubject, failedAttempt = false, pinned = false): PlannedSubject => ({
     curriculumSubjectId: s.curriculumSubjectId, subjectCode: s.subjectCode, subjectName: s.subjectName, creditHours: s.creditHours,
@@ -162,9 +174,7 @@ function plan(input: PlanningInput, constraints: Constraints): GraduationPlan {
   let usedDefaults = false;
   const waitUntil = Math.max(-1, ...constraints.pinned.values(), ...constraints.notBefore.values(), ...[...constraints.failedIn.values()].flat());
   for (let index = 0; placedAt.size < order.length && index < SEMESTER_GUARD && (emptyStreak < EMPTY_STREAK_LIMIT || index <= waitUntil); index++) {
-    const ref = semesterAt(input.start, index);
-    const type = semesterTypeOf(ref.semesterNo);
-    const limits = limitsFor(ref, input.limits);
+    const { ref, type, limits, label } = termAt(index);
     if (!limits.configured) usedDefaults = true;
     const subjects: PlannedSubject[] = [];
     let credits = 0;
@@ -186,6 +196,7 @@ function plan(input: PlanningInput, constraints: Constraints): GraduationPlan {
       return bundle;
     };
     const attempt = (seed: PlanningSubject): boolean => {
+      if (index === 0 && approvedFirst !== null && !approvedFirst.includes(seed.curriculumSubjectId)) return false;
       const bundle = bundleOf(seed);
       if (subjects.length + bundle.length > limits.maxSubjects) return false;
       if (credits + bundle.reduce((n, member) => n + member.creditHours, 0) > limits.maxCredits) return false;
@@ -196,7 +207,7 @@ function plan(input: PlanningInput, constraints: Constraints): GraduationPlan {
         const memberPin = constraints.pinned.get(member.curriculumSubjectId);
         if (memberPin !== undefined && memberPin !== index && (member !== seed || memberPin > index)) return false;
         if ((constraints.notBefore.get(member.curriculumSubjectId) ?? 0) > index) return false;
-        if (index === 0 && input.approvedFirst !== null && !input.approvedFirst.includes(member.curriculumSubjectId)) return false;
+        if (member !== seed && index === 0 && approvedFirst !== null && !approvedFirst.includes(member.curriculumSubjectId)) return false;
         for (const required of member.prerequisites) {
           if (passed.has(required)) continue;
           if (memberIds.has(required)) return false;
@@ -224,25 +235,39 @@ function plan(input: PlanningInput, constraints: Constraints): GraduationPlan {
       attempt(s);
     }
     emptyStreak = subjects.length > placedBefore ? 0 : emptyStreak + 1;
-    semesters.push({ ...ref, index: index + 1, semesterType: type, label: semesterLabel(ref, index + 1, calendar), maxSubjects: limits.maxSubjects, maxCredits: limits.maxCredits, subjects, credits });
+    semesters.push({ ...ref, index: index + 1, semesterType: type, label, maxSubjects: limits.maxSubjects, maxCredits: limits.maxCredits, subjects, credits });
   }
   while (semesters.length && semesters.at(-1)!.subjects.length === 0) semesters.pop();
 
-  const completionOf = (index: number): PlanCompletion => {
-    const ref = semesterAt(input.start, index - 1);
-    return { ...ref, index, label: semesterLabel(ref, index, calendar) };
-  };
-  const unplanned = order.filter(s => !placedAt.has(s.curriculumSubjectId)).map(s => unplannedReason(s, byId, placedAt, passed, input));
-  const lastUsed = semesters.length;
-  const status: GraduationPlan['status'] = order.length === 0 ? 'DONE' : unplanned.length ? 'INCOMPLETE' : 'PLANNED';
+  const unfinished = order.filter(s => !placedAt.has(s.curriculumSubjectId));
+  const status: GraduationPlan['status'] = order.length === 0 ? 'DONE' : unfinished.length ? 'INCOMPLETE' : 'PLANNED';
+  const last = semesters.at(-1);
+  const completion: PlanCompletion | null = status === 'PLANNED' && last
+    ? { academicYear: last.academicYear, semesterNo: last.semesterNo, index: last.index, label: last.label } : null;
+  return { status, completion, semesters, usedDefaults, unfinished, placedAt };
+}
+
+/** Evaluate many possible first semesters within one recommendation, without building display-only plan details. */
+export function completionForChoices(input: PlanningInput) {
+  const prepared = preparePlan(input, start(input));
+  return (approvedFirst: number[]) => schedule(prepared, approvedFirst).completion;
+}
+
+function plan(input: PlanningInput, constraints: Constraints): GraduationPlan {
+  const prepared = preparePlan(input, constraints);
+  const { order, depth, next, unlocks, byId, passed, needed } = prepared;
+  const { status, completion, semesters, usedDefaults, unfinished, placedAt } = schedule(prepared, input.approvedFirst);
+  const unplanned = unfinished.map(s => unplannedReason(s, byId, placedAt, passed, input));
+  const earliest = order.length ? earliestIndex(order, depth, input) : null;
+  const ref = earliest === null ? null : semesterAt(input.start, earliest - 1);
 
   return {
     status,
     remainingSubjects: order.length,
-    remainingCredits,
+    remainingCredits: order.reduce((n, s) => n + s.creditHours, 0),
     semesters,
-    completion: status === 'PLANNED' ? completionOf(lastUsed) : null,
-    earliest: order.length === 0 ? null : completionOf(earliestIndex(order, depth, input)),
+    completion,
+    earliest: ref && earliest !== null ? { ...ref, index: earliest, label: semesterLabel(ref, earliest, input.start !== null) } : null,
     bottlenecks: bottlenecks(order, depth, next, unlocks, byId),
     unplanned,
     assumptions: assumptions(input, needed, usedDefaults, semesters[0]?.label ?? null),

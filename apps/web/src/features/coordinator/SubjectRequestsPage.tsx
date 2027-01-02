@@ -33,7 +33,7 @@ function Eligibility({ student, loading }: { student: ForecastStudent | undefine
 
 function SubjectDetails({ client, scope, group, onReview }: { client: CoordinatorClient; scope: ChosenScope; group: RequestGroup; onReview: () => void }) {
   const { subject, list } = group;
-  const live = useRead(signal => client.getLiveSubjectStudents(scope, subject.subjectId, signal), 'request-eligibility|' + subject.subjectId);
+  const live = useRead(signal => client.getRequestEligibility(scope, subject.subjectId, signal), 'request-eligibility|' + subject.subjectId);
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(list.requests.length / PAGE_SIZE)), current = Math.min(page, pages);
   const loading = !live.data && !live.error;
@@ -89,7 +89,7 @@ function Dashboard({ client, scope, fields, onRefresh }: { client: CoordinatorCl
   return <>
     <section className="admin-card coordinator-forecast-card" aria-label="Subject requests scope">
       <div className="coordinator-offered-header"><div className="coordinator-forecast-scope">{fields}</div></div>
-      {read.data && <div className="request-dashboard-state"><span>{phaseText(read.data.decisions)}</span><span className="admin-muted">Updated {when(read.data.decisions.asOf)}</span></div>}
+      {read.data && <div className="request-dashboard-state"><span>{phaseText(read.data)}</span><span className="admin-muted">Updated {when(read.data.asOf)}</span></div>}
     </section>
     <Panel error={read.error} retry={onRefresh} label="subject requests">{read.data && <>
       <dl className="request-dashboard-metrics" aria-label="Request totals">
@@ -121,7 +121,7 @@ function Dashboard({ client, scope, fields, onRefresh }: { client: CoordinatorCl
       </section>
       {active && <SubjectDetails key={active.subject.subjectId} client={client} scope={scope} group={active} onReview={() => setReview(active.subject.subjectId)}/>}
       {reviewed && <SubjectRequestsDialog key={reviewed.subject.subjectId} client={client} scope={scope} subjectId={reviewed.subject.subjectId} subjectCode={reviewed.subject.subjectCode}
-        editable={read.data.decisions.editable} approved={reviewed.offered} cache={cache} onClose={() => setReview(null)}
+        editable={read.data.editable} approved={reviewed.offered} cache={cache} onClose={() => setReview(null)}
         onReplyChange={reply => setReplies(previous => new Map(previous).set(reviewed.subject.subjectId, reply))}/>}
     </>}</Panel>
   </>;

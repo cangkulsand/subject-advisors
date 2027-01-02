@@ -1,6 +1,7 @@
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { ClassType, ImportedStudentSummary } from '../../../../../packages/shared/src/forecasting/contracts';
 import type { ForecastingRepository, ImportBatchRow, StoredStudentSummary, ImportBatchStatus, PortalStudentSelection, ProgrammeCatalogue, StoredValidationSummary, StoreImportInput } from './contracts';
+import { REQUEST_FROM, REQUEST_WHERE } from './request-scope';
 import { mapForecastingDatabaseError } from './errors';
 import type { CatalogueCurriculum, CatalogueSubject } from './validation';
 
@@ -100,6 +101,36 @@ export function createForecastingRepository(query: ForecastingQuery, transaction
         knownSubjectCodes: new Set(codes.map((row) => text(row.subject_code))),
         semesterIds: new Set(semesters.map((row) => integer(row.semester_id))),
       };
+    }),
+
+    // One statement keeps requests, enrolment and history consistent. A missing record means unknown history.
+    liveStudents: (scope, requestedSubjectId) => read(async (): Promise<PortalStudentSelection> => {
+      const { programmeId, learningCentreId, targetSemesterId } = scope;
+      const requesterOnly = requestedSubjectId !== undefined;
+      const filter = requesterOnly ? `AND sp.student_id IN (
+        SELECT r.student_id ${REQUEST_FROM} ${REQUEST_WHERE} AND r.subject_id = $4::integer)` : '';
+      const rows = await query(`SELECT sp.student_id, sp.curriculum_id, ${requesterOnly ? 'NULL' : 'sp.student_name'} AS student_name,
+          ar.subject_id, ar.status, ar.semester_id, ar.recognized_credits
+        FROM public.student_profile sp JOIN public.curriculum cur ON cur.curriculum_id = sp.curriculum_id
+        LEFT JOIN public.academic_record ar ON ar.student_id = sp.student_id
+        WHERE cur.programme_id = $1::integer AND sp.learning_centre_id = $2::integer
+          AND EXISTS (SELECT 1 FROM public.user_access_assignment ua JOIN public.user_role_assignment ur
+            ON ur.access_assignment_id = ua.access_assignment_id WHERE ua.clerk_user_id = sp.clerk_user_id
+            AND ua.access_status = 'ACTIVE' AND ur.app_role = 'STUDENT')
+          ${filter}
+        ORDER BY sp.student_id, ar.record_id`,
+      requesterOnly ? [programmeId, learningCentreId, targetSemesterId, requestedSubjectId] : [programmeId, learningCentreId]);
+      const students: PortalStudentSelection['students'] = [];
+      const records: PortalStudentSelection['records'] = [];
+      for (const row of rows) {
+        const studentId = integer(row.student_id);
+        if (students.at(-1)?.studentId !== studentId) {
+          students.push({ studentId, studentName: text(row.student_name), curriculumId: integer(row.curriculum_id), eligible: true });
+        }
+        if (row.subject_id != null) records.push({ studentId, subjectId: integer(row.subject_id), status: text(row.status),
+          semesterId: row.semester_id == null ? null : integer(row.semester_id), recognizedCredits: integer(row.recognized_credits) });
+      }
+      return { students, records, otherProgrammeStudents: 0 };
     }),
 
     systemStudents: (programmeId) => read(async (): Promise<PortalStudentSelection> => {

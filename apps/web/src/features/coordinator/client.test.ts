@@ -287,6 +287,37 @@ it('reads rule advice and rejects malformed results and stale semesters', async 
   await expect(client().getOfferingAdvice(scope)).rejects.toMatchObject({ code: 'SCOPE_CHANGED' });
 });
 
+it('reads one dashboard per scope and rejects malformed subject groups', async () => {
+  const subject = { subjectId: 7, subjectCode: 'DEMO', subjectName: 'Example', creditHours: 3, decision: 'PENDING', reply: null,
+    requests: [{ requestId: 1, studentId: 3, studentName: 'Demo', matricNo: null, reason: 'INTEREST', notes: null, createdAt: decisionSet.asOf }] };
+  const data = { scope, semester: decisionSet.semester, phase: 'OPEN', editable: true, asOf: decisionSet.asOf, subjects: [subject] };
+  const fetcher = vi.fn<Fetch>(async () => reply(data));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await client().getRequestDashboard(scope)).toEqual(data);
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/offering-decisions/requests?programmeId=5&learningCentreId=1&targetSemesterId=2');
+  for (const subjects of [null, [subject, subject], [{ ...subject, decision: 'BAD' }], [{ ...subject, reply: {} }],
+    [{ ...subject, requests: [] }], [{ ...subject, requests: [{ ...subject.requests[0], reason: 'BAD' }] }],
+    [{ ...subject, requests: [{ ...subject.requests[0], notes: {} }] }],
+    [{ ...subject, requests: [{ ...subject.requests[0], matricNo: 123 }] }]]) {
+    fetcher.mockImplementationOnce(async () => reply({ ...data, subjects }));
+    await expect(client().getRequestDashboard(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  }
+});
+
+it('requests only scoped eligibility and rejects a stale or malformed result', async () => {
+  const row = { externalReference: 'PORTAL-7', outcome: 'SUPPORTED', nearGraduation: false, remainingCredits: 27 };
+  const data = { scope, subjectId: 101, students: [row] };
+  const fetcher = vi.fn<Fetch>(async () => reply(data));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await client().getRequestEligibility(scope, 101)).toEqual(data);
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/offering-decisions/101/request-eligibility?programmeId=5&learningCentreId=1&targetSemesterId=2');
+  for (const invalid of [{ subjectId: 102 }, { scope: { ...scope, learningCentreId: 4 } }, { scope: { ...scope, targetSemesterId: 3 } },
+    { students: [row, row] }, { students: [{ ...row, remainingCredits: 'unknown' }] }, { students: [{ ...row, outcome: 'OTHER' }] }]) {
+    fetcher.mockImplementationOnce(async () => reply({ ...data, ...invalid }));
+    await expect(client().getRequestEligibility(scope, 101)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  }
+});
+
 it('reads, declines and undoes subject requests (S4-P004-004)', async () => {
   const list = { scope, subjectId: 7, subjectCode: 'SECJ1013', subjectName: 'Programming Technique I', reply: null,
     requests: [{ requestId: 1, studentId: 3, studentName: 'Ali', matricNo: null, reason: 'GRADUATION', notes: null, createdAt: '2026-11-01T00:00:00Z' }] };

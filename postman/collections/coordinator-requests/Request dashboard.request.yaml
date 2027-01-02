@@ -1,0 +1,18 @@
+$kind: http-request
+url: "{{baseUrl}}/api/coordinator/offering-decisions/requests?programmeId=7621&learningCentreId=7621&targetSemesterId=7622"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("HTTP 200", () => pm.response.to.have.status(200));
+      const data = pm.response.json().data;
+      pm.test("Only two Normal subjects in this scope", () => {
+          pm.expect(data.scope).to.eql({programmeId:7621,learningCentreId:7621,targetSemesterId:7622});
+          pm.expect(data.subjects.map(s => s.subjectId)).to.eql([7621,7622]);
+          pm.expect(data.subjects[0].requests.map(r => r.reason)).to.eql(["GRADUATION","INTEREST"]);
+          pm.expect(data.subjects[0].decision).to.equal("APPROVED");
+          pm.expect(data.subjects[1].reply.remark).to.equal("No lecturer");
+      });
+      pm.test("Student information cannot be cached", () => pm.expect(pm.response.headers.get("Cache-Control")).to.include("no-store"));
+    language: text/javascript
+order: 1000

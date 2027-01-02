@@ -2,7 +2,7 @@ import { authJson } from '../auth';
 import type { ForecastScope } from '../../../../../packages/shared/src/forecasting/contracts';
 import {
   OFFERING_DECISION_STATUSES, type DecideOfferingRequest, type DecideOfferingResult, type MoveImpact, type OfferingDecisionSet, type OfferingDecisionStatus, type DecisionPickers,
-  type RequestReplyInput, type SubjectRequestList,
+  type RequestReplyInput, type SubjectRequestDashboard, type SubjectRequestList,
 } from '../../../../../packages/shared/src/forecasting/offering-decisions';
 import { isValidAssignedGroup, MAX_OFFERING_GROUP, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
 import { compareRequestPriority, SUBJECT_REQUEST_REMARK_MAX } from '../../../../../packages/shared/src/offerings/subject-requests';
@@ -11,10 +11,13 @@ import type { StudentPicksList } from '../../../../../packages/shared/src/foreca
 import type { ForecastingDependencies, PortalContact } from './contracts';
 import { ForecastingError } from './errors';
 import { bad, decodeCursor, encodeCursor, methodNotAllowed, onlyParameters, positive, readJson } from './http';
+import type { RequestEligibility } from '../../../../../packages/shared/src/forecasting/live';
+import { subjectStudentOutcomes } from '../../../../../packages/shared/src/forecasting/engine';
+import { loadLiveInput } from './live-input';
 import { smartGroups } from './smart-groups';
 import { resolveSemesterWindow } from './semester-window';
 
-export const DECISION_ROUTE = /^offering-decisions(?:\/(audit|students|group-preview|group-apply)|\/([1-9]\d*)\/(pickers|requests|request-reply|move-impact))?$/;
+export const DECISION_ROUTE = /^offering-decisions(?:\/(audit|students|requests|group-preview|group-apply)|\/([1-9]\d*)\/(pickers|requests|request-eligibility|request-reply|move-impact))?$/;
 const REQUIRED_DECISION_KEYS = ['scope', 'subjectId', 'status', 'expectedStatus', 'importBatchId'];
 const ALLOWED_DECISION_KEYS = [...REQUIRED_DECISION_KEYS, 'group', 'expectedGroup'];
 const now = (deps: ForecastingDependencies) => (deps.now ?? (() => new Date()))();
@@ -227,6 +230,38 @@ async function catalogueSubject(deps: ForecastingDependencies, scope: ForecastSc
   return versions.find(candidate => !candidate.outsideNormalScope) ?? bad('This subject does not run in a Normal semester.');
 }
 
+async function requestEligibility(url: URL, subjectId: number, deps: ForecastingDependencies, actor: string): Promise<Response> {
+  onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId']);
+  const scope = queryScope(url);
+  await requireScope(deps, actor, scope);
+  const { semester, isNext } = await resolveSemesterWindow(deps, scope.targetSemesterId);
+  if (semester.semesterType === 'SHORT' || semester.semesterNumber === 3) return bad('Choose a Normal semester.');
+  if (!isNext) throw new ForecastingError('SEMESTER_READ_ONLY');
+  const { request } = await loadLiveInput(deps, scope, semester, subjectId);
+  const students = request ? subjectStudentOutcomes(request, subjectId).students : [];
+  const data: RequestEligibility = {
+    scope, subjectId,
+    students: students.map(({ externalReference, outcome, nearGraduation, remainingCredits }) =>
+      ({ externalReference, outcome, nearGraduation, remainingCredits })),
+  };
+  return authJson({ data });
+}
+
+async function requestDashboard(url: URL, deps: ForecastingDependencies, actor: string): Promise<Response> {
+  onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId']);
+  const scope = queryScope(url);
+  await requireScope(deps, actor, scope);
+  const window = await resolveSemesterWindow(deps, scope.targetSemesterId);
+  if (window.semester.semesterType === 'SHORT' || window.semester.semesterNumber === 3) return bad('Choose a Normal semester.');
+  const subjects = await deps.decisions.requestDashboard(scope);
+  for (const subject of subjects) subject.requests.sort(compareRequestPriority);
+  const data: SubjectRequestDashboard = {
+    scope, semester: window.semester, phase: window.phase, asOf: now(deps).toISOString(),
+    editable: window.isNext && window.phase !== 'CLOSED', subjects,
+  };
+  return authJson({ data });
+}
+
 /** One subject's requests, highest priority first, with the decline. Names and matric numbers are personal data (`no-store` like pickers). */
 async function requestList(url: URL, subjectId: number, deps: ForecastingDependencies, actor: string): Promise<Response> {
   onlyParameters(url, ['programmeId', 'learningCentreId', 'targetSemesterId']);
@@ -278,6 +313,7 @@ export async function handleDecisionRoute(route: string, request: Request, url: 
       return await requestReply(request, url, subjectId, deps, actor);
     }
     if (method !== 'GET') return methodNotAllowed(['GET']);
+    if (match[3] === 'request-eligibility') return await requestEligibility(url, subjectId, deps, actor);
     if (match[3] === 'move-impact') return await moveImpact(url, subjectId, deps, actor);
     return match[3] === 'requests' ? await requestList(url, subjectId, deps, actor) : await pickers(url, subjectId, deps, actor);
   }
@@ -291,6 +327,7 @@ export async function handleDecisionRoute(route: string, request: Request, url: 
   }
   if (match[1]) {
     if (method !== 'GET') return methodNotAllowed(['GET']);
+    if (match[1] === 'requests') return await requestDashboard(url, deps, actor);
     return match[1] === 'students' ? await studentPicks(url, deps, actor) : await auditPage(url, deps, actor);
   }
   if (method === 'GET') return await read(url, deps, actor);

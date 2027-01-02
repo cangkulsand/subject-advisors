@@ -8,6 +8,7 @@ import { resolve, join } from 'node:path';
 import { Client } from 'pg';
 import { loadMigrations, applyMigrations } from '../db/migrations.mjs';
 import { checkAutomaticProjects } from '../coordinator/automatic-projects-db.mjs';
+import { checkRequestDashboard } from '../coordinator/request-dashboard-db.mjs';
 import { checkSmartGroups } from '../coordinator/smart-groups-db.mjs';
 import { runAcademicRaces } from './academic-database-races.mjs';
 
@@ -62,6 +63,7 @@ try{
   process.stdout.write(repositoryTests.stdout||'');
   process.stderr.write(repositoryTests.stderr||'');
   assert.equal(repositoryTests.status,0,'Academic repository PostgreSQL suite failed: '+(repositoryTests.error?.message||repositoryTests.status));
+  await checkRequestDashboard(db, process.argv.includes('--postman'));
   await runAcademicRaces(db,()=>connect('utm_db_foundation_admin_academic_test'));
   const decisions = await checkSmartGroups(db,()=>connect('utm_db_foundation_admin_academic_test'));
   await checkAutomaticProjects(db,()=>connect('utm_db_foundation_admin_academic_test'),decisions);
@@ -71,6 +73,10 @@ try{
       env:{...process.env,OFFERINGS_TEST_DATABASE_URL:'postgresql://postgres@127.0.0.1:'+port+'/utm_db_foundation_admin_academic_test'},
     });
     assert.equal(result.status,0,'Student offerings database tests failed');
+  }
+  if (process.argv.includes('--redis-evaluation')) {
+    const { evaluateProfileCache } = await import('./profile-cache-evaluation.mjs');
+    await evaluateProfileCache(admin);
   }
 }finally{
   await Promise.allSettled(clients.map(client=>client.end()));

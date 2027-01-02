@@ -2,7 +2,7 @@
  * Live coordinator forecast (S3-P004-032): calculated from the students in the system on every read, never stored.
  * The subject and student shapes are the run shapes, so the Forecast page and the students dialog read them unchanged.
  */
-import type { Int32Id } from './contracts';
+import type { ForecastScope, Int32Id } from './contracts';
 import type { RunSubject, RunSubjectStudents } from './runs';
 
 export type LiveSubject = Pick<RunSubject,
@@ -26,6 +26,13 @@ export interface LiveForecast {
   /** Students of the scope included in the calculation. */
   studentsInScope: number;
   subjects: LiveSubject[];
+}
+
+/** Subject Requests needs only academic outcomes for current requesters. */
+export interface RequestEligibility {
+  scope: ForecastScope;
+  subjectId: Int32Id;
+  students: Pick<LiveSubjectStudents['students'][number], 'externalReference' | 'outcome' | 'nearGraduation' | 'remainingCredits'>[];
 }
 
 export type LiveSubjectStudents = Omit<RunSubjectStudents, 'forecastRunId' | 'catalogueMatchesRun'>;
