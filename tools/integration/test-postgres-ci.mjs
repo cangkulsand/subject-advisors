@@ -20,6 +20,7 @@ const databaseForTests = {
   FORECASTING_TEST_DATABASE_URL: 'forecasting',
   AUTH_TEST_DATABASE_URL: 'fixtures',
   OFFERINGS_TEST_DATABASE_URL: 'fixtures',
+  P003_TEST_DATABASE_URL: 'p003',
 };
 const suites = [
   'admin/academic-repository.database.test.ts',
@@ -28,6 +29,7 @@ const suites = [
   'auth/database.test.ts',
   'forecasting/repository.database.test.ts',
   'offerings/database.test.ts',
+  'planning/p003-integration.database.test.ts',
 ];
 const env = { ...process.env };
 const created = [];
@@ -75,7 +77,7 @@ try {
       passed++;
     }
   }
-  console.log('Verified ' + passed + ' passing tests across the six database suites.');
+  console.log('Verified ' + passed + ' passing tests across the ' + suites.length + ' database suites.');
 } finally {
   try {
     for (const database of created.reverse()) await maintenance.query('DROP DATABASE ' + database);
