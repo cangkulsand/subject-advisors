@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AdviceRulesDialog } from './AdviceRulesPage';
 import { IconButton } from '../../components/icon-button/IconButton';
 import { SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
-import { decisions, labels, unverifiedDefinition, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
+import { decisions, labels, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { primaryExplanation } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
 import { advisedStatus, classesText, reason, warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
 import { approvedOfferingLabel } from '../../../../../packages/shared/src/offerings/groups';
@@ -30,7 +30,7 @@ function Trace({ subject: s, data, row, close, action, groups }: {
   subject: Recommendation; data: RuleAdvice; row: SubjectRow | undefined; close: () => void; action: ReactNode;
 }) {
   const { rows, flags } = primaryExplanation(s, row?.status ?? 'PENDING', data.targetType, data.subjects.indexOf(s) + 1, data.subjects.length);
-  const f = s.facts, c = f.rule;
+  const f = s.facts;
   const draft = groups.selection;
   const placement = draft?.ids.includes(s.subjectId) && draft.data.changes.find(item => item.subjectId === s.subjectId);
   const locked = draft?.data.locked.find(l => l.subjectCode === s.subjectCode);
@@ -42,9 +42,7 @@ function Trace({ subject: s, data, row, close, action, groups }: {
         <div><dt>Eligible</dt><dd>{f.eligible}</dd></div><div><dt>Unverified</dt><dd>{f.uncertain}</dd></div>
         <div><dt>Near graduation</dt><dd>{f.nearGraduation}</dd></div><div><dt>Waiting on a prerequisite</dt><dd>{f.blocked}</dd></div>
       </dl>
-      {f.uncertain > 0 && <p>{unverifiedDefinition}</p>}
-      <p>{c ? `Minimum ${c.minimum} · Break-even ${c.breakEven} · Normal ${c.normal} · Exception ${c.exception ?? 'not set'}` : f.problem ?? 'No scheduled class'}</p>
-      <section><h3>How the rules applied</h3>
+      <section><h3>Why this recommendation?</h3>
         <ul>{rows.map(rule => <li key={rule.id} className={rule.matched ? 'ra-hit' : undefined}>
           <b>{rule.id}</b><span><strong>{rule.title}{rule.matched && <Marker label="Deciding rule"/>}</strong>{rule.text}</span>
         </li>)}</ul>
@@ -111,12 +109,35 @@ function DraftGroup({ subject, groups, disabled }: { subject: Recommendation; gr
   </div>;
 }
 
-export function RuleResults({ data, rows, editable, onPick, decide, groups, saving }: AdviceActions & { data: RuleAdvice }) {
+// Keep the complete forecast in Smart Groups. Only the coordinator's outstanding work belongs in advice.
+type SavedDecision = Pick<SubjectRow, 'status' | 'effectiveGroup'>;
+
+function remainingAdvice(source: RuleAdvice, saved: ReadonlyMap<number, SavedDecision>): RuleAdvice {
+  const counts: RuleAdvice['counts'] = { OFFER: 0, OFFER_EXCEPTION: 0, CHECK: 0, DO_NOT_OFFER: 0 };
+  const subjects = source.subjects.filter(s => {
+    const row = saved.get(s.subjectId);
+    if (row?.status === 'REMOVED') return false;
+    if (row?.status === 'APPROVED' && (!s.facts.scheduled || typeof row.effectiveGroup === 'number')) return false;
+    counts[s.decision]++;
+    return true;
+  });
+  return { ...source, subjects, counts };
+}
+
+export function RuleResults({ data: source, rows, editable, onPick, decide, groups, saving }: AdviceActions & { data: RuleAdvice }) {
   const [filter, setFilter] = useState('ALL'), [all, setAll] = useState(false);
   const [current, setCurrent] = useState<Recommendation | null>(null);
-  const focusAfterSave = useRef<number | null>(null);
+  const focusAfterSave = useRef<{ id: number; index: number } | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const byId = new Map(rows.map(r => [r.subjectId, r]));
+  // A fresh preview may already include decisions made since the forecast table was loaded.
+  const decisionsById = new Map<number, SavedDecision>(byId);
+  for (const saved of groups.decisionRows ?? []) {
+    decisionsById.set(saved.subjectId, saved);
+    const row = byId.get(saved.subjectId);
+    if (row) byId.set(saved.subjectId, { ...row, status: saved.status, effectiveGroup: saved.effectiveGroup });
+  }
+  const data = remainingAdvice(source, decisionsById);
   const draft = editable ? groups.selection : undefined;
   const disabled = saving || groups.pending || groups.stale;
   const matching = data.subjects.filter(s => filter === 'ALL' || filter === s.decision);
@@ -125,15 +146,19 @@ export function RuleResults({ data, rows, editable, onPick, decide, groups, savi
     value: d, label: (d === 'OFFER_EXCEPTION' ? 'Exception' : labels[d]) + ' ' + data.counts[d],
   }))];
   useLayoutEffect(() => {
-    const id = focusAfterSave.current;
-    if (!id || current) return;
-    const why = list.current?.querySelector<HTMLButtonElement>('[data-why="' + id + '"]');
-    // Wait for the saved badge to replace the action. Saving also causes a render.
-    if (why?.parentElement?.querySelector('.ra-saved')) {
-      if (document.activeElement === document.body) why.focus({ preventScroll: true });
-      focusAfterSave.current = null;
-    } else if (!why) focusAfterSave.current = null;
-  }, [rows, current]);
+    const previous = focusAfterSave.current;
+    if (!previous || current || !list.current || saving) return;
+    if (data.subjects.some(s => s.subjectId === previous.id)) return;
+    focusAfterSave.current = null;
+    if (document.activeElement !== document.body) return;
+    const buttons = list.current.querySelectorAll<HTMLButtonElement>('[data-why]');
+    const next = buttons[Math.min(previous.index, buttons.length - 1)]
+      ?? list.current.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? list.current;
+    next.focus({ preventScroll: true });
+  }, [data.subjects, current, saving]);
+  if (!data.subjects.length) return <div className="ra-results" ref={list} tabIndex={-1} role="status">
+    {source.subjects.length ? 'All offering decisions are complete.' : 'No subjects are available for advice this semester.'}
+  </div>;
   const action = (s: Recommendation, row: SubjectRow, inDialog = false) => {
     const expected = advisedStatus(s.decision);
     const close = inDialog ? () => setCurrent(null) : undefined;
@@ -145,12 +170,12 @@ export function RuleResults({ data, rows, editable, onPick, decide, groups, savi
       const saved = draft?.data.rows.find(r => r.subjectId === s.subjectId);
       return <span className="ra-saved" data-offering-group={saved?.effectiveGroup ?? undefined}>{locked.reason} · Locked</span>;
     }
-    if (!editable || (expected === row.status && !(row.status === 'APPROVED' && row.effectiveGroup === null))) {
+    if (!editable) {
       return <span className="ra-saved">{row.status === 'APPROVED' ? '✓ ' + approvedOfferingLabel(row.effectiveGroup)
-        : row.status === 'REMOVED' ? 'Not offered' : 'Pending'}</span>;
+        : 'Pending'}</span>;
     }
     if (!expected) return <button type="button" className="ra-table" onClick={() => { close?.(); onPick(s.subjectCode); }}>Show in table</button>;
-    return <div onFocus={() => { focusAfterSave.current = s.subjectId; }}>{decide(row, expected, close)}</div>;
+    return <div onFocus={() => { focusAfterSave.current = { id: s.subjectId, index: visible.indexOf(s) }; }}>{decide(row, expected, close)}</div>;
   };
   const traceRow = current ? byId.get(current.subjectId) : undefined;
   return <div className="ra-results" ref={list}>
@@ -160,7 +185,7 @@ export function RuleResults({ data, rows, editable, onPick, decide, groups, savi
       <span role="status">{draft.ids.length} in draft · {draft.dirty ? 'Recalculate to update suggestions' : 'All forecast pages'}</span>
       {draft.ids.length >= 128 && <span>Up to 128 subjects per batch.</span>}
       {groups.error && <span role="alert">{groups.error}</span>}
-      <button type="button" className="ra-table" disabled={saving} onClick={() => groups.reset()}>Cancel</button>
+      <button type="button" className="ra-table" disabled={saving} onClick={groups.discard}>Cancel</button>
       <button type="button" className="admin-primary" disabled={disabled || !draft.ids.length}
         aria-haspopup={draft.dirty ? undefined : 'dialog'} onClick={draft.dirty ? () => void groups.calculate() : groups.review}>
         {groups.pending ? 'Calculating…' : draft.dirty ? 'Recalculate' : 'Review groups'}
@@ -168,7 +193,7 @@ export function RuleResults({ data, rows, editable, onPick, decide, groups, savi
     </div>}
     {editable && data.groups && !draft && <p role="status">Run Advise me again for updated group suggestions.</p>}
     <span className="ra-sr" role="status">{matching.length} subjects</span>
-    {!matching.length && <p>{data.subjects.length ? 'No subjects here.' : 'No subjects are available for advice this semester.'}</p>}
+    {!matching.length && <p>No subjects here.</p>}
     {[...new Set(visible.map(group))].map(heading => <section key={heading}>
       <h3>{heading}</h3>
       <ul className="ra-list">{visible.filter(s => group(s) === heading).map(s => {
@@ -191,7 +216,7 @@ export function RuleResults({ data, rows, editable, onPick, decide, groups, savi
       })}</ul>
     </section>)}
     {matching.length > 10 && !all && <button type="button" className="ra-more" onClick={() => setAll(true)}>Show all {matching.length}</button>}
-    {ADVICE_COMPARE_ENABLED && data.subjects.length > 0 && <Comparison data={data}/>}
-    {current && <Trace groups={groups} data={data} subject={current} row={traceRow} action={traceRow && action(current, traceRow, true)} close={() => setCurrent(null)}/>}
+    {ADVICE_COMPARE_ENABLED && <Comparison data={data}/>}
+    {current && data.subjects.includes(current) && <Trace groups={groups} data={data} subject={current} row={traceRow} action={traceRow && action(current, traceRow, true)} close={() => setCurrent(null)}/>}
   </div>;
 }

@@ -14,6 +14,8 @@ function initial(data: GroupPreview): GroupSelection {
 /** The advice table owns the draft until the dialog takes a copy for explicit confirmation. */
 export function useGroupSuggestions(client: CoordinatorClient, scope: ForecastScope) {
   const [selection, setSelection] = useState<GroupSelection>();
+  // Cancelling a draft must not undo our view of decisions already saved by another coordinator.
+  const [decisionRows, setDecisionRows] = useState<GroupPreview['rows']>();
   const [open, setOpen] = useState(false);
   const [advising, setAdvising] = useState(false);
   const advice = useRef<AbortController | null>(null);
@@ -32,13 +34,14 @@ export function useGroupSuggestions(client: CoordinatorClient, scope: ForecastSc
     if (advice.current === controller) { advice.current = null; setAdvising(false); }
   }
 
-  function reset(data?: GroupPreview) {
+  function reset(data?: GroupPreview, rows = data?.rows) {
     advice.current?.abort();
     advice.current = null;
     setAdvising(false);
     active.current?.abort();
     active.current = null;
     original.current = data;
+    setDecisionRows(rows);
     setSelection(data && initial(data));
     setPending(false); setStale(false); setError('');
   }
@@ -58,7 +61,10 @@ export function useGroupSuggestions(client: CoordinatorClient, scope: ForecastSc
     setPending(true); setError('');
     try {
       const data = await client.previewGroups({ scope, subjectIds: selection.ids, pins: selection.pins }, controller.signal);
-      if (!controller.signal.aborted) setSelection({ ...selection, data, dirty: false });
+      if (!controller.signal.aborted) {
+        setDecisionRows(data.rows);
+        setSelection({ ...selection, data, dirty: false });
+      }
     } catch (reason) {
       if (controller.signal.aborted) return;
       if (reason instanceof CoordinatorApiError && reason.code === 'DECISION_STALE') {
@@ -68,10 +74,19 @@ export function useGroupSuggestions(client: CoordinatorClient, scope: ForecastSc
       if (active.current === controller) { active.current = null; setPending(false); }
     }
   }
+  function cancel(invalid = false, latest?: GroupPreview) {
+    setOpen(false);
+    const base = original.current;
+    // A newer preview can include someone else's changes. Never restore an obsolete batch on Cancel.
+    const sameDecisions = base && latest && base.maxGroups === latest.maxGroups
+      && JSON.stringify(base.rows) === JSON.stringify(latest.rows);
+    reset(!invalid && !stale && sameDecisions ? base : undefined, latest?.rows);
+  }
   return {
     selection, pending, error, open, stale, edit, calculate, reset, beginAdvice, endAdvice, advising,
+    decisionRows, discard: () => reset(undefined, decisionRows),
     review: () => setOpen(true),
-    cancel: (invalid = false) => { setOpen(false); reset(invalid || stale ? undefined : original.current); },
+    cancel,
   };
 }
 export type GroupSuggestions = ReturnType<typeof useGroupSuggestions>;

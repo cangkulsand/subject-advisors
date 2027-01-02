@@ -614,6 +614,27 @@ else {
       assert.equal(state.adviceHits, 1);
       assert.equal(state.groupHits, 2);
     });
+    await check('Smart groups cancel keeps newer saved decisions after recalculation', async page => {
+      const state = await mock(page, { seed: 'run', phase: 'open' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      const pending = panel.locator('[data-subject="SECD2523"]');
+      await pending.getByRole('button', { name: 'Include SECD2523' }).waitFor();
+      await panel.getByLabel('Suggested group for SCSJ1013').selectOption('3');
+      state.decisions.set(104, { status: 'APPROVED', group: 1 });
+      await panel.getByRole('button', { name: 'Recalculate' }).click();
+      await pending.waitFor({ state: 'detached' });
+      await panel.getByRole('button', { name: 'Review groups' }).click();
+      const modal = page.getByRole('dialog', { name: 'Smart groups' });
+      await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await modal.waitFor({ state: 'detached' });
+      assert.equal(await pending.count(), 0);
+      assert.equal(await panel.locator('.ra-draft').count(), 0);
+      assert.equal(await panel.locator('.ra-list li').count(), 3);
+      assert.equal(state.decisionAudit.length, 0);
+    });
     await check('Smart groups across pages, cancel, pin, stale retry and one batch save', async page => {
       const state = await mock(page, { smartExample: true, phase: 'open', smartStale: true });
       await page.goto(base + forecastUrl); await forecastReady(page);
@@ -846,10 +867,15 @@ else {
       const before = page.url();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await panel.getByRole('button', { name: 'Advise me' }).click();
-      const filter = panel.getByRole('button', { name: 'Offer 2' });
+      await panel.getByRole('button', { name: 'All 2', exact: true }).waitFor();
+      assert.equal(await panel.locator('[data-subject="SECJ1013"], [data-subject="SECJ1023"]').count(), 0);
+      const filter = panel.getByRole('button', { name: 'Offer 1', exact: true });
       await filter.click();
-      const saved = panel.locator('.ra-saved').first();
-      const decision = await saved.innerText();
+      const suggested = panel.getByLabel('Suggested group for SCSJ1013');
+      const group = await suggested.inputValue();
+      await panel.locator('[data-subject="SCSJ1013"] [data-why]').click();
+      await page.locator('.ra-trace').getByText(/Listed 1 of 2/).waitFor();
+      await page.keyboard.press('Escape');
       const opener = panel.getByRole('button', { name: 'Rules', exact: true });
       await opener.focus(); await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog', { name: 'Advice Rules' });
@@ -863,7 +889,7 @@ else {
       await dialog.getByRole('button', { name: /Close/ }).click();
       assert.ok(await opener.evaluate(el => document.activeElement === el));
       assert.equal(await filter.getAttribute('aria-pressed'),'true');
-      assert.equal(await saved.innerText(), decision);
+      assert.equal(await suggested.inputValue(), group);
       assert.equal(page.url(), before);
       assert.equal(state.adviceHits, 1);
     });
@@ -908,6 +934,8 @@ else {
     await check('Rule advice: copy aggregate data, rules and results only on request', async page => {
       const state = await mock(page, { seed: 'run', exception: true, phase: 'open' });
       await page.goto(base + forecastUrl); await forecastReady(page);
+      state.decisions.set(103, { status: 'APPROVED', group: 1 });
+      state.decisions.set(102, { status: 'REMOVED', group: null });
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } }));
       const panel = page.locator('.coordinator-advice');
       await panel.getByRole('button', { name: 'Advise me' }).click();
@@ -917,7 +945,7 @@ else {
         await panel.getByText('Copied', { exact: true }).waitFor();
         const text = await page.evaluate(() => window.copied);
         assert.match(text, /SECJ1013/);
-        assert.doesNotMatch(text, /SECJ4118|SECD3761/);
+        assert.doesNotMatch(text, /SECJ4118|SECD3761|SCSJ1013|SECJ1023/);
         assert.equal(text.includes('R8 Subject priority'), label === 'Copy data with rules');
         assert.equal(text.includes('Eligible | Unverified | Near graduation'), label !== 'Copy result');
         assert.doesNotMatch(text, /\buncertain(?:ty)?\b/i);
@@ -926,7 +954,10 @@ else {
         assert.doesNotMatch(text, /studentId|clerk|@example|programmeId/i);
       }
       assert.equal(state.adviceHits, 1);
-      assert.equal(state.decisions.size, 0);
+      assert.equal(state.decisions.size, 2);
+      await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await panel.getByRole('button', { name: 'All 2', exact: true }).waitFor();
+      assert.equal(await panel.locator('[data-subject="SCSJ1013"], [data-subject="SECJ1023"]').count(), 0);
     });
     await check('Rule advice: priorities, filters, live decisions, group picker in trace and no automatic saves', async page => {
       const state = await mock(page, { seed: 'run', exception: true, phase: 'open', noClassSubject: true });
@@ -993,31 +1024,69 @@ else {
       assert.equal(state.decisions.size, 0);
       assert.equal(state.adviceHits, 1);
       await panel.getByRole('button', { name: /^All / }).click();
+      await row('SECJ3032').locator('[data-why]').click();
+      const project = page.getByRole('dialog');
+      await project.locator('.ra-hit').getByText(/no scheduled class/i).waitFor();
+      assert.equal(await project.getByText('No scheduled class', { exact: true }).count(), 0);
+      await page.keyboard.press('Escape');
       await row('SECJ3032').getByRole('button', { name: 'Offer SECJ3032' }).click();
-      await row('SECJ3032').getByText('✓ Offered', { exact: true }).waitFor();
+      await row('SECJ3032').waitFor({ state: 'detached' });
+      await panel.getByRole('button', { name: 'All 4', exact: true }).waitFor();
+      await decision(page, 'SECJ3032').getByText('Offered', { exact: true }).waitFor();
       assert.equal(state.decisions.get(108).group, 'NONE');
       await row('SECD2523').getByText('Show in table').click();
       await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECD2523');
       assert.deepEqual(await subjectCodes(page), ['SECD2523']);
     });
-    await check('Rule advice: saved disagreement follows a table change without rerunning', async page => {
+    await check('Rule advice: saved decisions leave advice and pending rows return without rerunning', async page => {
       const state = await mock(page, { seed: 'run', phase: 'open' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(base + forecastUrl); await forecastReady(page);
       const panel = page.locator('.coordinator-advice');
       await panel.getByRole('button', { name: 'Advise me' }).click();
       const row = panel.locator('li[data-subject="SCSJ1013"]');
       await row.getByLabel('Suggested group for SCSJ1013').waitFor();
-      await decision(page, 'SCSJ1013').getByRole('button', { name: 'Not offered' }).click();
-      await row.getByText(/Saved as Not offered/).waitFor();
-      await row.locator('[data-why]').click();
-      assert.equal(await page.locator('.ra-trace .ra-hit .ra-marker').count(), 1);
-      await page.locator('.ra-trace .ra-warn').getByText('W4', { exact: true }).waitFor();
-      await page.keyboard.press('Escape');
+      await pickAction(page, 'SCSJ1013', 'Removed');
+      await row.waitFor({ state: 'detached' });
+      await panel.getByRole('button', { name: 'All 3', exact: true }).waitFor();
+      await waitDecision(page, 'SCSJ1013', 'Not offered');
+      await pickAction(page, 'SCSJ1013', 'Pending');
       await row.getByRole('button', { name: 'Approve SCSJ1013' }).click();
       await page.getByRole('menuitemradio', { name: 'Group 1' }).click();
-      await row.getByText(/Approved · Group 1/).waitFor();
-      assert.ok(await row.locator('.ra-why').evaluate(el => el === document.activeElement));
-      assert.equal(await row.getByText(/Saved as/).count(), 0);
+      await row.waitFor({ state: 'detached' });
+      await waitDecision(page, 'SCSJ1013', 'Approved');
+      assert.ok(await panel.locator('[data-why]').first().evaluate(el => el === document.activeElement));
+      await pickAction(page, 'SCSJ1013', 'Pending');
+      await row.waitFor();
+      await panel.getByRole('button', { name: 'All 4', exact: true }).waitFor();
+      assert.equal(state.adviceHits, 1);
+    });
+    await check('Rule advice: keep missing groups, hide completed decisions and show an empty state', async page => {
+      const state = await mock(page, { seed: 'run', phase: 'open', noClassSubject: true });
+      state.decisions.set(101, { status: 'APPROVED', group: 1 });
+      state.decisions.set(102, { status: 'REMOVED', group: null });
+      state.decisions.set(103, { status: 'APPROVED', group: null });
+      state.decisions.set(104, { status: 'APPROVED', group: 2 });
+      state.decisions.set(108, { status: 'APPROVED', group: 'NONE' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
+      await panel.getByLabel('Suggested group for SCSJ1013').waitFor();
+      assert.deepEqual(await panel.locator('.ra-list li').evaluateAll(items => items.map(el => el.dataset.subject)), ['SCSJ1013']);
+      await panel.getByRole('button', { name: 'Review groups' }).click();
+      const modal = page.getByRole('dialog', { name: 'Smart groups' });
+      await modal.getByText(/1 missing group/).waitFor();
+      await modal.getByRole('button', { name: 'Apply groups' }).click();
+      await panel.getByText('All offering decisions are complete.').waitFor();
+      assert.equal(await panel.locator('.ra-draft, .ra-list, .ra-comparison, .tt-segment').count(), 0);
+      assert.equal(state.decisions.get(101).group, 1);
+      assert.equal(state.decisions.get(104).group, 2);
+      assert.equal(state.decisions.get(108).group, 'NONE');
+      await waitDecision(page, 'SECJ1013', 'Approved');
+      await waitDecision(page, 'SECJ1023', 'Not offered');
+      await pickAction(page, 'SECJ1013', 'Pending');
+      await panel.locator('[data-subject="SECJ1013"]').waitFor();
       assert.equal(state.adviceHits, 1);
     });
     await check('Rule advice: the panel collapses and expands, and the choice is remembered (S4-P004-001)', async page => {
@@ -1050,6 +1119,7 @@ else {
       const panel = page.locator('.coordinator-advice');
       await panel.getByRole('button', { name: 'Advise me' }).click();
       await panel.locator('.ra-why').first().waitFor();
+      assert.equal(await panel.locator('.ra-list li').count(), 2);
       assert.equal(await panel.locator('.ra-actions .coordinator-decision, .ra-actions .ra-table').count(), 0);
       assert.equal(await page.getByText('Decisions are locked').count(), 0);
     });
@@ -1068,7 +1138,9 @@ else {
       const trace = page.getByRole('dialog');
       assert.ok(await trace.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       await trace.getByText('Unverified', { exact: true }).waitFor();
-      await trace.getByText(/available records do not yet confirm eligibility/).waitFor();
+      assert.equal(await trace.locator('.ra-facts dd').count(), 4);
+      assert.equal(await trace.locator('.ra-facts + section h3').innerText(), 'Why this recommendation?');
+      assert.equal(await trace.getByText(/available records do not yet confirm eligibility/).count(), 0);
       await trace.screenshot({ path: shots + 'unverified-mobile.png' });
       const opener = trace.getByRole('button', { name: 'All rules' });
       const before = page.url();

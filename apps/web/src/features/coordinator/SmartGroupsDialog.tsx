@@ -12,7 +12,7 @@ import type { GroupSelection } from './useGroupSuggestions';
 interface Props {
   initial: GroupSelection | undefined; outdated: boolean;
   scope: ChosenScope; semester: SemesterOption; client: CoordinatorClient;
-  onCancel(invalid: boolean): void; onSaved(count: number): void; onUncertain(): Promise<void>;
+  onCancel(invalid: boolean, latest?: GroupPreview): void; onSaved(count: number): void; onUncertain(): Promise<void>;
   summary(rows: GroupRow[], before: GroupRow[], max: number): ReactNode;
 }
 
@@ -32,7 +32,7 @@ export function SmartGroupsDialog({ initial, outdated, scope, semester, client, 
   const [error, setError] = useState(outdated ? 'Offerings changed. Refresh to review the latest groups.' : '');
   const [stale, setStale] = useState(outdated);
   const invalidated = useRef(outdated);
-  const cancel = () => onCancel(invalidated.current);
+  const cancel = () => onCancel(invalidated.current, stale ? undefined : data);
   const draft = { scope, subjectIds: ids, pins };
 
   async function load(mode: 'initial' | 'refresh' | 'preview') {

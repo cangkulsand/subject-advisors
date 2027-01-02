@@ -7,7 +7,7 @@ import './rule-advice.css';
 function Overview({ showGroups }: { showGroups: () => void }) {
   return (
     <div className="coordinator-advice-rules">
-      <p>Advice covers your programme and learning centre. It skips subjects excluded by an administrator or unavailable this semester.</p>
+      <p>Advice covers pending subjects and approvals that still need a group. It skips subjects excluded by an administrator or unavailable this semester.</p>
       <ol>
         <li><strong>Offer</strong><p>Eligible demand meets the minimum, or at least one eligible student needs a subject without a scheduled class.</p></li>
         <li><strong>Offer as exception</strong><p>Priority goes to students within {settings.nearGraduationSemesters} semesters of graduation. Core prerequisites and short-only subjects can also qualify.</p></li>
