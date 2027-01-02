@@ -140,7 +140,7 @@ else {
       const sidebar = page.locator('.admin-sidebar');
       assert.equal(await sidebar.getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption above the menu');
       assert.equal(await sidebar.getByText('Forecast planning').count(), 0, 'no Forecast planning group heading');
-      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Projects & Industrial Training', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
+      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Projects & Industrial Training', 'Subject Requests', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
       assert.equal(await page.getByText('Forecast data setup', { exact: true }).count(), 0, 'no repeated setup card title');
       // S4-P004-019: the role lives in the account button, as on the student bar.
       assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
@@ -1229,6 +1229,63 @@ else {
       ]],
       [107, [{ requestId: 4, studentId: 61, studentName: 'Farah binti Omar', matricNo: 'A22EC0061', reason: 'TIMETABLE', notes: null, createdAt: '2026-10-02T01:00:00.000Z' }]],
     ]);
+    await check('subject requests dashboard: scoped totals, filters, decline and undo', async page => {
+      const requested = subjectRequests();
+      // Match the fictional live roster's stable portal references, not student names or matric numbers.
+      requested.get(101).forEach((request, index) => { request.studentId = 51 + index; });
+      requested.get(107)[0].studentId = 51;
+      const state = await mock(page, { subjectRequests: requested });
+      state.decisions.set(101, { status: 'APPROVED', decidedAt: '2026-10-01T00:00:00.000Z' });
+      await page.goto(base + '/coordinator/subject-requests' + scoped);
+      const metrics = page.locator('.request-dashboard-metrics dd');
+      await metrics.first().waitFor();
+      assert.deepEqual(await metrics.allInnerTexts(), ['4', '2', '1', '1']);
+      const table = page.getByRole('region', { name: 'Requests by subject table' });
+      assert.equal(await table.locator('tbody tr').count(), 2);
+      const individuals = page.getByRole('region', { name: 'Individual requests table' });
+      await individuals.getByText('Prerequisite not met', { exact: true }).waitFor();
+      assert.equal(await individuals.getByText('Already passed', { exact: true }).count(), 2);
+      await page.getByLabel('Search subjects').fill('SECJ2203');
+      await page.getByRole('heading', { name: 'Individual requests (1)' }).waitFor();
+      assert.equal(await table.locator('tbody tr').count(), 1);
+      await page.getByRole('region', { name: 'Individual requests table' }).getByText('Farah binti Omar').waitFor();
+      await page.getByRole('button', { name: 'Review requests' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Requests · SECJ2203' }); await dialog.waitFor();
+      await dialog.getByRole('button', { name: 'Decline', exact: true }).click();
+      await dialog.getByLabel('Message to students').fill('No lecturer');
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+      await page.waitForFunction(() => document.querySelectorAll('.request-dashboard-metrics dd')[2]?.textContent === '0');
+      assert.equal((await metrics.nth(2).innerText()).trim(), '0');
+      await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Decline', exact: true }).waitFor();
+      await page.waitForFunction(() => document.querySelectorAll('.request-dashboard-metrics dd')[2]?.textContent === '1');
+      assert.equal((await metrics.nth(2).innerText()).trim(), '1');
+      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Clear filters' }).click();
+      assert.equal(await table.locator('tbody tr').count(), 2);
+      assert.ok(state.requests.filter(r => r.path.includes('/offering-decisions') && r.method === 'GET').every(r => r.search.includes('programmeId=5') && r.search.includes('learningCentreId=1') && r.search.includes('targetSemesterId=2')));
+      await assertReadable(page, 'Request dashboard desktop');
+      await page.screenshot({ path: shots + 'subject-requests-dashboard-desktop.png', fullPage: true });
+      await page.getByLabel('Programme', { exact: true }).selectOption('7');
+      await page.getByRole('region', { name: 'Requests by subject table' }).waitFor({ state: 'detached' });
+      assert.equal(await page.getByText('Farah binti Omar').count(), 0);
+    });
+    await check('subject requests dashboard: read-only and missing forecast on mobile', async page => {
+      await mock(page, { phase: 'closed', subjectRequests: subjectRequests() });
+      await page.goto(base + '/coordinator/subject-requests' + scoped);
+      const table = page.getByRole('region', { name: 'Requests by subject table' });
+      await table.getByRole('button', { name: /SECJ2203/ }).click();
+      await page.getByText('Live eligibility unavailable.', { exact: false }).waitFor();
+      await page.getByRole('button', { name: 'Review requests' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Requests · SECJ2203' }); await dialog.waitFor();
+      assert.equal(await dialog.getByRole('button', { name: 'Decline', exact: true }).count(), 0);
+      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+      assert.ok(await noOverflow(page), 'dashboard must not overflow the page on a phone');
+      await assertReadable(page, 'Request dashboard mobile');
+      await page.screenshot({ path: shots + 'subject-requests-dashboard-mobile.png', fullPage: true });
+    }, 375);
+
     // Subject requests are shown to coordinators again (S4-P004-025, owner 2026-12-07); these checks are restored from S4-P004-004.
     await check('forecast: Requests column, a request-only subject row, the requests dialog by priority, decline and undo (S4-P004-004)', async page => {
       // Only SECJ1013 is decided (approved); SECJ2203 has requests but no decision and is not in the forecast: a request-only row.
@@ -2344,7 +2401,7 @@ else {
         await page.getByRole('heading', { name: 'Page not found' }).first().waitFor();
       }
       const links = await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link').allInnerTexts();
-      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Projects & Industrial Training', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
+      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Projects & Industrial Training', 'Subject Requests', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
     });
 
     console.log('PASS ' + passed + ' coordinator browser checks');

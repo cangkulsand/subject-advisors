@@ -76,15 +76,15 @@ function Requests({ data, editable, approved, onSave, onUndo }: { data: SubjectR
 }
 
 /** The students who asked for one subject, highest priority first; decline or undo while decisions are open (FR-H18). */
-export function SubjectRequestsDialog({ client, scope, subjectId, subjectCode, editable, approved, cache, onClose }: { client: CoordinatorClient; scope: ForecastScope; subjectId: number; subjectCode: string; editable: boolean; approved: boolean; cache: RequestListCache; onClose: () => void }) {
+export function SubjectRequestsDialog({ client, scope, subjectId, subjectCode, editable, approved, cache, onClose, onReplyChange }: { client: CoordinatorClient; scope: ForecastScope; subjectId: number; subjectCode: string; editable: boolean; approved: boolean; cache: RequestListCache; onClose: () => void; onReplyChange?: (reply: SubjectRequestList['reply']) => void }) {
   const key = String(subjectId);
   const [data, setData] = useState<SubjectRequestList | undefined>(() => cache.get(key));
   const update = (reply: SubjectRequestList['reply']) => setData(current => {
     if (!current) return current;
     const next = { ...current, reply }; cache.set(key, next); return next;
   });
-  const save = async (remark: string) => update(await client.setRequestReply(scope, subjectId, remark));
-  const undo = async () => { await client.deleteRequestReply(scope, subjectId); update(null); };
+  const save = async (remark: string) => { const reply = await client.setRequestReply(scope, subjectId, remark); update(reply); onReplyChange?.(reply); };
+  const undo = async () => { await client.deleteRequestReply(scope, subjectId); update(null); onReplyChange?.(null); };
   return <ReadOnlyDialog title={`Requests · ${subjectCode}`} onClose={onClose}>
     {data ? <Requests data={data} editable={editable} approved={approved} onSave={save} onUndo={undo}/>
       : <LoadRequests load={signal => client.getRequests(scope, subjectId, signal)} cacheKey={key} onLoaded={loaded => { cache.set(key, loaded); setData(loaded); }}/>}

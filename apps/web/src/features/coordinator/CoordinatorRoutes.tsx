@@ -5,6 +5,7 @@ import { navigateApp, useAppLocation } from '../../app/navigation';
 import { StaffNavigationShell, type StaffNavigationGroup } from '../admin/staff-navigation';
 import { createCoordinatorClient } from './client';
 import { AdviceRulesDialog } from './AdviceRulesPage';
+import { SubjectRequestsPage, requestsPath } from './SubjectRequestsPage';
 import { ProjectsPage, projectsPath } from './ProjectsPage';
 import { readScope, scopeHref } from './coordinator-ui';
 import { ForecastsPage } from './ForecastsPage';
@@ -23,6 +24,7 @@ const groups: StaffNavigationGroup[] = [
   // One link per group: single-link groups render as plain menu links with no group heading.
   { label: 'Subjects Offered', links: [{ href: '/coordinator/forecasts', label: 'Subjects Offered', icon: 'forecast' }] },
   { label: 'Projects & Industrial Training', links: [{ href: projectsPath, label: 'Projects & Industrial Training', icon: 'programme' }] },
+  { label: 'Subject Requests', links: [{ href: requestsPath, label: 'Subject Requests', icon: 'rules' }] },
   // S4-P004-015: who picked what for the target semester.
   { label: 'Student Registrations', links: [{ href: '/coordinator/student-picks', label: 'Student Registrations', icon: 'picks' }] },
   { label: 'Offering History', links: [{ href: '/coordinator/history', label: 'Offering History', icon: 'history' }] },
@@ -34,6 +36,7 @@ const pages: Record<string, { title: string }> = {
   '/coordinator/imports': { title: 'Data Imports' },
   '/coordinator/forecasts': { title: 'Subjects Offered' },
   [projectsPath]: { title: 'Projects & Industrial Training' },
+  [requestsPath]: { title: 'Subject Requests' },
   '/coordinator/student-picks': { title: 'Student Registrations' },
   '/coordinator/history': { title: 'Offering History' },
   '/coordinator/curriculum': { title: 'Curriculum & Subjects' },
@@ -61,12 +64,12 @@ function Workspace() {
   const page = pages[path];
   const { programmeId, learningCentreId } = readScope(location.search);
   const navigation = programmeId && learningCentreId ? groups.map(group => ({
-    ...group, links: group.links.map(link => [projectsPath, '/coordinator/forecasts', '/coordinator/student-picks'].includes(link.href)
+    ...group, links: group.links.map(link => [projectsPath, requestsPath, '/coordinator/forecasts', '/coordinator/student-picks'].includes(link.href)
       ? { ...link, href: scopeHref(link.href, { programmeId, learningCentreId }) } : link),
   })) : groups;
   const title = page?.title ?? (path === '/coordinator' ? 'Overview' : 'Page not found');
   return <StaffNavigationShell path={path} title={title} workspace="Coordinator" accountLabel="Coordinator" home="/coordinator" navLabel="Coordinator navigation" groups={navigation} variant="coordinator">
-    <div key={[userId, sessionId, path].join('|')}>{path === '/coordinator' ? <CoordinatorOverview client={client}/> : path === '/coordinator/imports' ? <ImportsPage client={client} search={location.search}/> : path === '/coordinator/forecasts' ? <ForecastsPage client={client} search={location.search}/> : path === projectsPath ? <ProjectsPage client={client} search={location.search}/> : path === '/coordinator/student-picks' ? <StudentPicksPage client={client} search={location.search}/> : path === '/coordinator/history' ? <OfferingHistoryPage client={client}/> : path === '/coordinator/curriculum' ? <CoordinatorCurriculum api={curriculum}/> : <section className="admin-card"><h1>Page not found</h1><p>Choose a page from the coordinator menu.</p></section>}</div>
+    <div key={[userId, sessionId, path].join('|')}>{path === '/coordinator' ? <CoordinatorOverview client={client}/> : path === '/coordinator/imports' ? <ImportsPage client={client} search={location.search}/> : path === '/coordinator/forecasts' ? <ForecastsPage client={client} search={location.search}/> : path === projectsPath ? <ProjectsPage client={client} search={location.search}/> : path === requestsPath ? <SubjectRequestsPage client={client} search={location.search}/> : path === '/coordinator/student-picks' ? <StudentPicksPage client={client} search={location.search}/> : path === '/coordinator/history' ? <OfferingHistoryPage client={client}/> : path === '/coordinator/curriculum' ? <CoordinatorCurriculum api={curriculum}/> : <section className="admin-card"><h1>Page not found</h1><p>Choose a page from the coordinator menu.</p></section>}</div>
     {rulesBookmark && <AdviceRulesDialog highlight={location.hash.slice('#rule-'.length)}
       onClose={() => navigateApp(path + location.search, { replace: true })}/>}
   </StaffNavigationShell>;
