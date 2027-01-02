@@ -45,13 +45,25 @@
         ],
         "operationId": "getOfferingRuleAdvice",
         "summary": "Calculate subject advice for an assigned programme and learning centre",
-        "description": "Read only. Uses the live forecast for the next configured Normal semester. Administrator exclusions and subjects unavailable in the target semester type are omitted before counting and ranking. Subjects with low or zero demand remain in scope. No student records, external model or saved decisions.",
+        "description": "Read only. Uses the live forecast for the next configured Normal semester. Administrator exclusions and subjects unavailable in the target semester type are omitted before counting and ranking. Subjects with low or zero demand remain in scope. Returns aggregate data only. No external model or decision writes.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProgrammeQueryRequired"
           },
           {
             "$ref": "#/components/parameters/CentreQueryRequired"
+          },
+          {
+            "name": "includeGroups",
+            "in": "query",
+            "required": false,
+            "description": "Include a read-only Smart groups preview for the editable semester. Only standard offers are preselected. Confirm using the existing group-apply operation.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -88,7 +100,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Target semester unavailable",
+            "description": "Target semester unavailable, or group preview requested for a closed or read-only semester.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1551,6 +1563,9 @@
             "items": {
               "$ref": "#/components/schemas/OfferingRuleRecommendation"
             }
+          },
+          "groups": {
+            "$ref": "#/components/schemas/SmartGroupPreview"
           }
         }
       },
@@ -3228,9 +3243,26 @@
                 "extraOverlap": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "singleReason": {
+                  "type": "boolean",
+                  "description": "One criterion explains the placement, including a manual pin."
                 }
               }
             }
+          },
+          "hasRecommendationData": {
+            "type": "boolean",
+            "description": "At least one recommended pair involves a subject in the draft."
+          },
+          "partialRecommendations": {
+            "type": "boolean",
+            "description": "Some histories used eligibility instead of full combination ranking."
+          },
+          "recommendationClashes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Estimated recommended student sets with at least one timetable conflict after placement."
           }
         }
       },

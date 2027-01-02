@@ -54,7 +54,7 @@ export interface CoordinatorClient {
   /** Live forecast of the scope's students right now; nothing is stored (S3-P004-032). */
   getLiveForecast(scope: ForecastScope, signal?: AbortSignal): Promise<LiveForecast>;
   /** Coordinator AI advice (S4-P004-001): rules ranking plus AI wording; never changes a decision. */
-  getOfferingAdvice(scope: ForecastScope, signal?: AbortSignal): Promise<RuleAdvice>;
+  getOfferingAdvice(scope: ForecastScope, signal?: AbortSignal, includeGroups?: boolean): Promise<RuleAdvice>;
   /** View only: the live students behind one subject's numbers, from the same calculation as `getLiveForecast`. */
   getLiveSubjectStudents(scope: ForecastScope, subjectId: number, signal?: AbortSignal): Promise<LiveSubjectStudents>;
   /** Decisions (Approved / Removed; no row is Pending) of one scope, with the selection phase of its semester. */
@@ -109,6 +109,7 @@ function offeringAdvice(value: unknown, scope: ForecastScope): RuleAdvice {
     throw new CoordinatorApiError(409, 'SCOPE_CHANGED', 'Semester or programme changed. Reload before getting advice.');
   }
   if (data.targetType !== 'NORMAL' && data.targetType !== 'SHORT') invalid();
+  if (data.groups !== undefined) requireKeys(data.groups, ['maxGroups'], ['revision'], ['choices', 'rows', 'changes', 'locked']);
   requireKeys(data.counts, decisions, [], []);
   requireKeys(data.settings, ['nearGraduationSemesters', 'uncertainWarningPercent', 'unlockMinimum', 'exceptionPercent'], [], []);
   const traceIds = stageIds.flat().filter(id => id !== 'W4');
@@ -326,7 +327,7 @@ export function createCoordinatorClient(getToken: () => Promise<string | null>, 
     },
     getSubjectStudents: async (id, subjectId, signal) => subjectStudents((await request(prefix + 'forecast-runs/' + id + '/subjects/' + subjectId + '/students', { method: 'GET' }, signal)).data),
     getLiveForecast: async (scope, signal) => liveForecast((await request(prefix + 'forecast-live' + liveQuery(scope), { method: 'GET' }, signal)).data),
-    getOfferingAdvice: async (scope, signal) => offeringAdvice((await request(prefix + 'forecast-live/advice' + liveQuery(scope), { method: 'GET' }, signal)).data, scope),
+    getOfferingAdvice: async (scope, signal, includeGroups) => offeringAdvice((await request(prefix + 'forecast-live/advice' + liveQuery(scope) + (includeGroups ? '&includeGroups=1' : ''), { method: 'GET' }, signal)).data, scope),
     getLiveSubjectStudents: async (scope, subjectId, signal) => liveSubjectStudents((await request(prefix + 'forecast-live/subjects/' + subjectId + '/students' + liveQuery(scope), { method: 'GET' }, signal)).data),
     getDecisions: async (scope, signal) => decisionSet((await request(prefix + 'offering-decisions' + scopeQuery(scope), { method: 'GET' }, signal)).data),
     previewGroups: async (draft, signal) => {

@@ -56,7 +56,7 @@ export function createForecastRunsRepository(query: ForecastingQuery, transactio
       query(`SELECT c.curriculum_id, c.curriculum_version, c.total_credit_required, c.effective_year, c.status FROM public.curriculum c
         WHERE c.programme_id = $1 AND c.curriculum_id = ANY($2::int[]) ORDER BY c.curriculum_id`,
       [scope.programmeId, curriculumIds]),
-      query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, cs.subject_category, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast, s.has_scheduled_class,
+      query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, cs.subject_category, cs.is_compulsory, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast, s.has_scheduled_class,
           to_jsonb(cs)->'prerequisite_details' AS prerequisite_details
         FROM public.curriculum_subject cs JOIN public.subject s ON s.subject_id = cs.subject_id
         WHERE cs.curriculum_id = ANY($1::int[]) ORDER BY cs.curriculum_id, s.subject_code`, [curriculumIds]),
@@ -96,6 +96,7 @@ export function createForecastRunsRepository(query: ForecastingQuery, transactio
         return {
           curriculumSubjectId, curriculumId, subjectId: integer(subject.subject_id), subjectCode: text(subject.subject_code), subjectName: text(subject.subject_name),
           creditHours: integer(subject.credit_hours), classType: (subject.class_type == null ? null : text(subject.class_type)) as ClassType,
+          ...(subject.is_compulsory != null ? { isCompulsory: Number(subject.is_compulsory) === 1 } : {}),
           ...(subject.subject_category !== undefined ? { subjectCategory: nullableText(subject.subject_category) } : {}),
           includeInOfferingForecast: included,
           hasScheduledClass: subject.has_scheduled_class !== false,

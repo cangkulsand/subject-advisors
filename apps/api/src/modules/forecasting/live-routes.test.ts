@@ -269,6 +269,46 @@ describe('Smart groups API', () => {
   }
   const confirm = (p: GroupPreview) => ({ revision: p.revision,
     changes: p.changes.map(({ subjectId, group, expectedStatus }) => ({ subjectId, group, expectedStatus })) });
+  it('returns one scoped read-only advice preview and accepts the identical reviewed batch', async () => {
+    const { deps, store, post } = setup();
+    const path = 'forecast-live/advice' + QUERY;
+    const data = await dataOf<RuleAdvice>(await call(deps, path + '&includeGroups=1'));
+    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(deps.repository.semesters).toHaveBeenCalledTimes(1);
+    expect(data.groups?.changes).toHaveLength(2);
+    expect(data.groups?.changes[0]?.explanation).toMatch(/recommended together for 1 student near graduation/);
+    expect(data.groups?.recommendationClashes).toBe(0);
+    expect(data.groups?.hasRecommendationData).toBe(true);
+    expect(JSON.stringify(data)).not.toMatch(/studentId|PORTAL-|Student 1/);
+    expect(store.audit).toHaveLength(0);
+    const legacy = await dataOf<RuleAdvice>(await call(deps, path));
+    expect(legacy.groups).toBeUndefined();
+    expect(legacy.subjects).toEqual(data.subjects);
+    expect((await call(deps, path + '&includeGroups=yes')).status).toBe(400);
+    expect((await post(confirm(data.groups!), true)).status).toBe(200);
+    expect(store.audit).toHaveLength(2);
+    const after = await dataOf<RuleAdvice>(await call(deps, path + '&includeGroups=1'));
+    expect(after.groups?.locked).toHaveLength(2);
+    expect(after.groups?.changes).toHaveLength(0);
+  });
+  it('does not suppress pre-group combinations when a pin creates a clash', async () => {
+    const { post } = setup();
+    const data = await dataOf<GroupPreview>(await post({ pins: [A, B].map(subjectId => ({ subjectId, group: 1 })) }));
+    expect(data.recommendationClashes).toBe(1);
+    expect(data.changes[0]?.explanation).toMatch(/pinned Group 1.*recommended together.*share this group/);
+  });
+  it('keeps exceptions opt-in and refuses a read-only semester preview', async () => {
+    const { deps, post } = setup();
+    deps.runs.catalogueInputs = async () => ({ target: inputs.target, curricula: [curriculum], capacityRules });
+    const path = 'forecast-live/advice' + QUERY + '&includeGroups=1';
+    const data = await dataOf<RuleAdvice>(await call(deps, path));
+    expect(data.groups?.choices.some(c => c.decision === 'OFFER_EXCEPTION')).toBe(true);
+    expect(data.groups?.changes).toEqual([]);
+    expect((await post({})).status).toBe(200);
+    deps.repository.semesters = async () => semesters.map(s => ({ ...s, selectionOpensAt: '2025-01-01', selectionClosesAt: '2025-02-01' }));
+    expect((await call(deps, path)).status).toBe(409);
+    expect((await call(deps, 'forecast-live/advice' + QUERY)).status).toBe(200);
+  });
   it('previews without writes or student information, rejects tampering and commits only once', async () => {
     const { post, store, deps } = setup();
     const response = await post({});
@@ -335,7 +375,26 @@ describe('Smart groups API', () => {
     deps.runs.catalogueInputs = vi.fn(async () => ({ target: inputs.target, capacityRules, curricula: [{ ...curriculum, subjects }] }));
     const preview = await dataOf<GroupPreview>(await post({ subjectIds: subjects.map(s => s.subjectId) }));
     expect(preview.changes).toHaveLength(36);
+    expect(preview.partialRecommendations).toBe(true);
+    expect(preview.hasRecommendationData).toBe(false);
     expect(preview.hasOverlapData).toBe(true);
+    expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
+    expect(deps.runs.catalogueInputs).toHaveBeenCalledTimes(1);
+  });
+  it('ranks repeated histories for 500 students with eight subjects remaining in a 36-subject curriculum', async () => {
+    const { post, deps } = setup();
+    const subjects = Array.from({ length: 36 }, (_, i) => ({ ...engineSubject(101 + i, 'DEMO' + i), isCompulsory: true }));
+    const students = Array.from({ length: 500 }, (_, i) => ({ studentId: i + 1, studentName: 'Sample ' + i, curriculumId: 10, eligible: true }));
+    deps.repository.systemStudents = vi.fn(async () => ({ students, otherProgrammeStudents: 0, records: students.flatMap(s =>
+      Array.from({ length: 28 }, (_, i) => ({ studentId: s.studentId, subjectId: 101 + (i + s.studentId % 20) % 36,
+        status: 'COMPLETED' as const, semesterId: 1, recognizedCredits: 3 }))) }));
+    const target = { ...inputs.target, maxSubjects: 3, maxCredits: 12 };
+    deps.runs.catalogueInputs = vi.fn(async () => ({ target, capacityRules,
+      curricula: [{ ...curriculum, totalCreditsRequired: 108, subjects }] }));
+    const preview = await dataOf<GroupPreview>(await post({ subjectIds: subjects.filter((_, i) => i < 19 || i >= 28).map(s => s.subjectId) }));
+    expect(preview.hasRecommendationData).toBe(true);
+    expect(preview.partialRecommendations).toBe(false);
+    expect(preview.changes.some(c => c.explanation.includes('near graduation'))).toBe(true);
     expect(deps.repository.systemStudents).toHaveBeenCalledTimes(1);
     expect(deps.runs.catalogueInputs).toHaveBeenCalledTimes(1);
   });

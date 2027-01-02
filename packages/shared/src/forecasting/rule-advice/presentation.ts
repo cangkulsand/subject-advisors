@@ -9,7 +9,7 @@ const groups = [
   { id: 'R2', title: 'Demand and class requirements', steps: ['R3', 'R4', 'R5'] },
   { id: 'R3', title: 'Minimum enrolment', steps: ['R6'] },
   { id: 'R4', title: 'Graduation exception', steps: ['R7'] },
-  { id: 'R5', title: 'Unqualified students', steps: ['R8'] },
+  { id: 'R5', title: 'Unverified students', steps: ['R8'] },
   { id: 'R6', title: 'Other exceptions and shortfalls', steps: ['R9', 'R10', 'R11'] },
   { id: 'R7', title: 'Class numbers and sizes', steps: ['R12', 'R13', 'R14', 'R15'] },
   { id: 'R8', title: 'Subject priority', steps: ['R16'] },

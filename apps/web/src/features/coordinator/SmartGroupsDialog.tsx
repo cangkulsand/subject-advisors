@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { IconButton } from '../../components/icon-button/IconButton';
 import { DialogHead } from '../../components/dialog/DialogHead';
 import { AdviceLoading } from '../../components/offerings/AdviceLoading';
 import type { GroupPreview, GroupRow, Placement } from '../../../../../packages/shared/src/forecasting/smart-groups';
@@ -6,27 +7,32 @@ import type { SemesterOption } from '../../../../../packages/shared/src/forecast
 import { labels } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { CoordinatorApiError, type CoordinatorClient } from './client';
 import { errorText, type ChosenScope } from './coordinator-ui';
+import type { GroupSelection } from './useGroupSuggestions';
 
 interface Props {
+  initial: GroupSelection | undefined; outdated: boolean;
   scope: ChosenScope; semester: SemesterOption; client: CoordinatorClient;
-  onCancel(): void; onSaved(count: number): void; onUncertain(): Promise<void>;
+  onCancel(invalid: boolean): void; onSaved(count: number): void; onUncertain(): Promise<void>;
   summary(rows: GroupRow[], before: GroupRow[], max: number): ReactNode;
 }
 
-export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, onUncertain, summary }: Props) {
+export function SmartGroupsDialog({ initial, outdated, scope, semester, client, onCancel, onSaved, onUncertain, summary }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const active = useRef<AbortController | null>(null);
   const submitting = useRef(false);
-  const [data, setData] = useState<GroupPreview>();
-  const [ids, setIds] = useState<number[]>([]);
-  const [pins, setPins] = useState<Placement[]>([]);
-  const [review, setReview] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [pending, setPending] = useState(true);
+  const [data, setData] = useState<GroupPreview | undefined>(initial?.data);
+  const [ids, setIds] = useState<number[]>(initial?.ids ?? []);
+  const [pins, setPins] = useState<Placement[]>(initial?.pins ?? []);
+  const [expanded, setExpanded] = useState<number[]>([]);
+  const [review, setReview] = useState(!!initial?.ids.length && !outdated);
+  const [dirty, setDirty] = useState(!!initial?.dirty);
+  const [pending, setPending] = useState(!initial);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [stale, setStale] = useState(false);
+  const [error, setError] = useState(outdated ? 'Offerings changed. Refresh to review the latest groups.' : '');
+  const [stale, setStale] = useState(outdated);
+  const invalidated = useRef(outdated);
+  const cancel = () => onCancel(invalidated.current);
   const draft = { scope, subjectIds: ids, pins };
 
   async function load(mode: 'initial' | 'refresh' | 'preview') {
@@ -38,16 +44,17 @@ export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, 
       const result = await client.previewGroups(mode === 'preview' ? draft : { scope, subjectIds: [], pins: [] }, controller.signal);
       if (controller.signal.aborted) return;
       if (mode !== 'preview') {
-        const keep = result.choices.filter(c => mode === 'initial' ? c.status === 'APPROVED' : ids.includes(c.subjectId));
+        const keep = result.choices.filter(c => mode === 'initial' ? c.status === 'APPROVED' && c.decision === 'OFFER' : ids.includes(c.subjectId));
         setIds(keep.map(c => c.subjectId));
         setPins(pins.filter(p => keep.some(c => c.subjectId === p.subjectId) && p.group <= result.maxGroups));
       }
+      setExpanded([]);
       setData(result); setReview(mode === 'preview'); setDirty(false); setStale(false);
       content.current?.scrollTo(0, 0);
     } catch (reason) {
       if (controller.signal.aborted) return;
       const conflict = reason instanceof CoordinatorApiError && reason.code === 'DECISION_STALE';
-      if (conflict) setStale(true);
+      if (conflict) { invalidated.current = true; setStale(true); }
       setError(conflict ? 'Offerings changed. Refresh to review the latest groups.' : errorText(reason));
     } finally {
       if (!controller.signal.aborted) setPending(false);
@@ -58,7 +65,8 @@ export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, 
     const opener = document.activeElement as HTMLElement | null;
     const modal = dialog.current!;
     modal.showModal();
-    void load('initial');
+    if (!initial) void load('initial');
+    else if (initial.dirty && initial.ids.length && !outdated) void load('preview');
     return () => {
       active.current?.abort();
       modal.close();
@@ -76,6 +84,7 @@ export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, 
       if (dialog.current) onSaved(data.changes.length);
     } catch (reason) {
       if (!dialog.current) return;
+      invalidated.current = true;
       setStale(true);
       if (reason instanceof CoordinatorApiError && reason.code === 'DECISION_STALE') {
         setError('Offerings changed. Refresh to review the latest groups.');
@@ -103,10 +112,10 @@ export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, 
   }
   const busy = pending || saving;
   return <dialog ref={dialog} aria-labelledby="sg-title" className="admin-reason-dialog sg-dialog"
-    onCancel={event => { event.preventDefault(); if (!submitting.current) onCancel(); }}>
+    onCancel={event => { event.preventDefault(); if (!submitting.current) cancel(); }}>
     <div className="sg-frame">
       <header>
-        <DialogHead onClose={onCancel} disabled={saving}><h2 id="sg-title">Smart groups</h2></DialogHead>
+        <DialogHead onClose={cancel} disabled={saving}><h2 id="sg-title">Smart groups</h2></DialogHead>
         <div>{scope.programmeLabel} · {scope.centreLabel} · Semester {semester.semesterNumber} · {semester.academicYear}</div>
       </header>
       <div ref={content} className="sg-body" aria-busy={busy}>
@@ -135,12 +144,19 @@ export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, 
         {!pending && data && review && <>
           {dirty ? <p role="status">Recalculate to update the group totals and overlap estimates.</p> : <>
             {summary(projected, data.rows, data.maxGroups)}
-            <p>{data.hasOverlapData ? 'Overlap estimates use eligibility. Actual registrations may differ.' : 'Balanced by subject mix only.'}
-              {data.maxGroups === 1 && ' Only one group is available.'}</p>
+            <p>{data.maxGroups === 1 ? 'Only one group is available.'
+              : !data.hasOverlapData ? 'Balanced by subject mix only.'
+              : data.hasRecommendationData ? 'Estimates use recommended combinations and eligibility. Actual registrations may differ.'
+              : 'Estimates use eligibility only. Actual registrations may differ.'}</p>
           </>}
+          {!dirty && data.hasRecommendationData && data.partialRecommendations && <p>Some combinations could not be calculated. Those estimates use eligibility.</p>}
+          {!dirty && !!data.recommendationClashes && <p className="coordinator-warning">Estimated student plans with a clash: {data.recommendationClashes}</p>}
           <h3>Review changes</h3>
           {data.changes.map(c => {
             const choice = data.choices.find(item => item.subjectId === c.subjectId)!;
+            if (!choice || !ids.includes(c.subjectId)) return null;
+            const shown = expanded.includes(c.subjectId);
+            const reasonId = 'sg-reason-' + c.subjectId;
             const pin = pins.find(p => p.subjectId === c.subjectId);
             const others = pins.filter(p => p.subjectId !== c.subjectId);
             return <div key={c.subjectId} className="sg-change">
@@ -148,12 +164,15 @@ export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, 
               <div className="sg-tools">
                 {pin && <button type="button" disabled={saving || stale} aria-label={'Unpin ' + choice.subjectCode}
                   onClick={() => { setPins(others); setDirty(true); }}>Unpin</button>}
-                <select aria-label={'Group for ' + choice.subjectCode} disabled={saving || stale} value={pin?.group ?? c.group}
+                <select data-offering-group={pin?.group ?? c.group} aria-label={'Group for ' + choice.subjectCode} disabled={saving || stale} value={pin?.group ?? c.group}
                   onChange={e => { setPins([...others, { subjectId: c.subjectId, group: Number(e.target.value) }]); setDirty(true); }}>
                   {Array.from({ length: data.maxGroups }, (_, i) => <option key={i} value={i + 1}>Group {i + 1}</option>)}
                 </select>
+                {!dirty && <IconButton icon="info" label={'Why Group ' + c.group + ' for ' + choice.subjectCode}
+                  aria-expanded={shown} aria-controls={reasonId}
+                  onClick={() => setExpanded(ids => shown ? ids.filter(id => id !== c.subjectId) : [...ids, c.subjectId])}/>}
               </div>
-              {!dirty && <details><summary>Why?</summary>{c.explanation}</details>}
+              {!dirty && <span id={reasonId} hidden={!shown}>{c.explanation}</span>}
               {!dirty && pin && c.extraOverlap > 0 && <span className="coordinator-warning">This pin adds {c.extraOverlap} to the overlap estimate compared with the lowest-overlap group.</span>}
             </div>;
           })}
@@ -167,7 +186,7 @@ export function SmartGroupsDialog({ scope, semester, client, onCancel, onSaved, 
           {review && !dirty && ` · ${projected.length - remaining} of ${projected.length} reviewed · ${remaining} pending`}
         </div>}
         <div className="sg-tools">
-          <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
+          <button type="button" disabled={saving} onClick={cancel}>Cancel</button>
           {review && !stale && <button type="button" disabled={busy} onClick={() => setReview(false)}>Back</button>}
           {stale || (!data && error) ? <button type="button" className="admin-primary" disabled={busy}
             onClick={() => void load(data ? 'refresh' : 'initial')}>Refresh preview</button>

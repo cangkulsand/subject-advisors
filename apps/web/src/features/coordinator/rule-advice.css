@@ -40,6 +40,20 @@
 .ra-reference li b, .ra-trace li b { flex: none; min-width: 36px; font-size: var(--font-size-label); }
 .ra-reference li strong, .ra-trace li strong { display: block; font-weight: 650; }
 .ra-primary[aria-current] summary, .ra-reference li[aria-current], .ra-trace .ra-hit { color: #10573f; background: #e1f8ee; border-radius: 6px; }
+.ra-trace .ra-hit, .ra-trace .ra-group-reason { margin: 5px 0; padding: 12px; background: #e6f8ef; color: #104c38; border-left: 5px solid #08764e; border-radius: 6px; }
+.ra-trace :is(.ra-hit,.ra-group-reason) strong { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; font-weight: 700; margin-bottom: 4px; }
+.ra-marker { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 3px 8px; background: #086044; color: white; white-space: nowrap; font-size: var(--font-size-label); font-weight: 650; }
+.ra-marker span { color: inherit; }
+.ra-draft, .ra-placement { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ra-draft { margin-top: 12px; background: #eff6ff; padding: 8px 12px; border-radius: 9px; color: #204368; }
+.ra-draft [role="status"] { margin-right: auto; font-weight: 600; }
+.ra-draft [role="alert"] { color: var(--color-brand); }
+.admin-shell .ra-draft button { min-height: 44px; font-size: var(--font-size-control); }
+.admin-shell .ra-placement select { width: 116px; min-height: 44px; border: 1px solid var(--color-outline); border-radius: 8px; padding: 0 8px; font: inherit; font-weight: 600; }
+.admin-shell :is(.ra-placement,.sg-change) select[data-offering-group], .ra-actions .ra-saved[data-offering-group] { color: var(--slot-ink); background-color: var(--slot-soft); border-color: var(--slot); }
+.ra-actions .ra-saved[data-offering-group] { padding: 5px 8px; border-radius: 6px; }
+.admin-shell .ra-placement select option { background: white; color: #152b47; }
+.ra-placement { flex-direction: column; gap: 0; }
 .ra-reference li { scroll-margin-top: 92px; }
 .admin-shell dialog:has(.ra-guide) { width: min(760px, calc(100vw - 32px)); }
 .admin-shell .ra-guide > p:not(.ra-guide-credit) { margin: 0 0 14px; }
@@ -67,11 +81,18 @@
 }
 @container (max-width: 590px) {
   .ra-results { padding: 10px; }
+  .ra-draft [role="status"] { flex-basis: 100%; }
+  .ra-draft { justify-content: space-between; }
   .ra-results .table-toolbar .tt-segmented { flex-wrap: wrap; }
   .ra-results .table-toolbar .tt-segment { flex: 1 0 auto; padding-inline: 7px; }
   .ra-list li { grid-template-columns: minmax(0,1fr); gap: 8px; padding: 12px 2px; }
   .ra-list .ra-actions { justify-content: space-between; gap: 4px; }
   .ra-list .ra-sizes { display: inline; margin-left: 6px; }
+}
+@media (max-width: 480px) {
+  .ra-trace :is(.ra-hit,.ra-group-reason) strong { flex-direction: column; align-items: flex-start; }
+  .ra-trace .ra-hit { padding: 10px 6px; gap: 6px; }
+  .ra-trace .ra-hit b { min-width: 25px; }
 }
 @media (max-width: 760px) {
   .ra-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }

@@ -3,7 +3,7 @@ import { InfoTip } from '../../components/info-tip/InfoTip';
 /** Plain-language explanations shown in the hover info tips of the forecast screens. */
 export const HELP = {
   notTakenYet: 'Students whose curriculum includes the subject and who have not passed it or been exempted.',
-  eligible: 'Students who still need the subject and meet its prerequisites. Students marked Unqualified are excluded from this count pending verification. This is a forecast of demand.',
+  eligible: 'Students who still need the subject and meet its prerequisites. Students marked Unverified are excluded from this count. This is a forecast of demand.',
   action: 'Choose a group for scheduled classes. Select Offer for Industrial Training, its report and Projects I and II. Subjects in the same group run at the same time. Pending and not offered subjects are hidden from students.',
   picked: 'Students who registered this subject before selection closed.',
   counted: 'Students counted as eligible to take the subject.',

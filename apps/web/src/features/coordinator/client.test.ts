@@ -275,6 +275,12 @@ it('reads rule advice and rejects malformed results and stale semesters', async 
   expect(await client().getOfferingAdvice(scope)).toEqual(advice);
   expect(fetcher.mock.calls[0]![0]).toBe('/api/coordinator/forecast-live/advice?programmeId=5&learningCentreId=1');
   expect(fetcher.mock.calls[0]![1]!.method).toBe('GET');
+  const groups = { revision: 'revision', maxGroups: 3, rows: [], choices: [], changes: [], locked: [], hasOverlapData: false };
+  fetcher.mockImplementationOnce(async () => reply({ ...advice, groups }));
+  expect((await client().getOfferingAdvice(scope, undefined, true)).groups).toEqual(groups);
+  expect(fetcher.mock.calls[1]![0]).toBe('/api/coordinator/forecast-live/advice?programmeId=5&learningCentreId=1&includeGroups=1');
+  fetcher.mockImplementationOnce(async () => reply({ ...advice, groups: {} }));
+  await expect(client().getOfferingAdvice(scope, undefined, true)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ ...advice, subjects: [{}] })));
   await expect(client().getOfferingAdvice(scope)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   vi.stubGlobal('fetch', vi.fn<Fetch>(async () => reply({ ...advice, targetSemesterId: 99 })));

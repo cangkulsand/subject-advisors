@@ -248,7 +248,8 @@ export function handle(state, request) {
   if (route === 'forecast-live/advice') {
     if (method !== 'GET') return failure(405, 'METHOD_NOT_ALLOWED', 'Use GET.');
     state.adviceHits = (state.adviceHits ?? 0) + 1;
-    return ok(state.advice ?? adviceOf(state));
+    const advice = state.advice ?? adviceOf(state);
+    return ok(url.searchParams.get('includeGroups') === '1' ? { ...advice, groups: groupFixture(state, null, [], advice) } : advice);
   }
   const liveMatch = /^forecast-live(?:\/subjects\/(\d+)\/students)?$/.exec(route);
   if (liveMatch) {
@@ -405,8 +406,27 @@ function studentPicks(state) {
       }) })),
   };
 }
+function groupFixture(state, selected, pins, advice) {
+  const rows = liveRun(state).subjects.filter(s => !s.excluded && !s.semesterTypeExcluded).map(s => {
+    const d = state.decisions.get(s.subjectId);
+    return { ...s, isCore: s.subjectCategory === 'Core', status: d?.status ?? 'PENDING', effectiveGroup: d?.group ?? null };
+  });
+  const choices = rows.filter(r => !r.effectiveGroup && r.status !== 'REMOVED' && r.hasScheduledClass !== false)
+    .map(r => ({ ...r, decision: [101, 103, 107].includes(r.subjectId) ? 'OFFER' : 'CHECK', eligible: r.supportedEligibleCount }));
+  if (advice) {
+    for (const c of choices) c.decision = advice.subjects.find(s => s.subjectId === c.subjectId)?.decision ?? 'DO_NOT_OFFER';
+  }
+  const allowed = choices.filter(c => c.decision !== 'DO_NOT_OFFER');
+  const subjectIds = selected ?? allowed.filter(c => c.decision === 'OFFER').map(c => c.subjectId);
+  return { rows, choices: allowed, maxGroups: 3, hasOverlapData: true, revision: 'preview', locked: rows
+    .filter(r => typeof r.effectiveGroup === 'number' || (r.status === 'APPROVED' && !r.effectiveGroup && !allowed.some(c => c.subjectId === r.subjectId)))
+    .map(r => ({ subjectCode: r.subjectCode, reason: r.effectiveGroup ? 'Group ' + r.effectiveGroup : 'Manual review' })),
+    changes: subjectIds.map((id, i) => ({ subjectId: id, group: pins.find(p => p.subjectId === id)?.group ?? i % 3 + 1,
+      expectedStatus: state.decisions.get(id)?.status ?? 'PENDING', extraOverlap: 0, singleReason: true, explanation: pins.some(p => p.subjectId === id) ? 'You pinned this group.' : '12 students are eligible for both subjects. This group keeps them apart.' })) };
+}
 function handleDecisions(state, route, method, url, headers, text) {
   if (route.startsWith('offering-decisions/group-')) {
+    state.groupHits = (state.groupHits ?? 0) + 1;
     const { subjectIds, pins, changes } = safeJson(text);
     if (route.endsWith('apply')) {
       if (state.smartStale) { state.smartStale = false; state.smartRefreshError = true; return failure(409, 'DECISION_STALE', 'Refresh preview'); }
@@ -414,16 +434,7 @@ function handleDecisions(state, route, method, url, headers, text) {
       return ok({ applied: changes.length });
     }
     if (state.smartRefreshError) { state.smartRefreshError = false; return failure(503, 'UNAVAILABLE', 'Try again'); }
-    const rows = liveRun(state).subjects.filter(s => !s.excluded && !s.semesterTypeExcluded).map(s => {
-      const d = state.decisions.get(s.subjectId);
-      return { ...s, isCore: s.subjectCategory === 'Core', status: d?.status ?? 'PENDING', effectiveGroup: d?.group ?? null };
-    });
-    const choices = rows.filter(r => !r.effectiveGroup && r.status !== 'REMOVED' && r.hasScheduledClass !== false)
-      .map(r => ({ ...r, decision: [101, 103, 107].includes(r.subjectId) ? 'OFFER' : 'CHECK', eligible: r.supportedEligibleCount }));
-    return ok({ rows, choices, maxGroups: 3, hasOverlapData: true, revision: 'preview', locked: rows.filter(r => typeof r.effectiveGroup === 'number')
-      .map(r => ({ subjectCode: r.subjectCode, reason: 'Group ' + r.effectiveGroup })),
-      changes: subjectIds.map((id, i) => ({ subjectId: id, group: pins.find(p => p.subjectId === id)?.group ?? i % 3 + 1,
-        expectedStatus: state.decisions.get(id)?.status ?? 'PENDING', extraOverlap: 0, explanation: 'Balanced by subject mix and group size.' })) });
+    return ok(groupFixture(state, subjectIds, pins, state.smartExample ? undefined : adviceOf(state)));
   }
   const match = /^offering-decisions(?:\/(audit|students)|\/(\d+)\/(pickers|requests|request-reply|move-impact))?$/.exec(route);
   if (!match) return null;

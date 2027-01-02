@@ -146,11 +146,12 @@ describe('coordinator offering advice', () => {
     const result = run(subject(7,0,3,{ breakdown: { prerequisiteNotMet: 4 } as LiveSubject['breakdown'] }));
     expect(result).toMatchObject({ decision: 'CHECK', facts: { eligible: 7, uncertain: 3, blocked: 4 } });
     const { rows, flags } = primaryExplanation(result,'PENDING','NORMAL',1,1);
-    expect(rows.find(r => r.matched)).toMatchObject({ id: 'R5', title: 'Unqualified students',
-      text: expect.stringContaining('3 marked Unqualified') });
-    expect(flags).toEqual([{ id: 'W2', text: '30% Unqualified' }]);
-    const example = primaryExplanation(run(subject(10,0,7)), 'PENDING', 'NORMAL', 1, 1);
-    expect(example.flags).toContainEqual({ id: 'W2', text: '41% Unqualified' });
+    expect(rows.find(r => r.matched)).toMatchObject({ id: 'R5', title: 'Unverified students',
+      text: expect.stringContaining('3 marked Unverified') });
+    expect(flags).toEqual([{ id: 'W2', text: '30% Unverified' }]);
+    const example = primaryExplanation(run(subject(13,1,9,{ breakdown: { prerequisiteNotMet: 41 } as LiveSubject['breakdown'] })), 'PENDING', 'NORMAL', 1, 1);
+    expect(example.flags).toContainEqual({ id: 'W2', text: '41% Unverified' });
+    expect(example.flags).toContainEqual({ id: 'W3', text: '41 waiting on a prerequisite' });
     expect(JSON.stringify({ rows, flags })).not.toMatch(/\buncertain(?:ty)?\b/i);
   });
   it('keeps warnings informational and compares only definite decisions with live saves', () => {

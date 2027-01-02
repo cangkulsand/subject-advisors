@@ -35,11 +35,12 @@ export function AdvicePanel(props: AdvicePanelProps) {
   const run = async () => {
     if (!ready || controller.current) return;
     const current = new AbortController(); controller.current = current;
+    props.groups.beginAdvice(current);
     setLoading(true); setError(null); setOpen(true);
     // Let the robot move on fast responses. The request runs during the animation.
     const started = performance.now();
     try {
-      const data = await props.client.getOfferingAdvice(props.scope, current.signal);
+      const data = await props.client.getOfferingAdvice(props.scope, current.signal, props.editable);
       const remaining = 1500 - (performance.now() - started);
       if (!current.signal.aborted && remaining > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         await new Promise<void>(resolve => {
@@ -47,10 +48,17 @@ export function AdvicePanel(props: AdvicePanelProps) {
           current.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
         });
       }
-      if (!current.signal.aborted) setAdvice(data);
+      if (!current.signal.aborted) {
+        props.groups.endAdvice(current);
+        props.groups.reset(data.groups);
+        setAdvice(data);
+      }
     }
     catch (reason) { if (!current.signal.aborted) setError(reason instanceof Error ? reason.message : 'Advice could not be loaded. Try again.'); }
-    finally { if (controller.current === current) { controller.current = null; setLoading(false); } }
+    finally {
+      props.groups.endAdvice(current);
+      if (controller.current === current) { controller.current = null; setLoading(false); }
+    }
   };
   return <section className="coordinator-advice" aria-labelledby="coordinator-advice-heading">
     <div className="coordinator-advice-head" aria-busy={loading}>
@@ -62,7 +70,7 @@ export function AdvicePanel(props: AdvicePanelProps) {
         </button>
       </div>
       <button type="button" className="ra-rules-link" aria-haspopup="dialog" onClick={() => setRulesView('rules')}>Rules</button>
-      <button type="button" className="admin-button coordinator-advice-run" disabled={!ready || loading} onClick={() => void run()}>
+      <button type="button" className="admin-button coordinator-advice-run" disabled={!ready || loading || props.groups.pending || props.saving} onClick={() => void run()}>
         <span className={loading ? 'coordinator-advice-spin' : undefined}>{loading ? <SpinIcon/> : <HandIcon size={16}/>}</span>{loading ? 'Getting advice…' : error ? 'Retry' : 'Advise me'}</button>
       {ready && <button type="button" className="coordinator-advice-toggle" aria-expanded={open} aria-controls="coordinator-advice-body"
         aria-label={open ? 'Hide advice' : 'Show advice'} title={open ? 'Hide advice' : 'Show advice'} onClick={() => setOpen(!open)}><ChevronIcon/></button>}

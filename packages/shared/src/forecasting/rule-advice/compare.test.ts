@@ -18,7 +18,7 @@ const results = parseResultTable(resultTable(data));
 it('exports only aggregate inputs in code order and includes rules only on request', () => {
   const prompt = comparisonPrompt(data,'DATA_ONLY');
   expect(prompt).not.toMatch(/R6 |R9 |subjectId|programmeId|OFFER_EXCEPTION/);
-  expect(prompt).toContain('Eligible | Unqualified | Near graduation');
+  expect(prompt).toContain('Eligible | Unverified | Near graduation');
   expect(prompt).toContain('records do not yet confirm eligibility');
   expect(prompt).not.toMatch(/\buncertain(?:ty)?\b/i);
   expect(prompt).toContain('S7 | Course   0 | 6 | 0 | 2 | 0 | 10 | 15 | 40 | 45');

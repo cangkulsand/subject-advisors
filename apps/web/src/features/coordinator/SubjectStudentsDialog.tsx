@@ -13,7 +13,7 @@ export const reasonLabels: Record<UncertaintyReason, string> = {
   PREREQUISITE_EVIDENCE_MISSING: 'Prerequisite not proven', COREQUISITE_EVIDENCE_MISSING: 'Corequisite not proven', CURRICULUM_VERSION_UNRESOLVED: 'Curriculum version unresolved', REJECTED_HISTORY_ROW: 'History row rejected in import',
 };
 const statusLabels: Record<SubjectStudentOutcomeKind, string> = {
-  SUPPORTED: 'Counted', UNCERTAIN: 'Unqualified', PASSED: 'Already passed', PREREQUISITE_NOT_MET: 'Prerequisite not met', NOT_OFFERED: 'Not offered this semester',
+  SUPPORTED: 'Counted', UNCERTAIN: 'Unverified', PASSED: 'Already passed', PREREQUISITE_NOT_MET: 'Prerequisite not met', NOT_OFFERED: 'Not offered this semester',
 };
 const statusClass: Record<SubjectStudentOutcomeKind, string> = {
   SUPPORTED: 'coordinator-pill-success', UNCERTAIN: 'coordinator-pill-muted', PASSED: 'coordinator-pill-muted', PREREQUISITE_NOT_MET: 'coordinator-pill-muted', NOT_OFFERED: 'coordinator-pill-muted',

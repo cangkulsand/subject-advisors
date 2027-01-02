@@ -1,3 +1,4 @@
+import { useGroupSuggestions } from './useGroupSuggestions';
 import { SmartGroupsDialog } from './SmartGroupsDialog';
 import type { GroupRow } from '../../../../../packages/shared/src/forecasting/smart-groups';
 import { AdvicePanel } from './AdvicePanel';
@@ -505,7 +506,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
   const decisions = useRead(signal => client.getDecisions(scope, signal), 'decisions|' + scopeKey);
   const audit = usePagedList<OfferingDecisionAuditEntry>(signal => client.listDecisionAudit(scope, { limit: 20 }, signal), cursor => client.listDecisionAudit(scope, { limit: 20, cursor }), 'decision-audit|' + scopeKey);
   const studentCache = useRef<StudentListCache>(new Map()), pickerCache = useRef<PickerListCache>(new Map()), requestCache = useRef<RequestListCache>(new Map()), busy = useRef(false);
-  const [smart, setSmart] = useState(false);
+  const groups = useGroupSuggestions(client, scope);
   const [adviceSearch, setAdviceSearch] = useState<{ q: string; seq: number } | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [motion, setMotion] = useState<Motion>({ leaving: null, arriving: null }), arrivalTimer = useRef<number | undefined>(undefined);
@@ -555,6 +556,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     try {
       const outcome = await save(row, status, group);
       if (outcome) {
+        groups.reset();
         await Promise.all([decisions.reload(), audit.refresh()]);
         // Only a saved move animates in; a stale or locked answer shows the other session's state without motion (review).
         if (moves && outcome === 'saved') { arrived = true; setMotion({ leaving: null, arriving: row.subjectId }); window.clearTimeout(arrivalTimer.current); arrivalTimer.current = window.setTimeout(() => setMotion({ leaving: null, arriving: null }), 1600); }
@@ -600,7 +602,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     }
     return 'saved';
   }
-  const refresh = () => { studentCache.current.clear(); pickerCache.current.clear(); requestCache.current.clear(); void forecast.reload(); void decisions.reload(); void audit.refresh(); };
+  const refresh = () => { groups.reset(); studentCache.current.clear(); pickerCache.current.clear(); requestCache.current.clear(); void forecast.reload(); void decisions.reload(); void audit.refresh(); };
 
   // The server forecasts the next Normal semester at the time of the read; decisions use the semester the page opened with.
   const shifted = live !== undefined && live !== null && live.targetSemesterId !== scope.targetSemesterId;
@@ -609,7 +611,7 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     <section className="admin-card coordinator-forecast-card" aria-labelledby="coordinator-subjects-heading">
       <OfferingHeader fields={scopeFields}
         summary={set && rows && live && <StateBar set={set} rows={rows} calculatedAt={live.calculatedAt}/>}
-        advice={set && rows && rows.length > 0 ? <AdvicePanel key={scopeKey} client={client} scope={scope} rows={rows} editable={set.editable}
+        advice={set && rows && rows.length > 0 ? <AdvicePanel key={scopeKey} client={client} scope={scope} rows={rows} editable={set.editable} groups={groups} saving={saving !== null}
           onPick={code => {
             setAdviceSearch(current => ({ q: code, seq: (current?.seq ?? 0) + 1 }));
             document.getElementById('coordinator-subjects-heading')?.scrollIntoView({ block: 'center' });
@@ -621,14 +623,14 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
                 onClick={() => { close?.(); void request(row, 'REMOVED'); }}>Don’t offer</button>}/> : null}/>
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Demand forecast</h2></div>
         <div className="sg-tools">
-          {rows && set?.editable && <button type="button" aria-haspopup="dialog" disabled={saving !== null}
-            onClick={() => setSmart(true)}>Smart groups</button>}
+          {rows && set?.editable && <button type="button" aria-haspopup="dialog" disabled={saving !== null || groups.pending || groups.advising}
+            onClick={groups.review}>Smart groups</button>}
           <IconButton icon="refresh" label="Refresh" onClick={refresh}/>
         </div>
       </div>
-      {smart && set && <SmartGroupsDialog key={scopeKey} scope={scope} semester={set.semester} client={client}
-        onCancel={() => setSmart(false)} onSaved={count => {
-          setSmart(false); refresh(); notify(plural(count, 'subject') + ' assigned.', 'success');
+      {groups.open && set && <SmartGroupsDialog initial={groups.selection} outdated={groups.stale} key={scopeKey} scope={scope} semester={set.semester} client={client}
+        onCancel={groups.cancel} onSaved={count => {
+          groups.cancel(true); refresh(); notify(plural(count, 'subject') + ' assigned.', 'success');
         }} onUncertain={async () => { await Promise.all([decisions.reload(), audit.refresh(), forecast.reload()]); }}
         summary={(rows, before, max) => <GroupSummaryBar rows={rows} before={before} maxSubjects={max} closed={false}/>}/>}
       {shifted && <p className="admin-form-error" role="alert">The target semester changed since this page was opened. Reload the page to see the new semester.</p>}

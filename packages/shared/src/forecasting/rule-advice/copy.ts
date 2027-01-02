@@ -24,10 +24,10 @@ export function reason(s: Recommendation, target: string) {
     case 'R2': return `Does not run in ${target.toLowerCase()} semesters`;
     case 'R3': return 'No eligible students or records awaiting verification';
     case 'R4': return f.problem ?? 'Check the class size rule';
-    case 'R5': return `All marked Unqualified (${f.uncertain})`;
+    case 'R5': return `All marked Unverified (${f.uncertain})`;
     case 'R6': return f.scheduled ? `${f.eligible} eligible, minimum ${min}` : `${f.eligible} eligible, no scheduled class`;
     case 'R7': return `${f.nearGraduation} near graduation, ${f.eligible} eligible (minimum ${min})`;
-    case 'R8': return `${f.eligible} eligible + ${f.uncertain} marked Unqualified could meet the minimum of ${min} after verification`;
+    case 'R8': return `${f.eligible} eligible + ${f.uncertain} marked Unverified could meet the minimum of ${min} after verification`;
     case 'R9': return `Core subject required by ${f.unlocks} later subjects, ${f.eligible} eligible, minimum ${min}`;
     case 'R10': return `Short semester only, ${f.eligible} eligible, minimum ${min}`;
     default: return `${s.shortBy} short of the minimum (${f.eligible} of ${min})`;
@@ -39,7 +39,7 @@ export function warnings(s: Recommendation, status: Status) {
   const f = s.facts;
   const text: Record<Warning, string> = {
     W1: `Below break-even (${f.rule?.breakEven})`,
-    W2: `${Math.round(100 * f.uncertain / (f.eligible + f.uncertain || 1))}% Unqualified`,
+    W2: `${Math.round(100 * f.uncertain / (f.eligible + f.uncertain || 1))}% Unverified`,
     W3: `${f.blocked} waiting on a prerequisite`,
     W4: status === 'APPROVED' ? 'Saved as Approved' : 'Saved as Not offered',
   };
@@ -53,11 +53,11 @@ export function explanation(s: Recommendation, status: Status, target: string, r
     R1: 'No administrator exclusion', R2: 'Allowed this semester', R3: `${f.eligible + f.uncertain} potential students`,
     R4: f.scheduled ? 'Class size rule available' : 'No class size rule needed',
     R5: `${f.eligible} eligible students`, R6: `${f.eligible} eligible, below the minimum of ${c?.minimum}`,
-    R7: 'No eligible students near graduation', R8: `${f.eligible} eligible + ${f.uncertain} marked Unqualified still fall short`,
+    R7: 'No eligible students near graduation', R8: `${f.eligible} eligible + ${f.uncertain} marked Unverified still fall short`,
     R9: !f.core ? 'Outside the core category' : f.unlocks < settings.unlockMinimum ? `Required by only ${f.unlocks} later subjects` : `Below ${settings.exceptionPercent}% of the minimum`,
     R10: target !== 'SHORT' ? 'This is a normal semester' : !f.shortOnly ? 'Also available in normal semesters' : `Below ${settings.exceptionPercent}% of the minimum`,
     R16: `Listed ${rank} of ${total} · ${priority[s.level - 1]}`,
-    W1: 'No class below break-even', W2: `Unqualified share below ${settings.uncertainWarningPercent}%`, W3: 'No prerequisite warning',
+    W1: 'No class below break-even', W2: `Unverified share below ${settings.uncertainWarningPercent}%`, W3: 'No prerequisite warning',
     W4: status === 'PENDING' ? 'No saved decision yet' : s.decision === 'CHECK' ? 'No decision to compare' : 'Saved decision agrees',
   };
   lines[s.decidedBy] = `${labels[s.decision]} · ${reason(s, target)}`;

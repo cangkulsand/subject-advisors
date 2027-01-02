@@ -68,6 +68,7 @@ export interface ForecastSubjectOption {
   creditHours: number;
   classType: ClassType;
   subjectCategory?: string | null;
+  isCompulsory?: boolean;
   includeInOfferingForecast: boolean;
   /** False when the subject has no scheduled weekend class (locks offering approval to No group; S4-P004-028). */
   hasScheduledClass?: boolean;
