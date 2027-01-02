@@ -20,6 +20,19 @@ describe('subject requests client (S4-P004-005)', () => {
     expect(fetcher.mock.calls[2]![1]).toMatchObject({ method: 'DELETE' });
   });
 
+  it('keeps the read-only curriculum separate from the subjects a student can request', async () => {
+    const subject = { subjectId: '3', curriculumSubjectId: '33', code: 'C', name: 'Example', creditHours: 3,
+      academicStatus: 'PASSED', offeringStatus: 'OUT_OF_SCOPE', alreadyRequested: false };
+    const withCurriculum = { ...page, curriculumSubjects: [subject] };
+    vi.stubGlobal('fetch', vi.fn(async () => reply({ data: withCurriculum })));
+    const client = createSubjectRequestsClient(async () => 'TEST_ONLY');
+    expect(await client.load()).toEqual(withCurriculum);
+    for (const invalid of [null, {}, [{ ...subject, academicStatus: 'constructor' }], [{ ...subject, offeringStatus: 'INVALID' }], [{ ...subject, alreadyRequested: 'false' }]]) {
+      vi.stubGlobal('fetch', vi.fn(async () => reply({ data: { ...page, curriculumSubjects: invalid } })));
+      await expect(client.load()).rejects.toThrow('Subject requests could not be loaded. Please retry.');
+    }
+  });
+
   it('turns API errors into SubjectRequestApiError and rejects malformed data', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => reply({ error: { code: 'ALREADY_REQUESTED', message: 'You have already requested this subject.' } }, 409)));
     const client = createSubjectRequestsClient(async () => 'TEST_ONLY');

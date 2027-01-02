@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import {
-  SUBJECT_REQUEST_NOTES_MAX, SUBJECT_REQUEST_NOTICE, SUBJECT_REQUEST_REASON_LABELS, SUBJECT_REQUEST_REASONS, SUBJECT_REQUEST_STATUS_LABELS,
+  REQUEST_ACADEMIC_STATUS_LABELS, REQUEST_OFFERING_STATUS_LABELS, SUBJECT_REQUEST_NOTES_MAX, SUBJECT_REQUEST_NOTICE, SUBJECT_REQUEST_REASON_LABELS, SUBJECT_REQUEST_REASONS, SUBJECT_REQUEST_STATUS_LABELS,
   type CreateSubjectRequestInput, type RequestableSubject, type StudentSubjectRequest, type SubjectRequestReason, type SubjectRequestsPageData,
 } from '../../../../../packages/shared/src/offerings/subject-requests';
+import { ClearFilters, FilterMenu, SearchField, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { readViewAs } from '../auth/view-as-header';
 import { SubjectRequestApiError, type SubjectRequestsClient } from './client';
 import '../../app/typography.css';
@@ -10,7 +11,6 @@ import './subject-requests.css';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const errorText = (error: unknown) => error instanceof Error && error.message ? error.message : 'Something went wrong. Please retry.';
-const label = (subject: RequestableSubject) => `${subject.code} · ${subject.name}`;
 
 /** Why the form is hidden, in one short sentence; null while requests are open. */
 function closedText(data: SubjectRequestsPageData): string | null {
@@ -23,46 +23,60 @@ function closedText(data: SubjectRequestsPageData): string | null {
   return 'No upcoming semester yet.';
 }
 
-/** Searchable subject list (ARIA combobox with a listbox popup). */
-function SubjectPicker({ subjects, value, onChange, error }: { subjects: RequestableSubject[]; value: RequestableSubject | null; onChange: (subject: RequestableSubject | null) => void; error?: string }) {
-  const id = useId(), [query, setQuery] = useState(''), [open, setOpen] = useState(false), [active, setActive] = useState(0);
-  const term = query.trim().toLowerCase();
-  const matches = value ? [] : subjects.filter(subject => !term || subject.code.toLowerCase().includes(term) || subject.name.toLowerCase().includes(term)).slice(0, 8);
-  const choose = (subject: RequestableSubject) => { onChange(subject); setQuery(label(subject)); setOpen(false); };
-  const keys = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); setActive(index => Math.min(index + 1, Math.max(matches.length - 1, 0))); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(index - 1, 0)); }
-    else if (event.key === 'Enter' && open && matches[active]) { event.preventDefault(); choose(matches[active]!); }
-    else if (event.key === 'Escape') setOpen(false);
-  };
-  const shown = open && matches.length > 0;
-  return <div className="requests-field requests-combobox">
-    <label htmlFor={id + 'input'}>Subject</label>
-    <div className="requests-search">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
-      <input id={id + 'input'} role="combobox" aria-expanded={shown} aria-controls={id + 'list'} aria-autocomplete="list" autoComplete="off"
-        aria-activedescendant={shown ? id + 'option' + active : undefined} aria-invalid={error ? true : undefined} aria-describedby={error ? id + 'error' : undefined}
-        placeholder="Search code or name" value={query} onKeyDown={keys} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-        onChange={event => { setQuery(event.target.value); setActive(0); setOpen(true); if (value) onChange(null); }}/>
-    </div>
-    {shown && <ul id={id + 'list'} role="listbox" className="requests-options" aria-label="Subjects">
-      {matches.map((subject, index) => <li key={subject.subjectId} id={id + 'option' + index} role="option" aria-selected={index === active}
-        onMouseDown={event => { event.preventDefault(); choose(subject); }} onMouseEnter={() => setActive(index)}>
-        <strong>{subject.code}</strong><span>{subject.name}</span></li>)}
-    </ul>}
-    {open && !value && term && matches.length === 0 && <p className="requests-hint" role="status">No matching subject.</p>}
-    {error && <p id={id + 'error'} className="requests-error">{error}</p>}
-  </div>;
+/** The curriculum stays visible even after a request, and when selection is closed. */
+function CurriculumTable({ data, selected, readOnly, busy, onSelect }: { data: SubjectRequestsPageData; selected: string | null; readOnly: boolean; busy: boolean; onSelect: (id: string) => void }) {
+  const [query, setQuery] = useState(''), [academic, setAcademic] = useState(''), [offering, setOffering] = useState('');
+  const needle = query.trim().toLowerCase();
+  const available = new Set(data.requestable.map(subject => subject.subjectId));
+  // Older servers only send the permitted list. Neither display metadata nor filters grant permission.
+  const curriculum = data.curriculumSubjects ?? data.requestable.map(item => ({
+    ...item, academicStatus: 'UNKNOWN' as const, offeringStatus: 'NOT_OFFERED' as const, alreadyRequested: false,
+  }));
+  const subjects = curriculum.filter(subject =>
+    (!needle || subject.code.toLowerCase().includes(needle) || subject.name.toLowerCase().includes(needle)) &&
+    (!academic || subject.academicStatus === academic) && (!offering || subject.offeringStatus === offering))
+    .sort((a, b) => Number(available.has(b.subjectId)) - Number(available.has(a.subjectId)) || a.code.localeCompare(b.code));
+  const filtered = !!(query || academic || offering);
+  return <section className="requests-card requests-curriculum" aria-labelledby="requests-curriculum">
+    <div className="requests-card-head"><h2 id="requests-curriculum">Subjects</h2><span className="requests-count">{subjects.length} of {curriculum.length}</span></div>
+    <TableToolbar label="Filter curriculum subjects">
+      <FilterMenu label="Academic status" showValue groups={[{ id: 'academic', heading: 'Academic status', allLabel: 'All', value: academic, onChange: setAcademic, options: Object.entries(REQUEST_ACADEMIC_STATUS_LABELS).map(([value, label]) => ({ value, label })) }]}/>
+      <FilterMenu label="Offering status" showValue groups={[{ id: 'offering', heading: 'Offering status', allLabel: 'All', value: offering, onChange: setOffering, options: Object.entries(REQUEST_OFFERING_STATUS_LABELS).map(([value, label]) => ({ value, label })) }]}/>
+      <SearchField label="Search subject code or name" value={query} onChange={setQuery} placeholder="Search subject code or name"/>
+      {filtered && <ClearFilters onClear={() => { setQuery(''); setAcademic(''); setOffering(''); }}/>}
+    </TableToolbar>
+    {subjects.length === 0 ? <p className="requests-empty" role="status">{filtered ? 'No matching subjects.' : 'No curriculum subjects are available.'}</p> :
+      <div className="requests-table-scroll" role="region" aria-label="Curriculum subjects table" tabIndex={0}>
+        <table className="requests-table">
+          <thead><tr><th scope="col">Subject</th><th scope="col">Academic status</th><th scope="col">Offering status</th><th scope="col">Action</th></tr></thead>
+          <tbody>{subjects.map(subject => {
+            const active = selected === subject.subjectId;
+            const disabled = !available.has(subject.subjectId) || readOnly || busy;
+            return <tr key={subject.subjectId} className={active ? 'requests-selected' : undefined}>
+              <td><strong>{subject.name}</strong><span className="requests-code">{subject.code} · {subject.creditHours} credits</span></td>
+              <td><span className="requests-mobile-label" aria-hidden="true">Academic status</span><span className={'requests-status academic-' + subject.academicStatus.toLowerCase()}>{REQUEST_ACADEMIC_STATUS_LABELS[subject.academicStatus]}</span></td>
+              <td><span className="requests-mobile-label" aria-hidden="true">Offering status</span><span className={'requests-status offering-' + subject.offeringStatus.toLowerCase()}>{REQUEST_OFFERING_STATUS_LABELS[subject.offeringStatus]}</span></td>
+              <td><button type="button" className={active ? 'requests-primary' : 'requests-secondary requests-select'} aria-label={(subject.alreadyRequested ? 'Requested ' : 'Request ') + subject.code}
+                aria-pressed={active} disabled={disabled} onClick={() => onSelect(subject.subjectId)}>{subject.alreadyRequested ? 'Requested' : 'Request'}</button></td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
+    <p className="requests-muted">The list shows saved academic results.{data.requestable.length > 0 && ' Subjects you can request appear first.'}</p>
+  </section>;
 }
 
-function RequestForm({ data, readOnly, onSend }: { data: SubjectRequestsPageData; readOnly: boolean; onSend: (input: CreateSubjectRequestInput) => Promise<void> }) {
-  const [subject, setSubject] = useState<RequestableSubject | null>(null), [reason, setReason] = useState<SubjectRequestReason | ''>(''), [notes, setNotes] = useState('');
-  const [errors, setErrors] = useState<{ subject?: string; reason?: string }>({}), [failure, setFailure] = useState(''), [busy, setBusy] = useState(false);
-  const notesId = useId(), reasonId = useId(), [round, setRound] = useState(0);
-  // A new key empties the search box too.
-  const clear = () => { setSubject(null); setReason(''); setNotes(''); setErrors({}); setFailure(''); setRound(value => value + 1); };
+function RequestForm({ subject, readOnly, busy, setBusy, onClear, onSend, headingRef }: {
+  subject: RequestableSubject | null; readOnly: boolean; busy: boolean; setBusy: (value: boolean) => void;
+  onClear: () => void; onSend: (input: CreateSubjectRequestInput) => Promise<void>; headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
+  const [reason, setReason] = useState<SubjectRequestReason | ''>(''), [notes, setNotes] = useState('');
+  const [errors, setErrors] = useState<{ subject?: string; reason?: string }>({}), [failure, setFailure] = useState('');
+  const notesId = useId(), reasonId = useId();
+  const clear = () => { setReason(''); setNotes(''); setErrors({}); setFailure(''); onClear(); };
   const submit = async () => {
-    const next = { ...(subject ? {} : { subject: 'Choose a subject.' }), ...(reason ? {} : { reason: 'Choose a reason.' }) };
+    if (busy || readOnly) return;
+    const next = { ...(subject ? {} : { subject: 'Choose a subject.' }), ...(!subject || reason ? {} : { reason: 'Choose a reason.' }) };
     setErrors(next); setFailure('');
     if (!subject || !reason) return;
     setBusy(true);
@@ -71,43 +85,61 @@ function RequestForm({ data, readOnly, onSend }: { data: SubjectRequestsPageData
     finally { setBusy(false); }
   };
   return <form className="requests-card requests-form" aria-labelledby="requests-new" noValidate onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <h2 id="requests-new">New request</h2>
-    <SubjectPicker key={round} subjects={data.requestable} value={subject} onChange={value => { setSubject(value); setErrors(current => ({ ...current, subject: undefined })); }} error={errors.subject}/>
+    <h2 id="requests-new" ref={headingRef} tabIndex={-1}>New request</h2>
+    {subject ? <div className="requests-selection">
+      <strong>{subject.name}</strong><span className="requests-code">{subject.code} · {subject.creditHours} credits</span>
+    </div> : <p className="requests-empty">Select a subject from your curriculum to start.</p>}
+    {errors.subject && <p className="requests-error" role="alert">{errors.subject}</p>}
     {subject && (subject.otherRequests > 0 || subject.prerequisiteNotice.length > 0) && <div className="requests-insights">
-      {subject.otherRequests > 0 && <p className="requests-demand"><span aria-hidden="true">●</span>{subject.otherRequests === 1 ? '1 other student asked for this.' : `${subject.otherRequests} other students asked for this.`}</p>}
+      {subject.otherRequests > 0 && <p className="requests-demand">{subject.otherRequests === 1 ? '1 other student asked for this.' : `${subject.otherRequests} other students asked for this.`}</p>}
       {subject.prerequisiteNotice.length > 0 && <div className="requests-warning"><strong>Check prerequisites</strong>{subject.prerequisiteNotice.map(text => <p key={text}>{text}</p>)}</div>}
     </div>}
-    <fieldset className="requests-field" aria-describedby={errors.reason ? reasonId : undefined}>
+    <fieldset className="requests-field" aria-describedby={errors.reason ? reasonId : undefined} disabled={!subject || busy || readOnly}>
       <legend>Reason</legend>
       <div className="requests-reasons">{SUBJECT_REQUEST_REASONS.map(code => {
         const { label: text, tag } = SUBJECT_REQUEST_REASON_LABELS[code];
         return <label key={code} className={'requests-reason' + (reason === code ? ' is-checked' : '')}>
           <input type="radio" name="requests-reason" value={code} checked={reason === code} onChange={() => { setReason(code); setErrors(current => ({ ...current, reason: undefined })); }}/>
           <span>{text}</span>{tag && <span className={'requests-tag ' + (tag === 'Highest priority' ? 'is-highest' : 'is-high')}>{tag}</span>}
-        </label>;
+        </label>
       })}</div>
       {errors.reason && <p id={reasonId} className="requests-error">{errors.reason}</p>}
     </fieldset>
     <div className="requests-field">
       <label htmlFor={notesId}>Notes</label>
-      <textarea id={notesId} rows={3} maxLength={SUBJECT_REQUEST_NOTES_MAX} placeholder="Optional" value={notes} onChange={event => setNotes(event.target.value)}/>
+      <textarea id={notesId} rows={3} maxLength={SUBJECT_REQUEST_NOTES_MAX} placeholder="Optional" disabled={!subject || busy || readOnly} value={notes} onChange={event => setNotes(event.target.value)}/>
     </div>
     {failure && <p className="requests-error" role="alert">{failure}</p>}
+    <p className="requests-muted">{SUBJECT_REQUEST_NOTICE} It does not register you for a subject.</p>
     <div className="requests-actions">
-      <p className="requests-muted">{SUBJECT_REQUEST_NOTICE}</p>
-      <button type="button" className="requests-secondary" onClick={clear} disabled={busy}>Clear</button>
+      <button type="button" className="requests-secondary" onClick={clear} disabled={busy || readOnly}>Clear</button>
       <button type="submit" className="requests-primary" disabled={busy || readOnly} title={readOnly ? 'Read only while viewing as a student' : undefined}>Send request</button>
     </div>
   </form>;
 }
 
+type RequestActivity = { busy: boolean; setBusy: (value: boolean) => void };
+
+function RequestWorkspace({ data, closed, readOnly, onSend, busy, setBusy }: RequestActivity & { data: SubjectRequestsPageData; closed: boolean; readOnly: boolean; onSend: (input: CreateSubjectRequestInput) => Promise<void> }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const subject = data.requestable.find(item => item.subjectId === selectedId) ?? null;
+  const activeId = subject?.subjectId;
+  useEffect(() => { if (activeId) heading.current?.focus(); }, [activeId]);
+  return <div className={'requests-workspace' + (closed ? ' is-closed' : '')}>
+    <CurriculumTable data={data} selected={subject?.subjectId ?? null} readOnly={readOnly || closed} busy={busy} onSelect={setSelectedId}/>
+    {!closed && <RequestForm key={selectedId ?? 'empty'} subject={subject} readOnly={readOnly} busy={busy} setBusy={setBusy} onClear={() => setSelectedId(null)} onSend={onSend} headingRef={heading}/>}
+  </div>;
+}
+
 const statusClass: Record<StudentSubjectRequest['status'], string> = { WAITING: 'is-waiting', ACCEPTED: 'is-accepted', DECLINED: 'is-declined', NOT_OFFERED: 'is-not-offered' };
 
-function MyRequests({ requests, semester, canWithdraw, readOnly, onWithdraw }: { requests: StudentSubjectRequest[]; semester: string | null; canWithdraw: boolean; readOnly: boolean; onWithdraw: (request: StudentSubjectRequest) => Promise<void> }) {
-  const [busy, setBusy] = useState<string | null>(null), [failure, setFailure] = useState('');
+function MyRequests({ requests, semester, canWithdraw, readOnly, onWithdraw, busy, setBusy }: RequestActivity & { requests: StudentSubjectRequest[]; semester: string | null; canWithdraw: boolean; readOnly: boolean; onWithdraw: (request: StudentSubjectRequest) => Promise<void> }) {
+  const [failure, setFailure] = useState('');
   const withdraw = async (request: StudentSubjectRequest) => {
-    setBusy(request.requestId); setFailure('');
-    try { await onWithdraw(request); } catch (error) { setFailure(errorText(error)); } finally { setBusy(null); }
+    if (busy || readOnly) return;
+    setBusy(true); setFailure('');
+    try { await onWithdraw(request); } catch (error) { setFailure(errorText(error)); } finally { setBusy(false); }
   };
   return <section className="requests-card" aria-labelledby="requests-mine">
     <div className="requests-card-head"><h2 id="requests-mine">My requests</h2>
@@ -115,53 +147,77 @@ function MyRequests({ requests, semester, canWithdraw, readOnly, onWithdraw }: {
     {failure && <p className="requests-error" role="alert">{failure}</p>}
     {requests.length === 0 ? <p className="requests-empty">No requests yet.</p>
       : <ul className="requests-list" aria-label="My requests">{requests.map(request => {
-        const note = request.status === 'DECLINED' ? request.remark : request.status === 'ACCEPTED' ? (semester ? `Approved for ${semester}.` : 'Approved.') : null;
+        const note = request.status === 'DECLINED' ? request.remark : request.status === 'ACCEPTED' ? (semester ? `Subject offered for ${semester}.` : 'Subject offered.') : null;
         return <li key={request.requestId} className="requests-item">
           <div className="requests-item-main">
             <p><strong>{request.code}</strong> <span>{request.name}</span></p>
             <p className="requests-muted">{SUBJECT_REQUEST_REASON_LABELS[request.reason].label} · {day(request.createdAt)}</p>
+            {request.notes && <p className="requests-muted">{request.notes}</p>}
             {note && <p className={'requests-note ' + statusClass[request.status]}>{note}</p>}
           </div>
           <div className="requests-item-side">
             <span className={'requests-status ' + statusClass[request.status]}>{SUBJECT_REQUEST_STATUS_LABELS[request.status]}</span>
             {canWithdraw && request.status === 'WAITING' && <button type="button" className="requests-link" aria-label={`Withdraw ${request.code}`}
-              disabled={readOnly || busy !== null} title={readOnly ? 'Read only while viewing as a student' : undefined} onClick={() => void withdraw(request)}>Withdraw</button>}
+              disabled={readOnly || busy} title={readOnly ? 'Read only while viewing as a student' : undefined} onClick={() => void withdraw(request)}>Withdraw</button>}
           </div>
         </li>;
       })}</ul>}
   </section>;
 }
 
-/** Subject requests (S4-P004-005, FR-C7): ask the coordinator to offer a subject missing from next semester's list. */
+/** Subject requests (S4-P004-005, FR-C7): only server-listed subjects can be requested. */
 export function SubjectRequestsPage({ client }: { client: SubjectRequestsClient }) {
   const [data, setData] = useState<SubjectRequestsPageData | null>(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [notice, setNotice] = useState('');
   const readOnly = readViewAs()?.role === 'STUDENT';
-  const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  // Serialize changes and their refreshes so older responses cannot restore a withdrawn request.
+  const [busy, setBusy] = useState(false);
+  const session = useRef<AbortSignal | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    setError('');
+    session.current = controller.signal;
+    setError(''); setData(null); setBusy(false); setNotice('');
     client.load(controller.signal).then(loaded => { if (!controller.signal.aborted) setData(loaded); }, failure => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
   }, [client, attempt]);
-  const reload = async () => { const loaded = await client.load(); if (mounted.current) setData(loaded); };
+  const reload = async (signal: AbortSignal) => {
+    if (signal.aborted) return;
+    const loaded = await client.load(signal);
+    if (!signal.aborted) setData(loaded);
+  };
   const send = async (input: CreateSubjectRequestInput) => {
-    setNotice('');
-    try { await client.create(input); }
+    const signal = session.current;
+    if (!signal || signal.aborted) return;
+    setNotice(''); setError('');
+    try {
+      const created = await client.create(input);
+      if (signal.aborted) return;
+      setData(current => current ? { ...current, requestable: current.requestable.filter(item => item.subjectId !== created.subjectId),
+        curriculumSubjects: current.curriculumSubjects?.map(item => item.subjectId === created.subjectId ? { ...item, alreadyRequested: true } : item),
+        requests: [created, ...current.requests.filter(item => item.requestId !== created.requestId)] } : current);
+    }
     catch (failure) {
       // The window moved or the subject changed meanwhile: show the current state.
-      if (failure instanceof SubjectRequestApiError && ['PICKS_CLOSED', 'PICKS_NOT_OPEN', 'SUBJECT_NOT_REQUESTABLE', 'ALREADY_REQUESTED'].includes(failure.code)) void reload().catch(() => undefined);
+      if (failure instanceof SubjectRequestApiError && ['PICKS_CLOSED', 'PICKS_NOT_OPEN', 'SUBJECT_NOT_REQUESTABLE', 'ALREADY_REQUESTED'].includes(failure.code)) await reload(signal).catch(() => undefined);
       throw failure;
     }
     setNotice('Request sent.');
-    await reload().catch(() => undefined);
+    await reload(signal).catch(() => undefined);
   };
   const withdraw = async (request: StudentSubjectRequest) => {
-    setNotice('');
+    const signal = session.current;
+    if (!signal || signal.aborted) return;
+    setNotice(''); setError('');
     try { await client.withdraw(request.requestId); }
-    catch (failure) { void reload().catch(() => undefined); throw failure; }
+    catch (failure) { await reload(signal).catch(() => undefined); throw failure; }
+    if (signal.aborted) return;
+    setData(current => {
+      if (!current) return current;
+      const curriculumSubjects = current.curriculumSubjects?.map(item => item.subjectId === request.subjectId ? { ...item, alreadyRequested: false } : item);
+      // Wait for the server to recheck eligibility before letting the student request it again.
+      return { ...current, curriculumSubjects, requests: current.requests.filter(item => item.requestId !== request.requestId) };
+    });
     setNotice('Request withdrawn.');
-    await reload().catch(() => undefined);
+    await reload(signal).catch(() => { if (!signal.aborted) setError('Request withdrawn. Refresh to update available subjects.'); });
   };
   const semester = data?.semester ? `${data.semester.academicYear} · Semester ${data.semester.semesterNo}` : null;
   const closed = data ? closedText(data) : null;
@@ -169,15 +225,16 @@ export function SubjectRequestsPage({ client }: { client: SubjectRequestsClient 
     <header className="requests-head">
       <h1>Subject requests</h1>
       {semester && <p className="requests-semester">{semester}</p>}
+      <p>Your coordinator reviews requests. You still need to select any subject they offer.</p>
     </header>
-    <p className="requests-sr" role="status">{notice}</p>
+    {notice && <p className="requests-card requests-notice" role="status">{notice}</p>}
     {error && <section className="requests-card" role="alert"><p>{error}</p><button type="button" className="requests-secondary" onClick={() => setAttempt(value => value + 1)}>Retry</button></section>}
     {!data && !error && <section className="requests-card requests-loading" role="status">Loading…</section>}
     {data && <>
-      {closed ? <section className="requests-card requests-closed"><p>{closed}</p>
-        {data.window.status === 'NO_LEARNING_CENTRE' && <a href="/student/profile">Open profile</a>}</section>
-        : <RequestForm data={data} readOnly={readOnly} onSend={send}/>}
-      <MyRequests requests={data.requests} semester={semester} canWithdraw={!closed} readOnly={readOnly} onWithdraw={withdraw}/>
+      {closed && <section className="requests-card requests-closed"><p>{closed}</p>
+        {data.window.status === 'NO_LEARNING_CENTRE' && <a href="/student/profile">Open profile</a>}</section>}
+      <RequestWorkspace busy={busy} setBusy={setBusy} data={data} closed={!!closed} readOnly={readOnly} onSend={send}/>
+      <MyRequests busy={busy} setBusy={setBusy} requests={data.requests} semester={semester} canWithdraw={!closed} readOnly={readOnly} onWithdraw={withdraw}/>
     </>}
   </div>;
 }

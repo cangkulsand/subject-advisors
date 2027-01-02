@@ -61,8 +61,8 @@ try {
   await check('subject requests: search a subject, see demand, pick a reason and send (S4-P004-005)', async page => {
     await requestsPage(page);
     await page.getByText('2027/2028 · Semester 1').first().waitFor();
-    await page.getByRole('combobox', { name: 'Subject' }).fill('data');
-    await page.getByRole('option', { name: /SECJ2013/ }).click();
+    await page.getByRole('searchbox', { name: 'Search subject code or name' }).fill('data');
+    await page.getByRole('button', { name: 'Request SECJ2013' }).click();
     await page.getByText('3 other students asked for this.').waitFor();
     await page.getByRole('radio', { name: /Required for graduation this semester/ }).check();
     await page.getByRole('textbox', { name: 'Notes' }).fill('Evening class please');
@@ -72,20 +72,28 @@ try {
     assert.deepEqual(await sentBodies(page), [{ subjectId: '101', reason: 'GRADUATION', notes: 'Evening class please' }]);
     const list = page.getByRole('list', { name: 'My requests' });
     await list.getByRole('listitem').filter({ hasText: 'SECJ2013' }).filter({ hasText: 'Waiting' }).waitFor();
-    assert.equal(await page.getByRole('combobox', { name: 'Subject' }).inputValue(), '', 'the form resets');
-    await page.getByRole('combobox', { name: 'Subject' }).fill('SECJ2013');
-    assert.equal(await page.getByRole('option', { name: /SECJ2013/ }).count(), 0, 'a requested subject is not offered again');
+    await page.getByText('Select a subject from your curriculum to start.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Requested SECJ2013' }).isDisabled(), true, 'requested subject remains visible but cannot be repeated');
   });
   await check('subject requests: nothing is sent without a subject and a reason (S4-P004-005)', async page => {
     await requestsPage(page);
     await page.getByRole('button', { name: 'Send request' }).click();
-    await page.getByText('Choose a subject.').waitFor(); await page.getByText('Choose a reason.').waitFor();
+    await page.getByText('Choose a subject.').waitFor();
+    const notes = page.getByRole('textbox', { name: 'Notes' });
+    const reason = page.getByRole('radio').first();
+    assert.equal(await notes.isDisabled(), true, 'a draft cannot be lost before subject selection');
+    assert.equal(await reason.isDisabled(), true);
+    await page.getByRole('button', { name: 'Request SECJ2013' }).click();
+    assert.equal(await notes.isEnabled(), true);
+    assert.equal(await reason.isEnabled(), true);
+    await page.getByRole('button', { name: 'Send request' }).click();
+    await page.getByText('Choose a reason.').waitFor();
     assert.deepEqual(await sentBodies(page), []);
   });
-  await check('subject requests: a prerequisite notice warns but still sends; keyboard picks an option (S4-P004-005)', async page => {
+  await check('subject requests: a prerequisite notice warns but still sends; request button is keyboard accessible (S4-P004-005)', async page => {
     await requestsPage(page);
-    const box = page.getByRole('combobox', { name: 'Subject' });
-    await box.fill('network'); await box.press('ArrowDown'); await box.press('Enter');
+    const box = page.getByRole('searchbox', { name: 'Search subject code or name' });
+    await box.fill('network security'); const action = page.getByRole('button', { name: 'Request SECR3104' }); await action.focus(); await action.press('Enter');
     await page.getByText('Check prerequisites').waitFor();
     await page.getByText('SECR2043 Operating Systems must be completed first').waitFor();
     assert.equal(await page.getByText(/other students? asked for this/).count(), 0, 'no demand line at 0');
@@ -94,13 +102,29 @@ try {
     await page.getByRole('status').filter({ hasText: 'Request sent.' }).waitFor();
     assert.deepEqual(await sentBodies(page), [{ subjectId: '102', reason: 'INTEREST', notes: null }]);
   });
+  await check('subject requests: status filters never enable a passed, exempted or offered subject', async page => {
+    await requestsPage(page);
+    const table = page.getByRole('region', { name: 'Curriculum subjects table' });
+    await table.getByRole('row').nth(5).waitFor();
+    assert.equal(await table.locator('tbody tr').count(), 5);
+    await page.getByRole('button', { name: /Academic status/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Passed', exact: true }).click();
+    assert.equal(await table.locator('tbody tr').count(), 1);
+    assert.ok(await table.getByRole('button', { name: 'Request SECJ1013' }).isDisabled());
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await page.getByRole('button', { name: /Offering status/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Offered', exact: true }).click();
+    assert.equal(await table.locator('tbody tr').count(), 2);
+    for (const code of ['SECV2223','SECR1023']) assert.ok(await table.getByRole('button', { name: 'Request ' + code }).isDisabled());
+    assert.deepEqual(await sentBodies(page), []);
+  });
   await check('subject requests: statuses, remarks and withdraw (S4-P004-005)', async page => {
     await requestsPage(page, 'statuses');
     const items = page.getByRole('list', { name: 'My requests' }).getByRole('listitem');
     await items.first().waitFor(); assert.equal(await items.count(), 4);
     for (const label of ['Waiting', 'Accepted', 'Declined', 'Not offered']) await page.getByRole('list', { name: 'My requests' }).getByText(label, { exact: true }).waitFor();
     await items.filter({ hasText: 'SECV3213' }).getByText('No lecturer this semester').waitFor();
-    await items.filter({ hasText: 'SECJ3303' }).getByText('Approved for 2027/2028 · Semester 1.').waitFor();
+    await items.filter({ hasText: 'SECJ3303' }).getByText('Subject offered for 2027/2028 · Semester 1.').waitFor();
     await page.getByText('4 requests').waitFor();
     assert.equal(await page.getByRole('button', { name: /^Withdraw/ }).count(), 1, 'only a waiting request can be withdrawn');
     await page.screenshot({ path: resolve(artifacts, 'subject-requests-statuses-desktop.png'), fullPage: true });
@@ -111,7 +135,8 @@ try {
   await check('subject requests: closed shows no form but keeps my requests (S4-P004-005)', async page => {
     await requestsPage(page, 'closed');
     await page.getByText('Requests are closed for this semester.').waitFor();
-    assert.equal(await page.getByRole('combobox', { name: 'Subject' }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'New request' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Request SECJ2013' }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: /^Withdraw/ }).count(), 0);
     await page.getByRole('list', { name: 'My requests' }).getByRole('listitem').first().waitFor();
   });
@@ -123,14 +148,15 @@ try {
   await check('subject requests: View as Student cannot send or withdraw (S4-P004-005)', async page => {
     await page.addInitScript(() => sessionStorage.setItem('sa.viewAs', JSON.stringify({ role: 'STUDENT', studentId: 42, label: 'Fictional student' })));
     await requestsPage(page, 'view-as');
-    await page.getByRole('combobox', { name: 'Subject' }).waitFor();
+    await page.getByRole('button', { name: 'Request SECJ2013' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Request SECJ2013' }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Send request' }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Withdraw SECD3761' }).isDisabled(), true);
   });
   await check('subject requests: fits a phone (S4-P004-005)', async page => {
     await requestsPage(page, 'statuses');
-    await page.getByRole('combobox', { name: 'Subject' }).fill('s');
-    await page.getByRole('option').first().waitFor();
+    await page.getByRole('button', { name: 'Request SECJ2013' }).click();
+    await page.getByText('3 other students asked for this.').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
     await page.screenshot({ path: resolve(artifacts, 'subject-requests-mobile.png'), fullPage: true });
   }, 390);

@@ -35,7 +35,13 @@ const client: SubjectRequestsClient = {
     const asked = new Set(requests.map(row => row.subjectId));
     const window = windows[scenario] ?? openWindow;
     const data: SubjectRequestsPageData = { window, semester: { semesterId: '204', academicYear: '2027/2028', semesterNo: 1 },
-      requestable: window.status === 'OPEN' ? requestable.filter(subject => !asked.has(subject.subjectId)) : [], requests: structuredClone(requests) };
+      curriculumSubjects: [...requestable,
+        { subjectId: '104', curriculumSubjectId: '4', code: 'SECJ1013', name: 'Programming Technique', creditHours: 3 },
+        { subjectId: '105', curriculumSubjectId: '5', code: 'SECR1023', name: 'Computer Networks', creditHours: 3 },
+      ].map(item => ({ ...item, alreadyRequested: asked.has(item.subjectId),
+        academicStatus: item.subjectId === '104' ? 'PASSED' : item.subjectId === '105' ? 'EXEMPTED' : item.subjectId === '102' ? 'FAILED' : 'NOT_TAKEN',
+        offeringStatus: ['103','105'].includes(item.subjectId) ? 'OFFERED' : 'NOT_OFFERED' })),
+      requestable: window.status === 'OPEN' ? requestable.filter(subject => subject.subjectId !== '103' && !asked.has(subject.subjectId)) : [], requests: structuredClone(requests) };
     return data;
   },
   async create(input) {

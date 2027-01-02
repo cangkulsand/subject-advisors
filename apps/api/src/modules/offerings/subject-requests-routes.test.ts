@@ -72,6 +72,11 @@ describe('student subject requests (S4-P004-005, FR-C7)', () => {
     expect(page.semester).toEqual({ semesterId: '204', academicYear: '2027/2028', semesterNo: 1 });
     // SECA1013 and SECB1013 are already requested, SECC1013 approved, SECD1013 taken, SECE1013 not offerable.
     expect(page.requestable).toEqual([]);
+    expect(page.curriculumSubjects?.map(s => [s.subjectId, s.academicStatus, s.offeringStatus, s.alreadyRequested])).toEqual([
+      ['101','NOT_TAKEN','NOT_OFFERED',true], ['102','NOT_TAKEN','NOT_OFFERED',true],
+      ['103','NOT_TAKEN','OFFERED',true], ['104','PASSED','NOT_OFFERED',false], ['105','NOT_TAKEN','OUT_OF_SCOPE',false],
+    ]);
+    expect(JSON.stringify(page.curriculumSubjects)).not.toMatch(/studentId|matricNo|otherRequests|remark|notes/);
     expect(page.requests.map(r => [r.code, r.status, r.remark])).toEqual([['SECB1013', 'WAITING', null], ['SECC1013', 'ACCEPTED', null], ['SECA1013', 'DECLINED', 'No lecturer']]);
     expect(f.requests.forStudent).toHaveBeenCalledWith('301', '204');
   });

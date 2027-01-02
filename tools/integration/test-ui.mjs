@@ -66,6 +66,17 @@ async function mock(page,state={}){
    if(route.request().method()==='PUT'){const body=route.request().postDataJSON();(state.graduationPuts??=[]).push(body);if(state.graduationSaveFail){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'GRADUATION_UNAVAILABLE',message:'Could not save your confirmations.'}})});return;}const at='2026-11-15T02:00:00.000Z',prev=state.graduation??gradFixture,fc=body.feesCleared?(prev.feesClearedConfirmedAt??at):null,mc=body.muet?(prev.muetConfirmedAt??at):null,missing=[];if(prev.requiredCredits===null)missing.push('The programme credit requirement is not configured.');else if(!prev.creditsMet)missing.push((prev.requiredCredits-prev.earnedCredits)+' more credits needed.');if(!fc)missing.push('Confirm you have no outstanding fees.');if(!mc)missing.push('Confirm you have your MUET certificate.');state.graduation={...prev,feesClearedConfirmedAt:fc,muetConfirmedAt:mc,missing,status:prev.requiredCredits===null?'CANNOT_ASSESS':missing.length===0?'ELIGIBLE':'NOT_YET_ELIGIBLE'};}
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data:state.graduation??gradFixture})});return;}
   if(path==='/api/academic-records'&&state.recordsFail){await route.fulfill({status:503,json:{error:{code:'UNAVAILABLE',message:'Please retry later.'}}});return;}
+  if(path==='/api/subject-requests'){
+   // Fictional student curriculum; production uses the authenticated API and its actual catalogue.
+   const curriculumSubjects=[
+    ['101','DEMO101','Database Systems','NOT_TAKEN','NOT_OFFERED'],
+    ['102','DEMO102','Computer Networks','NOT_TAKEN','OFFERED'],
+    ['103','DEMO103','Data Structures','FAILED','NOT_OFFERED'],
+    ['104','DEMO104','Programming Fundamentals','PASSED','NOT_OFFERED'],
+    ['105','DEMO105','Web Programming','EXEMPTED','OFFERED'],
+   ].map(([subjectId,code,name,academicStatus,offeringStatus])=>({subjectId,curriculumSubjectId:subjectId,code,name,academicStatus,offeringStatus,creditHours:3,alreadyRequested:false}));
+   await route.fulfill({status:200,json:{data:{window:{status:'OPEN',targetSemesterId:'1',selectionOpensAt:null,selectionClosesAt:null,learningCentreName:'KL'},semester:{semesterId:'1',academicYear:'2026/2027',semesterNo:2},curriculumSubjects,requestable:curriculumSubjects.filter(row=>['101','103'].includes(row.subjectId)).map(row=>({...row,prerequisiteNotice:[],otherRequests:0})),requests:[]}}});return;
+  }
   if(path==='/api/semester-offerings'&&state.offeringsFail){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'UNAVAILABLE',message:'Please retry later.'}})});return;}
   if(path==='/api/me')state.accountReads=(state.accountReads??0)+1;
   if(path==='/api/profile'&&route.request().method()==='PUT')state.setup=false;
@@ -437,6 +448,20 @@ try{
   await mock(page);await page.goto(base+'/student/offerings');
   await clickStudentLink(page,'Subject requests');await page.waitForURL('**/student/subject-requests');
   await page.getByRole('heading',{name:'Subject requests',level:1}).waitFor();
+  const table=page.getByRole('region',{name:'Curriculum subjects table'});await table.waitFor();
+  assert.equal(await table.locator('tbody tr').count(),5);
+  await table.getByRole('button',{name:'Request DEMO101'}).click();
+  await page.locator('.requests-selection').getByText('Database Systems').waitFor();
+  assert.ok(await table.getByRole('button',{name:'Request DEMO102'}).isDisabled());
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no page overflow');
+  if(shots && width===1440){
+   const {mkdirSync}=await import('node:fs');mkdirSync(shots,{recursive:true});
+   await page.emulateMedia({reducedMotion:'reduce'});
+   await page.setViewportSize({width,height:1350});
+   await page.evaluate(()=>window.scrollTo(0,0));
+   await page.waitForFunction(()=>document.querySelector('.student-sidebar')?.getBoundingClientRect().width>=280);
+   await page.screenshot({path:shots+'/student-subject-requests-'+width+'.png',animations:'disabled'});
+  }else{await page.evaluate(()=>window.scrollTo(0,0));await shot(page,'student-subject-requests-'+width);}
  },width);
  for(const width of [1440,375])await check('Academic progress is hidden from the menu, details show prerequisites, unlocks and approval at '+width,async page=>{
   await progressPage(page,{});

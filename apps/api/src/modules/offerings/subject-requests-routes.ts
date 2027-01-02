@@ -5,7 +5,7 @@ import type { StoredSubjectRequest } from './subject-requests-repository';
 import { PICKS_CLOSED_MESSAGE, PICKS_NOT_OPEN_MESSAGE } from './messages';
 import type { SelectionPhase } from '../../../../../packages/shared/src/forecasting/selection-window';
 import {
-  requestableSubjects, subjectRequestStatus, validateCreateSubjectRequest, type StudentSubjectRequest, type SubjectRequestsPageData,
+  curriculumRequestSubjects, requestableSubjects, subjectRequestStatus, validateCreateSubjectRequest, type StudentSubjectRequest, type SubjectRequestsPageData,
 } from '../../../../../packages/shared/src/offerings/subject-requests';
 
 export const SUBJECT_REQUESTS_PATH = '/api/subject-requests';
@@ -43,9 +43,12 @@ export async function handleSubjectRequests(request: Request, url: URL, deps: Of
     const phase: SelectionPhase = window.status === 'OPEN' ? 'OPEN' : window.status === 'CLOSED' ? 'CLOSED' : 'PLANNING';
     const open = window.status === 'OPEN' && semester !== null && context.learningCentreId !== null;
     const stored = semester ? await repository.forStudent(context.studentId, semester.semesterId) : [];
-    const requestable = async () => !open ? [] : requestableSubjects({
+    const subjectContext = {
       curriculum: context.curriculumSubjects ?? [], catalogue: context.curriculumSubjects ?? [], history: context.history ?? { status: 'unavailable' },
-      approvedSubjectIds: new Set(context.approvedSubjectIds ?? []), requestedSubjectIds: new Set(stored.map(row => row.subjectId)), semesterNo: semester!.semesterNo,
+      approvedSubjectIds: new Set(context.approvedSubjectIds ?? []), requestedSubjectIds: new Set(stored.map(row => row.subjectId)),
+    };
+    const requestable = async () => !open ? [] : requestableSubjects({
+      ...subjectContext, semesterNo: semester!.semesterNo,
       otherCounts: await repository.otherCounts({ programmeId: context.programmeId, learningCentreId: context.learningCentreId!, semesterId: semester!.semesterId }, context.studentId),
     });
 
@@ -75,7 +78,11 @@ export async function handleSubjectRequests(request: Request, url: URL, deps: Of
       return authJson({ data }, 201);
     }
 
-    const data: SubjectRequestsPageData = { window, semester, requestable: await requestable(), requests: stored.map(row => toPublic(row, phase)) };
+    const data: SubjectRequestsPageData = {
+      window, semester, requestable: await requestable(), requests: stored.map(row => toPublic(row, phase)),
+      curriculumSubjects: curriculumRequestSubjects({ ...subjectContext, semesters: context.semesters,
+        semesterNo: context.learningCentreId === null ? undefined : semester?.semesterNo }),
+    };
     return authJson({ data });
   } catch (error) {
     if (error instanceof AuthError) return authErrorResponse(error);

@@ -1,5 +1,5 @@
 import { viewAsHeaders } from '../auth/view-as-header';
-import type { CreateSubjectRequestInput, StudentSubjectRequest, SubjectRequestsPageData } from '../../../../../packages/shared/src/offerings/subject-requests';
+import { REQUEST_ACADEMIC_STATUS_LABELS, REQUEST_OFFERING_STATUS_LABELS, type CreateSubjectRequestInput, type StudentSubjectRequest, type SubjectRequestsPageData } from '../../../../../packages/shared/src/offerings/subject-requests';
 
 /** Subject requests API (S4-P004-005, FR-C7). Never cached: requests and their answers change while the page is open. */
 export class SubjectRequestApiError extends Error {
@@ -15,8 +15,12 @@ const UNAVAILABLE = 'Subject requests could not be loaded. Please retry.';
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function readPage(value: unknown): SubjectRequestsPageData {
-  if (!isObject(value) || !isObject(value.window) || !Array.isArray(value.requestable) || !Array.isArray(value.requests)) throw new Error(UNAVAILABLE);
+  if (!isObject(value) || !isObject(value.window) || !Array.isArray(value.requestable) || (value.curriculumSubjects !== undefined && !Array.isArray(value.curriculumSubjects)) || !Array.isArray(value.requests)) throw new Error(UNAVAILABLE);
   for (const subject of value.requestable) if (!isObject(subject) || typeof subject.subjectId !== 'string' || typeof subject.code !== 'string' || !Array.isArray(subject.prerequisiteNotice)) throw new Error(UNAVAILABLE);
+  for (const subject of value.curriculumSubjects ?? []) if (!isObject(subject) || typeof subject.subjectId !== 'string' || typeof subject.code !== 'string' ||
+    typeof subject.name !== 'string' || typeof subject.academicStatus !== 'string' || !Object.hasOwn(REQUEST_ACADEMIC_STATUS_LABELS, subject.academicStatus) ||
+    typeof subject.offeringStatus !== 'string' || !Object.hasOwn(REQUEST_OFFERING_STATUS_LABELS, subject.offeringStatus) ||
+    typeof subject.curriculumSubjectId !== 'string' || typeof subject.creditHours !== 'number' || typeof subject.alreadyRequested !== 'boolean') throw new Error(UNAVAILABLE);
   for (const request of value.requests) if (!isObject(request) || typeof request.requestId !== 'string' || typeof request.status !== 'string' || typeof request.code !== 'string') throw new Error(UNAVAILABLE);
   return value as unknown as SubjectRequestsPageData;
 }

@@ -18,7 +18,7 @@
   --rq-danger-bg: var(--color-danger-bg, #fef2f2);
   --rq-info-text: var(--color-info-text, #1d4ed8);
   --rq-info-bg: var(--color-info-bg, #eff6ff);
-  display: grid; gap: 20px; max-width: 880px; margin: auto; padding: 40px 32px 64px;
+  display: grid; gap: 20px; max-width: 1500px; margin: auto; padding: 40px 32px 64px;
   color: var(--rq-body); font-family: Outfit, ui-sans-serif, system-ui, sans-serif; font-size: var(--font-size-control); line-height: 1.6;
 }
 .requests *, .requests *::before, .requests *::after { box-sizing: border-box; }
@@ -94,4 +94,59 @@
   .requests { padding: 24px 16px 48px; }
   .requests-card { padding: 18px; }
   .requests-actions button { flex: 1 1 auto; }
+}
+
+/* UC27 curriculum workspace: the existing shell supplies the theme and navigation. */
+.requests .requests-notice { background: var(--rq-success-bg); color: var(--rq-success-text); padding-block: 12px; font-weight: 600; }
+.requests-workspace { min-width: 0; display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr); align-items: start; gap: 20px; }
+.requests-workspace.is-closed { grid-template-columns: minmax(0,1fr); }
+.requests-curriculum, .requests-form { min-width: 0; }
+.requests-curriculum .table-toolbar { margin: 0; }
+.requests-curriculum .tt-search { flex: 1 1 200px; min-width: 0; }
+.requests-curriculum .tt-menu-button { font-size: var(--font-size-control); }
+.requests-table-scroll { overflow: auto; max-height: 580px; border: 1px solid var(--rq-outline); border-radius: 10px; }
+.requests-table { border-collapse: collapse; width: 100%; min-width: 590px; font-size: var(--font-size-table); line-height: var(--line-height-table); text-align: left; }
+.requests-table th { position: sticky; top: 0; z-index: 1; padding: 12px; background: var(--rq-subtle); color: var(--rq-heading); font-size: var(--font-size-table-head); }
+.requests-table td { padding: 12px; border-top: 1px solid var(--rq-outline); vertical-align: middle; }
+.requests-table td:first-child { width: 40%; overflow-wrap: anywhere; }
+.requests-table td strong { font-size: var(--font-size-subject-name); display: block; }
+.requests-code { display: block; color: var(--rq-muted); font-size: var(--font-size-subject-code); margin-top: 3px; }
+.requests-table .requests-selected td { background: color-mix(in srgb, var(--rq-brand) 9%, var(--rq-surface)); }
+.requests-table .requests-select:not(:disabled) { color: var(--rq-brand); border-color: var(--rq-brand); }
+.requests-table button { white-space: nowrap; min-width: 88px; padding-inline: 10px; }
+.requests-table .requests-status { display: inline-block; white-space: normal; line-height: 1.45; }
+.requests-status.academic-passed, .requests-status.academic-exempted, .requests-status.offering-offered { color: var(--rq-success-text); background: var(--rq-success-bg); }
+.requests-status.academic-failed { color: var(--rq-danger-text); background: var(--rq-danger-bg); }
+.requests-status.academic-withdrawn, .requests-status.offering-not_offered { color: var(--rq-warning-text); background: var(--rq-warning-bg); }
+.requests-status.academic-not_taken, .requests-status.academic-unknown, .requests-status.offering-unknown { color: var(--rq-heading); background: var(--rq-subtle); }
+.requests-selection { padding: 14px; border-radius: 10px; background: color-mix(in srgb, var(--rq-brand) 9%, var(--rq-surface)); }
+.requests-selection strong { display: block; font-size: var(--font-size-subject-name); }
+.requests-selection p { margin-top: 6px; }
+.requests-form .requests-actions .requests-primary { flex: 1; }
+.requests-form .requests-reason { padding: 9px 12px; }
+.requests-form .requests-reasons { gap: 6px; }
+.requests-form .requests-reason > span:first-of-type { flex: 1 1 150px; }
+@media (max-width: 1100px) { .requests-workspace { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 640px) { .requests-table-scroll { max-height: 440px; } .requests-card { min-width: 0; } }
+.requests-table .requests-status { font-size: var(--font-size-table); }
+
+.requests-mobile-label { display: none; }
+@media (max-width: 640px) {
+  .requests-curriculum .tt-menu .tt-menu-label { display: inline; }
+  .requests-curriculum .tt-menu { max-width: 100%; }
+  .requests-curriculum .tt-menu-button { white-space: normal; height: auto; }
+  .requests-curriculum .requests-count { white-space: nowrap; }
+  .requests-table-scroll { max-height: 500px; overflow-x: hidden; }
+  .requests-table { display: block; min-width: 0; }
+  .requests-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .requests-table tbody { display: block; }
+  .requests-table tr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); padding: 10px; gap: 8px; }
+  .requests-table tr + tr { border-top: 1px solid var(--rq-outline); }
+  .requests-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .requests-table td:first-child { grid-column: 1/-1; width: auto; }
+  .requests-table td:last-child { grid-column: 1/-1; }
+  .requests-table td:last-child button { width: 100%; }
+  .requests-table .requests-selected { background: color-mix(in srgb, var(--rq-brand) 9%, var(--rq-surface)); }
+  .requests-table .requests-selected td { background: transparent; }
+  .requests-mobile-label { display: block; margin-bottom: 4px; color: var(--rq-muted); font-size: var(--font-size-table); }
 }

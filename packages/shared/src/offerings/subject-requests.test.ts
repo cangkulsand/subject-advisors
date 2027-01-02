@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OfferingSubject } from './offerings';
 import type { EligibilityHistory } from './eligibility';
 import {
-  compareRequestPriority, requestableSubjects, subjectRequestStatus, validateCreateSubjectRequest,
+  compareRequestPriority, requestAcademicStatus, requestableSubjects, subjectRequestStatus, validateCreateSubjectRequest,
   SUBJECT_REQUEST_NOTICE, SUBJECT_REQUEST_REASON_LABELS, SUBJECT_REQUEST_REASONS, SUBJECT_REQUEST_STATUS_LABELS,
 } from './subject-requests';
 
@@ -25,6 +25,16 @@ const history: EligibilityHistory = { status: 'available', records: [{ subjectId
 const input = (extra: Partial<Parameters<typeof requestableSubjects>[0]> = {}) => ({
   curriculum, catalogue: curriculum, history, approvedSubjectIds: new Set(['103']), requestedSubjectIds: new Set(['107']),
   semesterNo: 2 as const, otherCounts: new Map([['108', 4]]), ...extra,
+});
+
+describe('request history summaries', () => {
+  it('keeps uncertain attempts unknown and uses the saved outcome for a retake', () => {
+    const failed = { subjectId: '101', semesterId: '1', status: 'FAILED' as const, recognizedCredits: 0 };
+    const passed = { ...failed, status: 'COMPLETED' as const, recognizedCredits: 3 };
+    expect(requestAcademicStatus('101', { status: 'unavailable' })).toBe('UNKNOWN');
+    expect(requestAcademicStatus('101', { status: 'available', records: [failed, passed] })).toBe('UNKNOWN');
+    expect(requestAcademicStatus('101', { status: 'available', records: [failed, { ...passed, semesterId: '2' }] })).toBe('PASSED');
+  });
 });
 
 describe('requestable subjects (S4-P004-004)', () => {

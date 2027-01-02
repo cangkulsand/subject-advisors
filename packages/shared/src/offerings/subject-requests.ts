@@ -1,6 +1,7 @@
 import type { OfferingSemester, OfferingSubject, OfferingWindow } from './offerings';
 import { evaluateOfferingEligibility, type EligibilityHistory } from './eligibility';
 import { shownAsTakenOrExempted, shownInOfferingSemester } from './display';
+import { hasAmbiguousAttempts, academicOutcome } from '../profile/record-attempts';
 import type { SelectionPhase } from '../forecasting/selection-window';
 
 /**
@@ -24,11 +25,21 @@ export const SUBJECT_REQUEST_STATUS_LABELS: Record<SubjectRequestStatus, string>
 export const SUBJECT_REQUEST_NOTICE = "A request doesn't guarantee the subject will be offered.";
 
 export interface RequestableSubject { subjectId: string; curriculumSubjectId: string; code: string; name: string; creditHours: number; prerequisiteNotice: string[]; otherRequests: number }
+export const REQUEST_ACADEMIC_STATUS_LABELS = { NOT_TAKEN: 'Not taken', PASSED: 'Passed', FAILED: 'Failed', EXEMPTED: 'Exempted', WITHDRAWN: 'Withdrawn', UNKNOWN: 'Unknown' } as const;
+export type RequestAcademicStatus = keyof typeof REQUEST_ACADEMIC_STATUS_LABELS;
+export const REQUEST_OFFERING_STATUS_LABELS = { OFFERED: 'Offered', NOT_OFFERED: 'Not offered', OUT_OF_SCOPE: 'Outside request scope', UNKNOWN: 'Unknown' } as const;
+export type RequestOfferingStatus = keyof typeof REQUEST_OFFERING_STATUS_LABELS;
+/** Read-only display metadata. Only requestable authorizes a new request. */
+export interface CurriculumRequestSubject extends Pick<RequestableSubject, 'subjectId' | 'curriculumSubjectId' | 'code' | 'name' | 'creditHours'> {
+  academicStatus: RequestAcademicStatus;
+  offeringStatus: RequestOfferingStatus;
+  alreadyRequested: boolean;
+}
 export interface StudentSubjectRequest {
   requestId: string; subjectId: string; code: string; name: string; semesterId: string;
   reason: SubjectRequestReason; notes: string | null; createdAt: string; status: SubjectRequestStatus; remark: string | null;
 }
-export interface SubjectRequestsPageData { window: OfferingWindow; semester: OfferingSemester | null; requestable: RequestableSubject[]; requests: StudentSubjectRequest[] }
+export interface SubjectRequestsPageData { window: OfferingWindow; semester: OfferingSemester | null; requestable: RequestableSubject[]; curriculumSubjects?: CurriculumRequestSubject[]; requests: StudentSubjectRequest[] }
 export interface CreateSubjectRequestInput { subjectId: string; reason: SubjectRequestReason; notes: string | null }
 
 export function validateCreateSubjectRequest(body: unknown): { ok: true; value: CreateSubjectRequestInput } | { ok: false; error: string } {
@@ -41,6 +52,42 @@ export function validateCreateSubjectRequest(body: unknown): { ok: true; value: 
   const notes = typeof r.notes === 'string' && r.notes.trim() ? r.notes.trim() : null;
   if (notes && notes.length > SUBJECT_REQUEST_NOTES_MAX) return { ok: false, error: `Notes can be at most ${SUBJECT_REQUEST_NOTES_MAX} characters.` };
   return { ok: true, value: { subjectId: r.subjectId, reason: r.reason as SubjectRequestReason, notes } };
+}
+
+/** Use only actual academic records; course selections are not proof of enrolment or in-progress study. */
+export function requestAcademicStatus(subjectId: string, history: EligibilityHistory, semesters: readonly OfferingSemester[] = []): RequestAcademicStatus {
+  if (history.status === 'unavailable') return 'UNKNOWN';
+  const rows = history.records.filter(record => record.subjectId === subjectId);
+  if (!rows.length) return 'NOT_TAKEN';
+  if (hasAmbiguousAttempts(rows)) return 'UNKNOWN';
+  const outcome = academicOutcome(rows);
+  if (outcome?.status === 'COMPLETED') return 'PASSED';
+  if (outcome?.status === 'EXEMPTED') return 'EXEMPTED';
+  if (rows.every(row => row.status === 'FAILED')) return 'FAILED';
+  if (rows.every(row => row.status === 'WITHDRAWN')) return 'WITHDRAWN';
+  const order = new Map(semesters.map((semester, index) => [semester.semesterId, index]));
+  if (rows.some(row => !row.semesterId || !order.has(row.semesterId))) return 'UNKNOWN';
+  const latest = [...rows].sort((a, b) => (order.get(b.semesterId ?? '') ?? -1) - (order.get(a.semesterId ?? '') ?? -1))[0];
+  return latest?.status === 'FAILED' ? 'FAILED' : latest?.status === 'WITHDRAWN' ? 'WITHDRAWN' : 'UNKNOWN';
+}
+
+export function curriculumRequestSubjects(input: {
+  curriculum: Array<OfferingSubject & { includeInOfferingForecast: boolean }>;
+  history: EligibilityHistory;
+  semesters: readonly OfferingSemester[];
+  approvedSubjectIds: ReadonlySet<string>;
+  requestedSubjectIds: ReadonlySet<string>;
+  semesterNo?: 1 | 2 | 3;
+}): CurriculumRequestSubject[] {
+  return input.curriculum.flatMap((subject): CurriculumRequestSubject[] => {
+    const { subjectId, curriculumSubjectId, code, name, creditHours } = subject;
+    if (!subjectId) return [];
+    const offeringStatus = !input.semesterNo ? 'UNKNOWN' : input.approvedSubjectIds.has(subjectId) ? 'OFFERED'
+      : !subject.includeInOfferingForecast || !shownInOfferingSemester(subject, input.semesterNo) ? 'OUT_OF_SCOPE' : 'NOT_OFFERED';
+    return [{ subjectId, curriculumSubjectId, code, name, creditHours, offeringStatus,
+      academicStatus: requestAcademicStatus(subjectId, input.history, input.semesters),
+      alreadyRequested: input.requestedSubjectIds.has(subjectId) }];
+  });
 }
 
 /** Curriculum subjects a student may request: not taken, shown in this semester type, offerable, not approved, not asked for yet. */
