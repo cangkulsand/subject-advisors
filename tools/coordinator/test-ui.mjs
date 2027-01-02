@@ -556,7 +556,7 @@ else {
       await panel.getByRole('button', { name: 'Advise me' }).click();
       await (await response).finished();
       assert.equal(await page.getByRole('button', { name: 'Smart groups', exact: true }).count(), 0);
-      assert.equal(await panel.getByRole('button', { name: 'Review groups' }).count(), 0);
+      assert.equal(await panel.getByRole('button', { name: 'Approve', exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.clock.fastForward(2000);
       await panel.getByRole('button', { name: 'Advise me' }).waitFor();
@@ -588,12 +588,12 @@ else {
       await button('Add to draft — SECJ1013').click();
       await button('Exception 1').click();
       await button('Recalculate').click();
-      await button('Review groups').waitFor();
+      await button('Approve').waitFor();
       await button('All 4').click();
       assert.equal(await pick.inputValue(), '2');
       assert.equal(await button('Add to draft — SECJ1023').count(), 0);
       assert.equal(await page.getByRole('button', { name: 'Smart groups', exact: true }).count(), 0);
-      await button('Review groups').click();
+      await button('Approve').click();
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
       await modal.getByText(/2 new approvals/).waitFor();
       assert.equal(await modal.getByLabel('Group for SCSJ1013').inputValue(), '2');
@@ -609,7 +609,7 @@ else {
       await modal.getByText('Cancel').click();
       assert.equal(state.decisions.size, 0);
       assert.equal(await pick.inputValue(), '1');
-      await button('Review groups').click();
+      await button('Approve').click();
       await modal.getByText(/Estimates use eligibility only/).waitFor();
       await modal.getByText('Approve & apply').click();
       await modal.waitFor({ state: 'detached' });
@@ -617,7 +617,7 @@ else {
       assert.equal(state.adviceHits, 1);
       assert.equal(state.groupHits, 2);
     });
-    await check('Offer group tabs follow the draft and keep review scoped to the full selection', async page => {
+    await check('Offer group tabs follow the draft and cancel keeps current group placements', async page => {
       const state = await mock(page, { smartExample: true, phase: 'open' });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(base + forecastUrl); await forecastReady(page);
@@ -635,8 +635,9 @@ else {
       assert.deepEqual(await counts(), ['1', '1', '1']);
       assert.deepEqual(await panel.locator('.ra-offers h3').allInnerTexts(), ['Group 1', 'Group 2', 'Group 3']);
       assert.deepEqual(await subjects(), ['SECJ1013', 'SCSJ1013', 'SECJ2203']);
-      await panel.getByText('2 × 23', { exact: true }).waitFor();
-      await panel.getByText('1 × 36 + 1 × 35', { exact: true }).waitFor();
+      assert.deepEqual(await panel.locator('.ra-offer-head span').allTextContents(), ['Subject', 'Eligible', 'Group']);
+      assert.equal(await panel.locator('.ra-classes').count(), 0);
+      assert.equal(await button('Review groups').count(), 0);
       await assertReadable(page, 'Offer groups desktop');
       await panel.screenshot({ path: shots + 'offer-groups.png', animations: 'disabled', style: '.admin-topbar { visibility: hidden }' });
       await tab(1).focus(); await page.keyboard.press('Enter');
@@ -652,6 +653,7 @@ else {
       assert.deepEqual(await counts(), ['1', '1', '1']);
       await tab(1).click();
       await button('Why Offer for SECJ1013').click();
+      await page.getByRole('dialog').getByText(/2 classes of 23/).waitFor();
       await page.getByRole('dialog').getByLabel('Suggested group for SECJ1013').selectOption('3');
       await page.keyboard.press('Escape');
       assert.ok(await tab(1).evaluate(el => document.activeElement === el), 'return from a moved row to its group filter');
@@ -672,18 +674,21 @@ else {
       await tab(2).click();
       assert.equal(state.groupHits ?? 0, 0);
       await button('Recalculate').click();
-      await button('Review groups').waitFor();
+      await button('Approve').waitFor();
       assert.equal(await tab(2).getAttribute('aria-pressed'), 'true');
       assert.equal(await pick.inputValue(), '2');
       await button('Why Offer for SECJ1013').click();
       await page.locator('.ra-trace').getByText(/You pinned/).waitFor();
       await page.keyboard.press('Escape');
-      await button('Review groups').click();
-      const modal = page.getByRole('dialog', { name: 'Smart groups' });
-      await modal.getByText(/3 new approvals/).waitFor();
+      const beforeCancel = await counts();
+      await button('Approve').click();
+      const modal = page.getByRole('dialog', { name: 'Approve 2 subjects?' });
+      await modal.getByText('Group 2', { exact: true }).waitFor();
       await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+      assert.ok(await button('Approve').evaluate(el => el === document.activeElement));
+      assert.equal(await pick.inputValue(), '2');
       await button('All groups').click();
-      assert.deepEqual(await counts(), ['1', '1', '1']);
+      assert.deepEqual(await counts(), beforeCancel);
       await button('Cancel').click();
       assert.equal(await tabs.count(), 0);
       assert.equal((await subjects()).length, 3);
@@ -691,6 +696,123 @@ else {
       assert.equal(state.groupHits, 1);
       assert.equal(state.decisionAudit.length, 13);
     });
+    await check('Offer group tabs approve only Group 2, then keep the remaining groups available', async page => {
+      const state = await mock(page, { smartExample: true, phase: 'open' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      const button = name => panel.getByRole('button', { name, exact: true });
+      const tabs = panel.getByRole('group', { name: 'Suggested groups' });
+      const modal = page.getByRole('dialog', { name: 'Approve 1 subject?' });
+      await button('Advise me').click();
+      await button('Offer 3').click();
+      await button('Group 2, 1 subject').click();
+      await button('Approve').click();
+      await modal.getByText('Group 2', { exact: true }).waitFor();
+      await modal.getByText('SCSJ1013', { exact: true }).waitFor();
+      assert.doesNotMatch(await modal.innerText(), /SECJ1013|SECJ2203/);
+      assert.equal(state.groupHits ?? 0, 0);
+      await modal.screenshot({ path: shots + 'approve-group.png' });
+      await modal.getByRole('button', { name: 'Confirm' }).click();
+      await button('Offer 2').waitFor();
+      await panel.getByText('No subjects in Group 2.').waitFor();
+      assert.ok(await button('Approve').isDisabled());
+      assert.deepEqual(await tabs.locator('button span').allTextContents(), ['1', '0', '1']);
+      const writes = state.bodies.filter(r => r.path.endsWith('/group-apply'));
+      assert.equal(writes.length, 1);
+      assert.deepEqual(writes[0].body.subjectIds, [103]);
+      assert.deepEqual(writes[0].body.pins, [{ subjectId: 103, group: 2 }]);
+      assert.deepEqual(writes[0].body.changes, [{ subjectId: 103, group: 2, expectedStatus: 'PENDING' }]);
+      assert.equal(state.decisions.get(103).group, 2);
+      assert.ok(!state.decisions.has(101) && !state.decisions.has(107));
+      await button('All groups').click();
+      assert.equal(await panel.getByLabel('Suggested group for SECJ1013').inputValue(), '1');
+      assert.equal(await panel.getByLabel('Suggested group for SECJ2203').inputValue(), '3');
+      await button('Approve').click();
+      const remaining = page.getByRole('dialog', { name: 'Approve 2 subjects?' });
+      await remaining.getByText('All groups', { exact: true }).waitFor();
+      await remaining.getByRole('button', { name: 'Confirm' }).click();
+      await button('Offer 0').waitFor();
+      assert.equal(state.decisions.get(101).group, 1);
+      assert.equal(state.decisions.get(107).group, 3);
+      assert.equal(state.decisionAudit.length, 16);
+      assert.equal(state.adviceHits, 1);
+    });
+    await check('Offer group tabs exclude other decisions and unassigned offers from All groups', async page => {
+      const state = await mock(page, { seed: 'run', phase: 'open' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      const button = name => panel.getByRole('button', { name, exact: true });
+      await button('Advise me').click();
+      await button('Add to draft — SECD2523').click();
+      await panel.getByLabel('Suggested group for SECJ1013').selectOption('remove');
+      await button('Recalculate').click();
+      await button('Approve').waitFor();
+      await button('Offer 2').click();
+      await button('Unassigned, 1 subject').click();
+      assert.ok(await button('Approve').isDisabled());
+      await button('All groups').click();
+      await button('Approve').click();
+      const modal = page.getByRole('dialog', { name: 'Approve 1 subject?' });
+      await modal.getByText('SCSJ1013', { exact: true }).waitFor();
+      await assertReadable(page, 'Offer approval on mobile');
+      assert.ok(await noOverflow(page));
+      await modal.getByRole('button', { name: 'Confirm' }).click();
+      await button('Offer 1').waitFor();
+      assert.deepEqual([...state.decisions.keys()], [103]);
+      await button('Add to draft — SECJ1013').waitFor();
+      await button('Needs a check 1').click();
+      assert.equal(await panel.getByLabel('Suggested group for SECD2523').inputValue(), '2');
+    }, 375);
+    await check('Offer group tabs reject a changed placement before submitting an approval', async page => {
+      const state = await mock(page, { seed: 'run', phase: 'open' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(base + forecastUrl); await forecastReady(page);
+      const panel = page.locator('.coordinator-advice');
+      const button = name => panel.getByRole('button', { name, exact: true });
+      await button('Advise me').click();
+      await button('Offer 2').click();
+      await button('Group 2, 1 subject').click();
+      await button('Approve').click();
+      state.decisions.set(103, { status: 'APPROVED', group: 3 });
+      await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click();
+      await page.getByText('Offerings changed. Run Advise me again.').waitFor();
+      assert.equal(state.bodies.filter(r => r.path.endsWith('/group-apply')).length, 0);
+      assert.equal(state.decisions.get(103).group, 3);
+      assert.equal(state.decisionAudit.length, 0);
+      assert.equal(await panel.locator('.ra-draft').count(), 0);
+    });
+    for (const earlierAction of ['approve Group 2', 'recalculate']) {
+      await check('Offer group tabs reject a new exception after ' + earlierAction, async page => {
+        const state = await mock(page, { seed: 'run', phase: 'open' });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.goto(base + forecastUrl); await forecastReady(page);
+        const panel = page.locator('.coordinator-advice');
+        const button = name => panel.getByRole('button', { name, exact: true });
+        const confirm = page.getByRole('dialog').getByRole('button', { name: 'Confirm' });
+        await button('Advise me').click();
+        await button('Offer 2').click();
+        // The original advice still says Offer, but SECJ1013 now needs an exception.
+        state.exception = true;
+        if (earlierAction === 'approve Group 2') {
+          await button('Group 2, 1 subject').click();
+          await button('Approve').click();
+          await confirm.click();
+          await page.getByRole('dialog').waitFor({ state: 'detached' });
+          assert.equal(state.decisions.get(103).group, 2);
+          await button('Group 1, 1 subject').click();
+        } else {
+          await panel.getByLabel('Suggested group for SECJ1013').selectOption('3');
+          await button('Recalculate').click();
+        }
+        await button('Approve').click();
+        await confirm.click();
+        await page.getByText('Offerings changed. Run Advise me again.').waitFor();
+        assert.ok(!state.decisions.has(101));
+        assert.equal(state.bodies.filter(r => r.path.endsWith('/group-apply')).length, earlierAction === 'recalculate' ? 0 : 1);
+      });
+    }
     await check('Offer group tabs include all pages on phones and leave other decisions alone', async page => {
       const state = await mock(page, { smartExample: true, phase: 'open' });
       // Bring ten fictional scheduled subjects back into the pending forecast.
@@ -707,6 +829,7 @@ else {
       assert.equal(await panel.locator('.ra-more').count(), 0);
       await tabs.locator('[data-offering-group="2"]').click();
       assert.equal(await panel.locator('.ra-list li').count(), 4);
+      assert.equal(await panel.locator('.ra-classes').count(), 0);
       assert.ok(await noOverflow(page));
       await assertReadable(page, 'Offer groups mobile');
       await panel.screenshot({ path: shots + 'offer-groups-mobile.png', animations: 'disabled', style: '.admin-topbar { visibility: hidden }' });
@@ -735,7 +858,7 @@ else {
       state.decisions.set(104, { status: 'APPROVED', group: 1 });
       await panel.getByRole('button', { name: 'Recalculate' }).click();
       await pending.waitFor({ state: 'detached' });
-      await panel.getByRole('button', { name: 'Review groups' }).click();
+      await panel.getByRole('button', { name: 'Approve', exact: true }).click();
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
       await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
       await modal.waitFor({ state: 'detached' });
@@ -754,7 +877,7 @@ else {
       await page.getByLabel('Search subjects', { exact: true }).fill('TEST310');
       await panel.getByRole('button', { name: 'Advise me' }).click();
       for (const cancel of [true, false]) {
-        await panel.getByRole('button', { name: 'Review groups' }).click();
+        await panel.getByRole('button', { name: 'Approve', exact: true }).click();
         await action('Back').click();
         await modal.getByRole('checkbox', { name: /SECJ1013/ }).uncheck();
         await action('Select recommended').click();
@@ -790,7 +913,7 @@ else {
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.goto(base + forecastUrl); await forecastReady(page);
       await page.getByRole('button', { name: 'Advise me' }).click();
-      const trigger = page.getByRole('button', { name: 'Review groups' });
+      const trigger = page.locator('.coordinator-advice').getByRole('button', { name: 'Approve', exact: true });
       await trigger.click();
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
       await modal.getByRole('button', { name: 'Back', exact: true }).click();
@@ -1134,7 +1257,7 @@ else {
       await page.keyboard.press('Escape');
       await first.getByLabel('Suggested group for SECJ1013').selectOption('2');
       await panel.getByRole('button', { name: 'Recalculate' }).click();
-      await panel.getByRole('button', { name: 'Review groups' }).waitFor();
+      await panel.getByRole('button', { name: 'Approve', exact: true }).waitFor();
       await why.click();
       await dialog.getByText('Group reason').waitFor();
       await dialog.getByText(/You pinned/).waitFor();
@@ -1186,7 +1309,7 @@ else {
       await panel.getByRole('button', { name: 'Advise me' }).click();
       await panel.getByLabel('Suggested group for SCSJ1013').waitFor();
       assert.deepEqual(await panel.locator('.ra-list li').evaluateAll(items => items.map(el => el.dataset.subject)), ['SCSJ1013']);
-      await panel.getByRole('button', { name: 'Review groups' }).click();
+      await panel.getByRole('button', { name: 'Approve', exact: true }).click();
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
       await modal.getByText(/1 missing group/).waitFor();
       await modal.getByRole('button', { name: 'Apply groups' }).click();

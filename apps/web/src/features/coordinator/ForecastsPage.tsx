@@ -600,7 +600,12 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
     }
     return 'saved';
   }
-  const refresh = () => { groups.reset(); studentCache.current.clear(); pickerCache.current.clear(); requestCache.current.clear(); void forecast.reload(); void decisions.reload(); void audit.refresh(); };
+  const reloadTables = async () => {
+    studentCache.current.clear(); pickerCache.current.clear(); requestCache.current.clear();
+    await Promise.all([forecast.reload(), decisions.reload(), audit.refresh()]);
+  };
+  const refresh = () => { groups.reset(); void reloadTables(); };
+  const approval = groups.approval;
 
   // The server forecasts the next Normal semester at the time of the read; decisions use the semester the page opened with.
   const shifted = live !== undefined && live !== null && live.targetSemesterId !== scope.targetSemesterId;
@@ -637,6 +642,27 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
       </Panel>
     </section>
     <AuditTable audit={audit}/>
+    {approval && set?.editable && <ActionDialog title={`Approve ${plural(approval.changes.length, 'subject')}?`}
+      reasonLabel={null} confirmLabel="Confirm" onCancel={() => groups.setApproval(undefined)}
+      description={<>
+        <strong>{approval.label}</strong> · {scope.programmeLabel} · {scope.centreLabel}
+        <p>{approval.changes.map(c => c.subjectCode).join(', ')}</p>
+      </>}
+      onSubmit={async () => {
+        try {
+          if (await groups.confirmApproval()) {
+            // Keep the confirmation busy until the counts and audit reflect this batch.
+            await reloadTables();
+            groups.setApproval(undefined);
+            notify(plural(approval.changes.length, 'subject') + ' approved.', 'success');
+          }
+        } catch (error) {
+          await reloadTables();
+          groups.reset();
+          notify(error instanceof CoordinatorApiError && error.code === 'DECISION_STALE'
+            ? 'Offerings changed. Run Advise me again.' : 'Approval could not be confirmed. Check the refreshed offerings.', 'warning');
+        }
+      }}/>}
     {confirming?.kind === 'withdraw' && <ActionDialog title={`Withdraw ${confirming.row.subjectCode}?`} confirmLabel="Withdraw" danger reasonLabel={null}
       description={`${plural(confirming.picks, 'student')} registered it. They will see a note.`} onCancel={() => setConfirming(null)}
       onSubmit={async () => { const { row, status } = confirming; setConfirming(null); await decide(row, status, null); }}/>}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import type { Recommendation } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
-import { classesText, warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
+import { warnings } from '../../../../../packages/shared/src/forecasting/rule-advice/copy';
 import type { GroupSelection } from './useGroupSuggestions';
 import type { SubjectRow } from './ForecastsPage';
 
@@ -11,21 +11,16 @@ export function draftGroup(draft: GroupSelection, id: number) {
   return draft.pins.find(p => p.subjectId === id)?.group ?? draft.data.changes.find(c => c.subjectId === id)?.group;
 }
 
-function compactSizes(sizes: number[]) {
-  const counts = new Map<number, number>();
-  for (const size of sizes) counts.set(size, (counts.get(size) ?? 0) + 1);
-  return [...counts].map(([size, count]) => count + ' × ' + size).join(' + ') || '—';
-}
-
 const groupLabel = (number: number) => number ? 'Group ' + number : 'Unassigned';
 
-export function OfferGroups({ subjects, draft, byId, inspectingId, renderSubject, renderActions }: {
+export function OfferGroups({ subjects, draft, byId, inspectingId, renderSubject, renderActions, renderFooter }: {
   subjects: Recommendation[];
   draft: GroupSelection;
   byId: ReadonlyMap<number, SubjectRow>;
   inspectingId?: number;
   renderSubject: (s: Recommendation, details: ReactNode) => ReactNode;
   renderActions: (s: Recommendation) => ReactNode;
+  renderFooter: (subjects: Recommendation[], label: string) => ReactNode;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -72,7 +67,7 @@ export function OfferGroups({ subjects, draft, byId, inspectingId, renderSubject
     </TableToolbar>
     <span className="ra-sr" role="status">{active?.rows.length ?? subjects.length} subjects</span>
     {active && !active.rows.length ? <p role="status">No subjects in {groupLabel(active.number)}.</p> :
-      <div className="ra-offer-head" aria-hidden="true"><span>Subject</span><span>Eligible</span><span>Classes</span><span>Group</span></div>}
+      <div className="ra-offer-head" aria-hidden="true"><span>Subject</span><span>Eligible</span><span>Group</span></div>}
     {visible.map(({ number, rows }) => <section key={number}>
       {!active && <h3 data-offering-group={number}>{groupLabel(number)}</h3>}
       <ul className="ra-list">{rows.map(s => {
@@ -84,11 +79,11 @@ export function OfferGroups({ subjects, draft, byId, inspectingId, renderSubject
             {flags.map(w => <span className="ra-caution" key={w.id}>{w.text}</span>)}
           </>)}
           <div className="ra-eligible">{s.facts.eligible}<span> eligible</span></div>
-          <div className="ra-classes"><span aria-hidden="true">{compactSizes(s.classSizes)}</span>
-            <span className="ra-sr">{classesText(s.classSizes)}</span></div>
           {renderActions(s)}
         </li>;
       })}</ul>
     </section>)}
+    {renderFooter(visible.filter(section => section.number > 0).flatMap(section => section.rows),
+      active ? groupLabel(active.number) : 'All groups')}
   </div>;
 }

@@ -193,25 +193,35 @@ export function RuleResults({ data: source, rows, editable, onPick, decide, grou
         label={'Why ' + labels[s.decision] + ' for ' + s.subjectCode} onClick={() => setCurrent(s)}/>
     </div>;
   };
-  const draftBar = draft && draft.data.choices.length > 0 && <div className="ra-draft">
-      <span role="status">{draft.ids.length} in draft{draft.dirty ? ' · Recalculate to update suggestions' : offerDraft ? '' : ' · All forecast pages'}</span>
+  const draftBar = (subjects: Recommendation[], label: string) => {
+    if (!draft || !draft.data.choices.length) return null;
+    const wholeDraft = filter === 'ALL';
+    const changes = subjects.flatMap(({ subjectId, subjectCode, decision }) => {
+      const change = draft.data.changes.find(c => c.subjectId === subjectId);
+      return change && draft.ids.includes(subjectId) ? [{ ...change, subjectCode, decision }] : [];
+    });
+    const recalculate = draft.dirty || (wholeDraft && draft.partial && draft.ids.length > 0);
+    const count = wholeDraft || recalculate ? draft.ids.length : changes.length;
+    const approve = () => wholeDraft ? groups.review() : groups.setApproval({ label, changes });
+    return <div className="ra-draft">
+      <span role="status">{count} in draft{recalculate ? ' · Recalculate to update suggestions' : wholeDraft ? ' · All forecast pages' : ' · ' + label}</span>
       {draft.ids.length >= 128 && <span>Up to 128 subjects per batch.</span>}
       {groups.error && <span role="alert">{groups.error}</span>}
       <button type="button" className="ra-table" disabled={saving} onClick={groups.discard}>Cancel</button>
-      <button type="button" className="admin-primary" disabled={disabled || !draft.ids.length}
-        aria-haspopup={draft.dirty ? undefined : 'dialog'} onClick={draft.dirty ? () => void groups.calculate() : groups.review}>
-        {groups.pending ? 'Calculating…' : draft.dirty ? 'Recalculate' : 'Review groups'}
+      <button type="button" className="admin-primary" disabled={disabled || !count}
+        aria-haspopup={recalculate ? undefined : 'dialog'} onClick={recalculate ? () => void groups.calculate() : approve}>
+        {groups.pending ? 'Calculating…' : recalculate ? 'Recalculate' : 'Approve'}
       </button>
     </div>;
+  };
   return <div className="ra-results" ref={list}>
     <TableToolbar label="Advice filters"><SegmentedFilter label="Show advice" options={options} value={filter}
       onChange={value => { setFilter(value); setAll(false); }}/></TableToolbar>
-    {offerDraft ? <>
+    {offerDraft ?
       <OfferGroups subjects={matching} draft={offerDraft} byId={byId} inspectingId={current?.subjectId}
-        renderSubject={renderSubject} renderActions={renderActions}/>
-      {draftBar}
-    </> : <>
-    {draftBar}
+        renderSubject={renderSubject} renderActions={renderActions} renderFooter={draftBar}/>
+    : <>
+    {draftBar(matching, filter === 'ALL' ? 'All' : labels[filter as Decision])}
     {editable && data.groups && !draft && <p role="status">Run Advise me again for updated group suggestions.</p>}
     <span className="ra-sr" role="status">{matching.length} subjects</span>
     {!matching.length && <p>No subjects here.</p>}

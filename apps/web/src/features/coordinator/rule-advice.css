@@ -77,27 +77,23 @@
 .admin-shell .ra-offers :focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
 .admin-shell .ra-offers h3 { margin: 0; }
 .ra-offer-head, .ra-offers .ra-list li {
-  display: grid; grid-template-columns: minmax(0,1fr) 68px 100px 170px; gap: 8px; align-items: center; padding: 8px 4px;
+  display: grid; grid-template-columns: minmax(0,1fr) 88px 170px; gap: 8px; align-items: center; padding: 8px 4px;
 }
 .ra-offer-head { padding-block: 10px; color: var(--color-muted-text); font-size: var(--font-size-table-head); font-weight: 600; }
 .ra-offer-head :last-child { padding-right: 54px; }
-.ra-offer-head :not(:first-child), .ra-eligible, .ra-classes { text-align: center; }
+.ra-offer-head :not(:first-child), .ra-eligible { text-align: center; }
 .ra-eligible { font-weight: 650; }
 .ra-eligible span { position: absolute; clip-path: inset(50%); }
-.ra-classes { color: var(--color-muted-text); text-wrap: balance; }
 .ra-subject :is(.ra-graduating,.ra-caution) { display: inline-block; margin-left: 8px; color: #096352; }
 .ra-subject .ra-caution { color: #934600; }
 .ra-offers .ra-actions { justify-content: space-between; }
 .ra-offers .ra-actions > :only-child { margin-left: auto; }
-.ra-offers + .ra-draft { margin-top: 0; padding: 12px 0 0; border-radius: 0; border-top: 1px solid var(--color-outline); background: transparent; }
+.ra-offers .ra-draft { margin-top: 0; padding: 12px 0 0; border-radius: 0; border-top: 1px solid var(--color-outline); background: transparent; }
 @container (max-width: 625px) {
   .ra-offer-head { display: none; }
-  .ra-offers .ra-list li { grid-template-columns: auto minmax(0,1fr); gap: 4px 8px; padding: 10px 2px; }
-  .ra-offers .ra-subject, .ra-offers .ra-actions { grid-column: 1 / -1; }
-  .ra-offers .ra-actions { margin-top: 4px; }
+  .ra-offers .ra-list li { grid-template-columns: minmax(0,1fr) auto; gap: 6px 8px; padding: 10px 2px; }
+  .ra-offers .ra-actions { grid-column: 1 / -1; }
   .ra-eligible span { position: static; clip-path: none; }
-  .ra-classes { text-align: left; }
-  .ra-classes::before { content: "· "; }
   .admin-shell .ra-offers h3 { margin-top: 8px; }
 }
 @container (max-width: 360px) {
