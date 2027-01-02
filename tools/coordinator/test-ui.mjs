@@ -554,7 +554,8 @@ else {
       const response = page.waitForResponse(r => r.url().includes('/forecast-live/advice'));
       await panel.getByRole('button', { name: 'Advise me' }).click();
       await (await response).finished();
-      assert.ok(await page.getByRole('button', { name: 'Smart groups', exact: true }).isDisabled());
+      assert.equal(await page.getByRole('button', { name: 'Smart groups', exact: true }).count(), 0);
+      assert.equal(await panel.getByRole('button', { name: 'Review groups' }).count(), 0);
       await page.getByRole('button', { name: 'Refresh', exact: true }).click();
       await page.clock.fastForward(2000);
       await panel.getByRole('button', { name: 'Advise me' }).waitFor();
@@ -571,26 +572,27 @@ else {
       await button('Advise me').click();
       const pick = panel.getByLabel('Suggested group for SCSJ1013');
       await pick.waitFor();
-      await button('Include SECD2523').waitFor();
+      assert.equal(await button('Add to draft — SECD2523').innerText(), 'Add to draft');
       await panel.locator('[data-subject="SECD2523"] [data-why]').click();
       assert.equal(await page.locator('.ra-trace .ra-hit .ra-marker').count(), 1);
       await page.keyboard.press('Escape');
-      await button('Include SECJ1013').waitFor();
-      assert.equal(await button('Include SECJ1023').count(), 0);
+      await button('Add to draft — SECJ1013').waitFor();
+      assert.equal(await button('Add to draft — SECJ1023').count(), 0);
       assert.equal(state.groupHits ?? 0, 0);
       await pick.selectOption('remove');
-      await button('Include SCSJ1013').click();
+      await button('Add to draft — SCSJ1013').click();
       await pick.selectOption('3');
       await button('Unpin SCSJ1013').click();
       await pick.selectOption('2');
-      await button('Include SECJ1013').click();
+      await button('Add to draft — SECJ1013').click();
       await button('Exception 1').click();
       await button('Recalculate').click();
       await button('Review groups').waitFor();
       await button('All 4').click();
       assert.equal(await pick.inputValue(), '2');
-      assert.equal(await button('Include SECJ1023').count(), 0);
-      await page.getByRole('button', { name: 'Smart groups', exact: true }).click();
+      assert.equal(await button('Add to draft — SECJ1023').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Smart groups', exact: true }).count(), 0);
+      await button('Review groups').click();
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
       await modal.getByText(/2 new approvals/).waitFor();
       assert.equal(await modal.getByLabel('Group for SCSJ1013').inputValue(), '2');
@@ -621,7 +623,7 @@ else {
       const panel = page.locator('.coordinator-advice');
       await panel.getByRole('button', { name: 'Advise me' }).click();
       const pending = panel.locator('[data-subject="SECD2523"]');
-      await pending.getByRole('button', { name: 'Include SECD2523' }).waitFor();
+      await pending.getByRole('button', { name: 'Add to draft — SECD2523' }).waitFor();
       await panel.getByLabel('Suggested group for SCSJ1013').selectOption('3');
       state.decisions.set(104, { status: 'APPROVED', group: 1 });
       await panel.getByRole('button', { name: 'Recalculate' }).click();
@@ -638,12 +640,16 @@ else {
     await check('Smart groups across pages, cancel, pin, stale retry and one batch save', async page => {
       const state = await mock(page, { smartExample: true, phase: 'open', smartStale: true });
       await page.goto(base + forecastUrl); await forecastReady(page);
-      const action = name => page.getByRole('button', { name, exact: true });
+      const panel = page.locator('.coordinator-advice');
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
+      const action = name => modal.getByRole('button', { name, exact: true });
       assert.equal(await reviewed(page), 13);
       await page.getByLabel('Search subjects', { exact: true }).fill('TEST310');
+      await panel.getByRole('button', { name: 'Advise me' }).click();
       for (const cancel of [true, false]) {
-        await action('Smart groups').click();
+        await panel.getByRole('button', { name: 'Review groups' }).click();
+        await action('Back').click();
+        await modal.getByRole('checkbox', { name: /SECJ1013/ }).uncheck();
         await action('Select recommended').click();
         await action('Preview groups').click();
         await modal.getByText('3 new approvals · 16 of 36 reviewed · 20 pending').waitFor();
@@ -656,7 +662,7 @@ else {
           assert.equal(await reviewed(page), 13);
           continue;
         }
-        await modal.getByRole('combobox').first().selectOption('3');
+        await modal.getByLabel('Group for SECJ1013', { exact: true }).selectOption('3');
         assert.equal(await action('Approve & apply').count(), 0);
         await action('Recalculate').click();
         await action('Approve & apply').click();
@@ -676,10 +682,13 @@ else {
       state.decisions.set(101, { status: 'APPROVED', group: null });
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.goto(base + forecastUrl); await forecastReady(page);
-      const trigger = page.getByRole('button', { name: 'Smart groups' });
+      await page.getByRole('button', { name: 'Advise me' }).click();
+      const trigger = page.getByRole('button', { name: 'Review groups' });
       await trigger.click();
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
+      await modal.getByRole('button', { name: 'Back', exact: true }).click();
       await modal.getByText('Needs a group').waitFor();
+      await modal.getByRole('checkbox', { name: /SCSJ1013/ }).uncheck();
       assert.equal(await modal.getByText(/SECJ3032/).count(), 0);
       await modal.screenshot({ path: shots + 'smart-choose-mobile.png' });
       await modal.getByText('Preview groups').click();
@@ -689,6 +698,8 @@ else {
       await page.keyboard.press('Escape');
       assert.ok(await trigger.evaluate(el => el === document.activeElement));
       await trigger.click();
+      await modal.getByRole('button', { name: 'Back', exact: true }).click();
+      await modal.getByRole('checkbox', { name: /SCSJ1013/ }).uncheck();
       await modal.getByText('Preview groups').click();
       await modal.getByText('Apply groups').click();
       await modal.waitFor({ state: 'hidden' });
@@ -1011,7 +1022,7 @@ else {
       await page.keyboard.press('Escape');
       assert.ok(await why.evaluate(el => el === document.activeElement));
       await why.click();
-      await dialog.getByRole('button', { name: 'Include SECJ1013' }).click();
+      await dialog.getByRole('button', { name: 'Add to draft — SECJ1013' }).click();
       await page.keyboard.press('Escape');
       await first.getByLabel('Suggested group for SECJ1013').selectOption('2');
       await panel.getByRole('button', { name: 'Recalculate' }).click();

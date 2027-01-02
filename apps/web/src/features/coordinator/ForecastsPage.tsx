@@ -623,8 +623,6 @@ function Forecast({ client, scope, scopeFields }: { client: CoordinatorClient; s
                 onClick={() => { close?.(); void request(row, 'REMOVED'); }}>Don’t offer</button>}/> : null}/>
       <div className="admin-card-title"><div><h2 id="coordinator-subjects-heading">Demand forecast</h2></div>
         <div className="sg-tools">
-          {rows && set?.editable && <button type="button" aria-haspopup="dialog" disabled={saving !== null || groups.pending || groups.advising}
-            onClick={groups.review}>Smart groups</button>}
           <IconButton icon="refresh" label="Refresh" onClick={refresh}/>
         </div>
       </div>

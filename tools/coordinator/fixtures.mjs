@@ -138,7 +138,8 @@ function makeRun(state, id, importBatchId) {
   if (state.smartExample) run.subjects.push(subject(107, 'SECJ2203', 'Software Engineering', 'LECTURE', 20, 0, [], 0, [], { subjectCategory: 'Elective E1' }));
   if (state.smartExample) for (let i = 0; i < 31; i++) {
     const [code, name, , , subjectCategory, hasScheduledClass] = decisionCatalogue.get(300+i);
-    run.subjects.push(subject(300+i, code, name, 'LECTURE', 20, 0, [], 0, [], { subjectCategory, hasScheduledClass }));
+    // Keep pending filler subjects below the offer threshold so only three subjects are recommended.
+    run.subjects.push(subject(300+i, code, name, 'LECTURE', i < 12 ? 20 : 10, 0, [], 0, [], { subjectCategory, hasScheduledClass }));
   }
   if (state.manySubjects) { run.subjects.unshift(...Array.from({ length: 21 }, (_, i) => subject(200 + i, `FILL${String(1001 + i)}`, `Advanced filler ${String(i + 1).padStart(2, '0')}`, 'LECTURE', 20, 0, [], 0, [section(100 + i, 1, 20, lec, 'APPROVED')]))); run.nextSection = 300; }
   return run;
@@ -412,10 +413,7 @@ function groupFixture(state, selected, pins, advice) {
     return { ...s, isCore: s.subjectCategory === 'Core', status: d?.status ?? 'PENDING', effectiveGroup: d?.group ?? null };
   });
   const choices = rows.filter(r => !r.effectiveGroup && r.status !== 'REMOVED' && r.hasScheduledClass !== false)
-    .map(r => ({ ...r, decision: [101, 103, 107].includes(r.subjectId) ? 'OFFER' : 'CHECK', eligible: r.supportedEligibleCount }));
-  if (advice) {
-    for (const c of choices) c.decision = advice.subjects.find(s => s.subjectId === c.subjectId)?.decision ?? 'DO_NOT_OFFER';
-  }
+    .map(r => ({ ...r, decision: advice.subjects.find(s => s.subjectId === r.subjectId)?.decision ?? 'DO_NOT_OFFER', eligible: r.supportedEligibleCount }));
   const allowed = choices.filter(c => c.decision !== 'DO_NOT_OFFER');
   const subjectIds = selected ?? allowed.filter(c => c.decision === 'OFFER').map(c => c.subjectId);
   return { rows, choices: allowed, maxGroups: 3, hasOverlapData: true, revision: 'preview', locked: rows
@@ -434,7 +432,7 @@ function handleDecisions(state, route, method, url, headers, text) {
       return ok({ applied: changes.length });
     }
     if (state.smartRefreshError) { state.smartRefreshError = false; return failure(503, 'UNAVAILABLE', 'Try again'); }
-    return ok(groupFixture(state, subjectIds, pins, state.smartExample ? undefined : adviceOf(state)));
+    return ok(groupFixture(state, subjectIds, pins, adviceOf(state)));
   }
   const match = /^offering-decisions(?:\/(audit|students)|\/(\d+)\/(pickers|requests|request-reply|move-impact))?$/.exec(route);
   if (!match) return null;

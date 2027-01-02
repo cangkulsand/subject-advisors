@@ -94,7 +94,7 @@ function DraftGroup({ subject, groups, disabled }: { subject: Recommendation; gr
   const { subjectId: id, subjectCode: code } = subject;
   const draft = groups.selection!;
   if (!draft.ids.includes(id)) return <button type="button" className="ra-table" disabled={disabled || draft.ids.length >= 128}
-    aria-label={'Include ' + code} onClick={() => groups.edit(id, 'include')}>Include</button>;
+    aria-label={'Add to draft — ' + code} onClick={() => groups.edit(id, 'include')}>Add to draft</button>;
   const pin = draft.pins.find(p => p.subjectId === id);
   const value = pin?.group ?? draft.data.changes.find(c => c.subjectId === id)?.group;
   return <div className="ra-placement">
