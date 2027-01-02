@@ -60,7 +60,9 @@ export function createForecastingRepository(query: ForecastingQuery, transaction
       const [programme, curricula, subjects, prerequisites, codes, semesters] = await Promise.all([
         query('SELECT programme_id FROM public.programme WHERE programme_id=$1', [programmeId]),
         query('SELECT curriculum_id, curriculum_version, effective_year, status FROM public.curriculum WHERE programme_id=$1 ORDER BY curriculum_id', [programmeId]),
-        query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, cs.subject_category, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast, s.has_scheduled_class
+        query(`SELECT cs.curriculum_subject_id, cs.curriculum_id, cs.subject_category, s.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.include_in_offering_forecast, s.has_scheduled_class,
+          EXISTS (SELECT 1 FROM public.subject_semester_rule r WHERE r.curriculum_subject_id=cs.curriculum_subject_id)
+            AND NOT EXISTS (SELECT 1 FROM public.subject_semester_rule r WHERE r.curriculum_subject_id=cs.curriculum_subject_id AND r.semester_type='NORMAL') AS outside_normal_scope
           FROM public.curriculum_subject cs JOIN public.curriculum c ON c.curriculum_id=cs.curriculum_id JOIN public.subject s ON s.subject_id=cs.subject_id
           WHERE c.programme_id=$1 ORDER BY cs.curriculum_id, s.subject_code`, [programmeId]),
         query(`SELECT p.prerequisite_id, p.curriculum_subject_id, p.required_curriculum_subject_id, p.requirement_type
@@ -79,6 +81,7 @@ export function createForecastingRepository(query: ForecastingQuery, transaction
           subjectCategory: row.subject_category == null ? null : text(row.subject_category),
           includeInOfferingForecast: row.include_in_offering_forecast === true,
           hasScheduledClass: row.has_scheduled_class !== false,
+          ...(row.outside_normal_scope === true ? { outsideNormalScope: true } : {}),
         });
         byCurriculum.set(integer(row.curriculum_id), list);
       }

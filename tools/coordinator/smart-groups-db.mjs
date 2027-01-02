@@ -73,4 +73,5 @@ export async function checkSmartGroups(db, connect) {
   assert.equal(audit.find(r => r.subjectId === 7701).beforeGroup, 4);
   assert.deepEqual((await repo.get(scope)).map(r => r.group), [2, 1]);
   console.log('PASS Smart groups registration race, atomic rollback, lowered limit, audit and replay');
+  return repo;
 }

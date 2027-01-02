@@ -34,6 +34,9 @@ const subject = `nullif(current_setting('p001s2.subject_id',true),'')::integer`;
 export function databaseError(error: unknown): never {
   if (error instanceof P001Error) throw error;
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : '';
+  if (code === '23514' && error instanceof Error && error.message.includes('PROJECT_HAS_REGISTRATIONS')) {
+    throw new P001Error(409,'CURRICULUM_CONFLICT','Students have selected this subject. Review their registrations before changing its availability.');
+  }
   if (code === '23505') throw new P001Error(409,'DUPLICATE_CURRICULUM_DATA','This subject code, mapping or relationship already exists.');
   if (code === '23503') throw new P001Error(409,'REFERENCE_CONFLICT','A selected subject is unavailable or still referenced. Reload the curriculum.');
   if (code === '23502') throw new P001Error(400,'INVALID_PREREQUISITE','A selected prerequisite no longer matches a subject in this curriculum. Reload and select it again.');

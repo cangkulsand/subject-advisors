@@ -85,8 +85,7 @@ describe('coordinator offering advice', () => {
   });
   it('distinguishes no scheduled class from a missing size rule', () => {
     expect(run(subject(1), [])).toMatchObject({ decidedBy: 'R4', classSizes: [] });
-    expect(run(subject(1,1,0,{ hasScheduledClass: false }), [])).toMatchObject({ decidedBy: 'R6', level: 2, classSizes: [], warnings: [] });
-    expect(run(subject(0,0,1,{ hasScheduledClass: false }), []).decidedBy).toBe('R5');
+    expect(rank([subject(1,1,0,{ hasScheduledClass: false }), subject(0,0,1,{ hasScheduledClass: false })], [], 1, 'NORMAL').subjects).toEqual([]);
   });
   it('applies the half-minimum boundary and only counts mandatory unlocks within a version', () => {
     const core = (n: number) => subject(n,0,0,{ subjectCategory: 'Core' });

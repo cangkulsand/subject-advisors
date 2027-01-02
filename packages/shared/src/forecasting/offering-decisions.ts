@@ -14,10 +14,11 @@ export interface OfferingDecision {
   creditHours: number;
   classType: ClassType;
   status: 'APPROVED' | 'REMOVED';
-  /** Coordinator-assigned timetable group (1..9, 'NONE', or null for Not set / REMOVED; S4-P004-027). */
+  /** Numbered timetable group, 'NONE' for automatic offerings, or null for Not set / REMOVED. */
   group?: OfferingGroup;
   subjectCategory?: string | null;
   hasScheduledClass?: boolean;
+  outsideNormalScope?: boolean;
   decidedBy: string;
   decidedAt: string;
 }
@@ -35,7 +36,7 @@ export interface OfferingDecisionSet {
   /** Students who asked for each subject to be offered in this scope (S4-P004-004); subjects nobody asked for are absent. */
   requestCounts: SubjectRequestCount[];
 }
-export interface SubjectRequestCount { subjectId: Int32Id; subjectCode: string; subjectName: string; creditHours: number; classType: ClassType; subjectCategory?: string | null; hasScheduledClass?: boolean; requestCount: number }
+export interface SubjectRequestCount { subjectId: Int32Id; subjectCode: string; subjectName: string; creditHours: number; classType: ClassType; subjectCategory?: string | null; hasScheduledClass?: boolean; outsideNormalScope?: boolean; requestCount: number }
 /** One subject's requests in a scope, highest priority first, and the coordinator's decline if any (S4-P004-004). */
 export interface SubjectRequestList {
   scope: ForecastScope;
@@ -55,7 +56,7 @@ export interface DecideOfferingRequest {
   status: OfferingDecisionStatus;
   /** The status the caller last saw; a different current status is a stale change (409 DECISION_STALE). */
   expectedStatus: OfferingDecisionStatus;
-  /** APPROVED requires 1..maxSubjects for scheduled classes and 'NONE' only for hasScheduledClass=false. Otherwise null/omitted. */
+  /** Manual approval requires 1..maxSubjects for scheduled classes. Automatic offerings are read-only. */
   group?: OfferingGroup;
   /** The group the caller last saw when expectedStatus is APPROVED; guards concurrent moves (409 DECISION_STALE). */
   expectedGroup?: OfferingGroup;

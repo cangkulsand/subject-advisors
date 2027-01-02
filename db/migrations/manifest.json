@@ -112,6 +112,11 @@
       "version": "0021",
       "file": "0021_no_class_subjects.sql",
       "description": "Flag subjects with no scheduled weekend class (subject.has_scheduled_class) so Project and Industrial Training subjects can only be approved as No group"
+    },
+    {
+      "version": "0022",
+      "file": "0022_automatic_projects.sql",
+      "description": "Automatically offer subjects without scheduled classes in assigned next Normal semester scopes"
     }
   ],
   "historicalExcluded": [

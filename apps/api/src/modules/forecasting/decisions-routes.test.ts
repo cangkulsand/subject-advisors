@@ -560,7 +560,18 @@ describe('offering groups, move impact, clash flags and stale moves (S4-P004-027
 });
 
 describe('no-class subject group lock (S4-P004-028)', () => {
-  it('rejects numbered groups for a subject with hasScheduledClass=false while allowing NONE, REMOVED, and PENDING', async () => {
+  it('rejects Short-only decisions and moves but accepts a shared subject with a Normal version', async () => {
+    const { deps, fake } = fixture();
+    const onlyShort = { ...subjects[0]!, outsideNormalScope: true };
+    vi.mocked(deps.repository.catalogue).mockResolvedValue(makeCatalogue([onlyShort]));
+    expect((await decide(deps, A, 'APPROVED', 'PENDING')).status).toBe(400);
+    expect((await get(deps, `offering-decisions/${A}/move-impact?${QUERY}&group=2`)).status).toBe(400);
+    expect(fake.audit).toEqual([]);
+    vi.mocked(deps.repository.catalogue).mockResolvedValue(makeCatalogue([onlyShort, subjects[0]!]));
+    expect((await decide(deps, A, 'APPROVED', 'PENDING')).status).toBe(200);
+  });
+
+  it('rejects all manual decisions for automatically managed subjects', async () => {
     const { deps, fake } = fixture({ includeNoClass: true });
     for (const group of [1, 2, 3]) {
       const rejected = await decide(deps, P, 'APPROVED', 'PENDING', { group });
@@ -569,16 +580,13 @@ describe('no-class subject group lock (S4-P004-028)', () => {
     }
     expect(fake.audit).toEqual([]);
 
-    const approved = await decide(deps, P, 'APPROVED', 'PENDING', { group: 'NONE' });
-    expect(approved.status).toBe(200);
-    expect(await readData<DecideOfferingResult>(approved)).toMatchObject({ subjectId: P, afterStatus: 'APPROVED', afterGroup: 'NONE' });
-
-    const removed = await decide(deps, P, 'REMOVED', 'APPROVED', { expectedGroup: 'NONE' });
-    expect(removed.status).toBe(200);
-    expect((await decide(deps, P, 'PENDING', 'REMOVED')).status).toBe(200);
+    expect((await decide(deps, P, 'APPROVED', 'PENDING', { group: 'NONE' })).status).toBe(400);
+    expect((await decide(deps, P, 'REMOVED', 'APPROVED', { expectedGroup: 'NONE' })).status).toBe(400);
+    expect((await decide(deps, P, 'PENDING', 'REMOVED')).status).toBe(400);
+    expect(fake.audit).toEqual([]);
   });
 
-  it('allows moving a legacy numbered no-class approval to NONE, but rejects moving it to another numbered group', async () => {
+  it('preserves legacy conflicts for review and rejects manual moves', async () => {
     const { deps, fake } = fixture({ includeNoClass: true });
     fake.decisions.set('5:1:2|' + P, {
       subjectId: P, subjectCode: 'SECJ3032', subjectName: 'Subject SECJ3032', creditHours: 3, classType: 'LECTURE', subjectCategory: 'Core',
@@ -592,11 +600,11 @@ describe('no-class subject group lock (S4-P004-028)', () => {
     expect(blockedImpact.status).toBe(400);
     expect(await errorCode(blockedImpact)).toBe('INVALID_REQUEST');
 
-    const allowedImpact = await get(deps, `offering-decisions/${P}/move-impact?${QUERY}&group=NONE`);
-    expect(allowedImpact.status).toBe(200);
+    const noClassImpact = await get(deps, `offering-decisions/${P}/move-impact?${QUERY}&group=NONE`);
+    expect(noClassImpact.status).toBe(400);
 
     const fixed = await decide(deps, P, 'APPROVED', 'APPROVED', { expectedGroup: 1, group: 'NONE' });
-    expect(fixed.status).toBe(200);
-    expect(await readData<DecideOfferingResult>(fixed)).toMatchObject({ beforeGroup: 1, afterGroup: 'NONE' });
+    expect(fixed.status).toBe(400);
+    expect(fake.audit).toEqual([]);
   });
 });

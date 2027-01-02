@@ -116,8 +116,8 @@ function remainingAdvice(source: RuleAdvice, saved: ReadonlyMap<number, SavedDec
   const counts: RuleAdvice['counts'] = { OFFER: 0, OFFER_EXCEPTION: 0, CHECK: 0, DO_NOT_OFFER: 0 };
   const subjects = source.subjects.filter(s => {
     const row = saved.get(s.subjectId);
-    if (row?.status === 'REMOVED') return false;
-    if (row?.status === 'APPROVED' && (!s.facts.scheduled || typeof row.effectiveGroup === 'number')) return false;
+    if (!s.facts.scheduled || row?.status === 'REMOVED') return false;
+    if (row?.status === 'APPROVED' && typeof row.effectiveGroup === 'number') return false;
     counts[s.decision]++;
     return true;
   });

@@ -355,7 +355,7 @@ function selectionWindow(state) {
 }
 function decisionRow(state, subjectId) {
   const stored = state.decisions.get(subjectId), [subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass = true] = decisionCatalogue.get(subjectId);
-  return { subjectId, subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass, status: stored.status, group: stored.status === 'APPROVED' ? (stored.group ?? null) : null, decidedBy: 'user_test', decidedAt: stored.decidedAt };
+  return { subjectId, subjectCode, subjectName, creditHours, classType, subjectCategory, hasScheduledClass, outsideNormalScope: stored.outsideNormalScope, status: stored.status, group: stored.status === 'APPROVED' ? (stored.group ?? null) : null, decidedBy: 'user_test', decidedAt: stored.decidedAt };
 }
 function countClashes(state, subjectId, targetGroup) {
   if (typeof targetGroup !== 'number' || targetGroup < 1) return 0;
@@ -408,7 +408,7 @@ function studentPicks(state) {
   };
 }
 function groupFixture(state, selected, pins, advice) {
-  const rows = liveRun(state).subjects.filter(s => !s.excluded && !s.semesterTypeExcluded).map(s => {
+  const rows = liveRun(state).subjects.filter(s => !s.excluded && !s.semesterTypeExcluded && s.hasScheduledClass !== false).map(s => {
     const d = state.decisions.get(s.subjectId);
     return { ...s, isCore: s.subjectCategory === 'Core', status: d?.status ?? 'PENDING', effectiveGroup: d?.group ?? null };
   });

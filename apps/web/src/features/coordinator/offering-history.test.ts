@@ -7,6 +7,10 @@ const now = new Date('2026-11-15T00:00:00.000Z');
 const semester = (semesterId: number, selectionClosesAt?: string | null, selectionOpensAt: string | null = '2024-01-01T00:00:00.000Z'): SemesterOption => ({ semesterId, academicYear: '2025/2026', semesterNumber: 1, selectionOpensAt, selectionClosesAt });
 
 describe('closedSemesters', () => {
+  it('omits Short semesters from the faculty history selector', () => {
+    const closed = semester(1, '2026-01-01T00:00:00.000Z');
+    expect(closedSemesters([closed, { ...closed, semesterId: 2, semesterType: 'SHORT', semesterNumber: 3 }], now)).toEqual([closed]);
+  });
   it('lists only semesters whose selection closed before now', () => {
     const list = closedSemesters([semester(1, '2026-01-01T00:00:00.000Z'), semester(2, '2026-12-01T00:00:00.000Z'), semester(3, null), semester(4), semester(5, 'not a date')], now);
     expect(list.map(item => item.semesterId)).toEqual([1]);

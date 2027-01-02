@@ -1,6 +1,7 @@
 // Real coordinator screens (UC20 imports and the class offering forecast with offering decisions) in the actual application routes with TEST-ONLY Clerk and API fixtures.
 // No credentials or database access. Screenshots go to .wrangler/coordinator-review/.
 import { build } from 'esbuild';
+import { unzipSync, strFromU8 } from 'fflate';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -139,7 +140,7 @@ else {
       const sidebar = page.locator('.admin-sidebar');
       assert.equal(await sidebar.getByText('WORKSPACE', { exact: true }).count(), 0, 'no WORKSPACE caption above the menu');
       assert.equal(await sidebar.getByText('Forecast planning').count(), 0, 'no Forecast planning group heading');
-      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
+      assert.deepEqual((await sidebar.locator('nav .admin-nav-link').allInnerTexts()).map(text => text.trim()), ['Overview', 'Subjects Offered', 'Projects & Industrial Training', 'Student Registrations', 'Offering History', 'Curriculum & Subjects'], 'the menu is plain links; Data Imports left the menu (S3-P004-032)');
       assert.equal(await page.getByText('Forecast data setup', { exact: true }).count(), 0, 'no repeated setup card title');
       // S4-P004-019: the role lives in the account button, as on the student bar.
       assert.equal(await page.locator('.admin-admin-badge').count(), 0, 'no role badge');
@@ -477,7 +478,7 @@ else {
       await dialog.waitFor();
       assert.deepEqual(await dialog.locator('li strong').allInnerTexts(), ['Offer', 'Offer as exception', 'Needs a check', 'Do not offer']);
       await dialog.getByText(/2 semesters of graduation/).waitFor();
-      await dialog.getByText(/skips subjects excluded by an administrator or unavailable this semester/).waitFor();
+      await dialog.getByText(/skips excluded and Short-only subjects. See Projects & Industrial Training/).waitFor();
       await dialog.getByText('Demand is too low and no exception applies.', { exact: true }).waitFor();
       await dialog.screenshot({ path: shots + 'advice-rules.png' });
       const jump = dialog.getByRole('button', { name: 'View grouping rules' });
@@ -643,7 +644,7 @@ else {
       const panel = page.locator('.coordinator-advice');
       const modal = page.getByRole('dialog', { name: 'Smart groups' });
       const action = name => modal.getByRole('button', { name, exact: true });
-      assert.equal(await reviewed(page), 13);
+      assert.equal(await reviewed(page), 11);
       await page.getByLabel('Search subjects', { exact: true }).fill('TEST310');
       await panel.getByRole('button', { name: 'Advise me' }).click();
       for (const cancel of [true, false]) {
@@ -652,14 +653,14 @@ else {
         await modal.getByRole('checkbox', { name: /SECJ1013/ }).uncheck();
         await action('Select recommended').click();
         await action('Preview groups').click();
-        await modal.getByText('3 new approvals · 16 of 36 reviewed · 20 pending').waitFor();
-        assert.equal(await reviewed(page), 13);
+        await modal.getByText('3 new approvals · 14 of 34 reviewed · 20 pending').waitFor();
+        assert.equal(await reviewed(page), 11);
         assert.equal(state.decisionAudit.length, 13);
         if (cancel) {
           await assertReadable(page, 'Smart groups review');
           await modal.screenshot({ path: shots + 'smart-review.png' });
           await action('Cancel').click();
-          assert.equal(await reviewed(page), 13);
+          assert.equal(await reviewed(page), 11);
           continue;
         }
         await modal.getByLabel('Group for SECJ1013', { exact: true }).selectOption('3');
@@ -672,7 +673,7 @@ else {
         await action('Refresh preview').click();
         await action('Preview groups').click();
         await action('Approve & apply').click();
-        await page.locator('progress[value="16"]').waitFor();
+        await page.locator('progress[value="14"]').waitFor();
         assert.equal(state.decisionAudit.length, 16);
         assert.equal(state.decisions.get(101).group, 3);
       }
@@ -716,9 +717,9 @@ else {
       assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), [3, 5]);
       assert.equal(await progress.getAttribute('aria-valuetext'), '3 of 5 subjects reviewed, 2 approved, 1 not offered');
       const groups = page.locator('[data-group-tile]');
-      assert.equal(new Set(await groups.evaluateAll(items => items.map(el => getComputedStyle(el).backgroundColor))).size, 5);
-      assert.deepEqual(await groups.locator('.coordinator-group-tile-title').allInnerTexts(), ['Group 1', 'Group 2', 'Group 3', 'No class', 'Not offered']);
-      assert.deepEqual(await groupTotals(page), [1, 1, 0, 0, 1]);
+      assert.equal(new Set(await groups.evaluateAll(items => items.map(el => getComputedStyle(el).backgroundColor))).size, 4);
+      assert.deepEqual(await groups.locator('.coordinator-group-tile-title').allInnerTexts(), ['Group 1', 'Group 2', 'Group 3', 'Not offered']);
+      assert.deepEqual(await groupTotals(page), [1, 1, 0, 1]);
       assert.deepEqual(await groups.locator('.coordinator-group-tile-counts').allInnerTexts(), ['Core 1 · Elective 0', 'Core 0 · Elective 1', 'Core 1 · Elective 0']);
       assert.equal((await groupTotals(page)).reduce((a, b) => a + b), await reviewed(page));
       await page.locator('.coordinator-group-summary').screenshot({ path: shots + 'subject-counters.png' });
@@ -835,13 +836,13 @@ else {
       assert.equal((await subjectCodes(page)).at(-1), 'SECD2523', 'a Not offered subject moves to the bottom of the main table');
       assert.equal(await decisionOf(page, 'SECD2523'), 'Not offered');
       await auditFirst().getByText('Pending → Not offered').waitFor();
-      assert.deepEqual(await groupTotals(page), [1, 0, 0, 0, 1]);
+      assert.deepEqual(await groupTotals(page), [1, 0, 0, 1]);
       assert.equal(await reviewed(page), 2);
       await page.screenshot({ path: shots + 'forecast-decisions-removed-desktop.png', fullPage: true });
       await pickAction(page, 'SECD2523', 'Pending');
       await page.getByText('SECD2523 added back.').waitFor();
       await subjects.locator('tr[data-subject="SECD2523"].is-arriving').waitFor();
-      assert.deepEqual(await groupTotals(page), [1, 0, 0, 0, 0]);
+      assert.deepEqual(await groupTotals(page), [1, 0, 0, 0]);
       assert.equal(await reviewed(page), 1);
       assert.deepEqual(posts().at(-1).body, { scope: scopeBody, subjectId: 104, status: 'PENDING', expectedStatus: 'REMOVED', group: null, expectedGroup: null, importBatchId: null });
       await subjects.locator('tr[data-subject="SECD2523"]:not(.is-not-offered)').waitFor(); assert.equal(await decisionOf(page, 'SECD2523'), 'Pending');
@@ -893,7 +894,8 @@ else {
       await dialog.getByText('R1', { exact: true }).waitFor();
       await dialog.screenshot({ path: shots + 'rules-modal.png' });
       await dialog.getByText('Other exceptions and shortfalls', { exact: true }).click();
-      await dialog.getByText(/short-only subject/).waitFor();
+      await dialog.getByText(/core subject required by at least/).waitFor();
+      assert.equal(await dialog.getByText(/short-only subject/i).count(), 0);
       assert.equal(await dialog.locator('details[open] summary b').innerText(), 'R6');
       await page.emulateMedia({ colorScheme: 'dark' });
       await assertReadable(page, 'Advice Rules in dark mode');
@@ -983,7 +985,7 @@ else {
       assert.equal(await panel.locator('.ra-list li').first().getAttribute('data-subject'), 'SECJ1013');
       await first.getByText('1 class of 6').waitFor();
       await first.getByText(/Below break-even/).waitFor();
-      assert.equal(await panel.locator('.ra-list li').count(), 5);
+      assert.equal(await panel.locator('.ra-list li').count(), 4);
       assert.equal(await row('SECD3761').count(), 0);
       assert.equal(await row('SECJ4118').count(), 0);
       await panel.getByRole('button', { name: 'Do not offer 1', exact: true }).click();
@@ -991,7 +993,7 @@ else {
       await row('SECJ1023').locator('[data-why]').click();
       assert.equal(await page.locator('.ra-trace .ra-hit .ra-marker').count(), 1);
       await page.keyboard.press('Escape');
-      await panel.getByRole('button', { name: 'All 5', exact: true }).click();
+      await panel.getByRole('button', { name: 'All 4', exact: true }).click();
       await panel.screenshot({ path: shots + 'rule-results.png', animations: 'disabled', style: '.admin-topbar { visibility: hidden }' });
       await panel.getByRole('button', { name: 'Exception 1' }).click();
       assert.equal(await panel.locator('.ra-list li').count(), 1);
@@ -1035,16 +1037,9 @@ else {
       assert.equal(state.decisions.size, 0);
       assert.equal(state.adviceHits, 1);
       await panel.getByRole('button', { name: /^All / }).click();
-      await row('SECJ3032').locator('[data-why]').click();
-      const project = page.getByRole('dialog');
-      await project.locator('.ra-hit').getByText(/no scheduled class/i).waitFor();
-      assert.equal(await project.getByText('No scheduled class', { exact: true }).count(), 0);
-      await page.keyboard.press('Escape');
-      await row('SECJ3032').getByRole('button', { name: 'Offer SECJ3032' }).click();
-      await row('SECJ3032').waitFor({ state: 'detached' });
+      assert.equal(await row('SECJ3032').count(), 0);
+      await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
       await panel.getByRole('button', { name: 'All 4', exact: true }).waitFor();
-      await decision(page, 'SECJ3032').getByText('Offered', { exact: true }).waitFor();
-      assert.equal(state.decisions.get(108).group, 'NONE');
       await row('SECD2523').getByText('Show in table').click();
       await page.waitForFunction(() => document.querySelector('.tt-search input')?.value === 'SECD2523');
       assert.deepEqual(await subjectCodes(page), ['SECD2523']);
@@ -1194,7 +1189,7 @@ else {
       assert.deepEqual(await statusGroup.getByRole('button').allInnerTexts(), ['All', 'Approved', 'Not offered'], 'no Pending tab once closed; Not offered tab available');
       await statusGroup.getByRole('button', { name: 'Not offered', exact: true }).click();
       assert.deepEqual(await subjectCodes(page), ['SCSJ1013', 'SECD2523', 'SECJ1023']);
-      assert.deepEqual(await groupTotals(page), [1, 1, 0, 0, 3], 'closed totals include pending and ignore table filters');
+      assert.deepEqual(await groupTotals(page), [1, 1, 0, 3], 'closed totals include pending and ignore table filters');
       assert.equal(state.bodies.filter(item => item.method === 'POST' && item.path.includes('offering-decisions')).length, 0);
     });
 
@@ -2128,7 +2123,7 @@ else {
       assert.equal(await summary.locator('[data-group-tile="1"].is-muted').count(), 1);
       assert.equal(await summary.locator('[data-group-tile="2"].is-muted').count(), 1);
       assert.equal(await summary.locator('[data-group-tile="3"].is-muted').count(), 1);
-      assert.equal(await summary.locator('[data-group-tile="NONE"]').count(), 1);
+      assert.equal(await summary.locator('[data-group-tile="NONE"]').count(), 0);
       assert.equal(await page.locator('.coordinator-not-set-banner').count(), 0, 'no Not set banner when none are approved without a group');
 
       // Core / Elective pills on rows.
@@ -2181,7 +2176,7 @@ else {
       state.decisions.set(107, { status: 'APPROVED', group: null, decidedAt: '2026-10-01T00:00:00.000Z' });
       await page.getByRole('button', { name: 'Refresh' }).click();
       await page.locator('.coordinator-not-set-banner').getByText("1 subject needs a group. Students can't pick it yet.", { exact: true }).waitFor();
-      assert.deepEqual(await groupTotals(page), [2, 1, 1, 0, 0]);
+      assert.deepEqual(await groupTotals(page), [2, 1, 1, 0]);
       assert.equal(await reviewed(page), 5, 'the fifth approval appears in the missing-group banner');
       await decision(page, 'SECJ2203').locator('button.is-approved.is-not-set').getByText('Set group', { exact: true }).waitFor();
       await page.goto(base + '/coordinator');
@@ -2245,41 +2240,91 @@ else {
       assert.equal(await pickersDialog.locator('tbody tr', { hasText: 'Bakri bin Hassan' }).locator('.coordinator-pill-danger').count(), 0);
     });
 
-    await check('offering groups: cancelling a project withdrawal keeps its registrations', async page => {
+    await check('Projects: scopes, automatic offerings, roster refresh and filtered Excel export', async page => {
       const state = await mock(page, { seed: 'decided', phase: 'open', noClassSubject: true });
-      state.decisions.set(108, { status: 'APPROVED', group: 'NONE', decidedAt: '2026-10-01T00:00:00.000Z' });
-      state.picks.set(108, pickers.slice(0, 1));
-      await page.goto(base + forecastUrl); await forecastReady(page);
-      const offered = decision(page, 'SECJ3032').getByRole('button', { name: 'Offered', exact: true });
-      await offered.click();
-      const confirm = page.getByRole('dialog', { name: 'Withdraw SECJ3032?' });
-      await confirm.getByText('1 student registered it. They will see a note.').waitFor();
-      await confirm.getByRole('button', { name: 'Cancel' }).click();
-      await confirm.waitFor({ state: 'detached' });
-      assert.equal(await offered.getAttribute('aria-pressed'), 'true');
+      state.decisions.set(108, { status: 'APPROVED', group: 'NONE' });
+      state.picks.set(108, Array.from({ length: 23 }, (_, i) => ({
+        studentId: 500 + i, studentName: i === 0 ? '=Test & <Student>' : 'Student ' + i,
+        matricNo: '000' + i, email: i === 22 ? 'other@example.com' : 'a' + i + '@project.test',
+      })));
+      await page.goto(base + forecastUrl);
+      await forecastReady(page);
+      assert.equal((await subjectCodes(page)).includes('SECJ3032'), false);
+      assert.equal(await reviewed(page), 3);
+      await page.getByRole('link', { name: 'Projects & Industrial Training', exact: true }).first().click();
+      const table = page.getByRole('table', { name: 'Automatic offerings' });
+      await table.getByText('Offered', { exact: true }).waitFor();
+      assert.equal(await table.locator('tbody tr').count(), 1);
+      assert.equal(await page.getByRole('button', { name: 'Advise me' }).count(), 0);
+      await page.screenshot({ path: shots + 'projects-desktop.png', fullPage: true });
+      const trigger = table.getByRole('button', { name: '23 registered students for SECJ3032' });
+      await trigger.click();
+      const dialog = page.getByRole('dialog', { name: 'Registered · SECJ3032' });
+      await dialog.getByText('0000', { exact: true }).waitFor();
+      await dialog.getByText('a0@project.test').waitFor();
+      await dialog.getByPlaceholder('Search name, matric or email').fill('@project.test');
+      const download = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Export to Excel' }).click();
+      const book = await download;
+      assert.match(book.suggestedFilename(), /SECJ3032.*.xlsx$/);
+      const bytes = await readFile(await book.path());
+      const sheet = strFromU8(unzipSync(bytes)['xl/worksheets/sheet1.xml']);
+      assert.equal(sheet.match(/<row>/g).length, 23);
+      assert.ok(sheet.includes('=Test &amp; &lt;Student&gt;') && sheet.includes('0000') && sheet.includes('a21@project.test'));
+      assert.ok(!sheet.includes('other@example.com') && !sheet.includes('<f>'));
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      state.picks.set(108, []);
+      await trigger.click();
+      await dialog.getByText('No student registered this subject.').waitFor();
+      await page.keyboard.press('Escape');
+      await table.getByRole('button', { name: '0 registered students for SECJ3032' }).waitFor();
+      await page.getByRole('link', { name: 'Subjects Offered', exact: true }).first().click();
+      await forecastReady(page);
       assert.equal(state.decisions.get(108).group, 'NONE');
-      assert.equal(state.picks.get(108).length, 1);
+      assert.equal(state.decisionAudit.length, 3);
     });
 
-    await check('offering groups: offer and undo a project directly without a group menu', async page => {
+    await check('Projects: empty centre keeps Normal approvals and hides Short-only saved decisions on both pages', async page => {
+      const state = await mock(page, { seed: 'decided', liveEmpty: true, phase: 'open' });
+      state.decisions.set(108, { status: 'APPROVED', group: 'NONE' });
+      state.decisions.set(105, { status: 'APPROVED', group: 'NONE', outsideNormalScope: true });
+      state.decisions.set(106, { status: 'APPROVED', group: 1, outsideNormalScope: true });
+      await page.goto(base + '/coordinator/projects-training' + scoped);
+      const table = page.getByRole('table', { name: 'Automatic offerings' });
+      await table.getByRole('button', { name: '0 registered students for SECJ3032' }).waitFor();
+      assert.equal(await table.locator('tbody tr').count(), 1);
+      assert.equal(await table.locator('tbody td').first().locator('strong').innerText(), '0');
+      assert.equal(await page.getByRole('combobox', { name: 'Semester' }).count(), 0);
+      await page.getByRole('link', { name: 'Subjects Offered', exact: true }).first().click();
+      await page.getByText('No students in this programme and learning centre yet.').waitFor();
+      assert.equal((await subjectCodes(page)).includes('SECD3761'), false);
+      assert.equal((await subjectCodes(page)).includes('SECJ3032'), false);
+    });
+
+    await check('Projects: mobile closed registration and missing emails', async page => {
+      const state = await mock(page, { seed: 'run', phase: 'closed', noClassSubject: true, emailsUnavailable: true });
+      state.decisions.set(108, { status: 'APPROVED', group: 'NONE' });
+      state.picks.set(108, [{ studentId: 501, studentName: 'Test student', matricNo: 'A0123' }]);
+      await page.goto(base + '/coordinator/projects-training' + scoped);
+      const trigger = page.getByRole('button', { name: '1 registered student for SECJ3032' });
+      await trigger.waitFor();
+      assert.ok(await noOverflow(page));
+      await page.screenshot({ path: shots + 'projects-mobile.png', fullPage: true });
+      await trigger.click();
+      await page.getByText('A0123', { exact: true }).waitFor();
+      assert.ok(await noOverflow(page));
+      await assertReadable(page, 'Projects roster 375px');
+      await page.keyboard.press('Escape');
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+    }, 375);
+
+    await check('offering groups: project decisions remain separate from scheduled group totals', async page => {
       const state = await mock(page, { seed: 'decided', noClassSubject: true });
+      state.decisions.set(108, { status: 'APPROVED', group: 'NONE' });
       await page.goto(base + forecastUrl); await forecastReady(page);
-      const trigger = decision(page, 'SECJ3032').locator('button.is-approved');
-      assert.equal(await trigger.innerText(), 'Offer');
-      assert.equal(await trigger.getAttribute('aria-haspopup'), null);
-      await trigger.press('Enter');
-      await page.getByText('SECJ3032 offered.').waitFor();
-      assert.equal(state.decisions.get(108).group, 'NONE');
-      await trigger.getByText('Offered', { exact: true }).waitFor();
-      assert.equal(await trigger.getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.getByRole('menu', { name: 'Choose group for SECJ3032' }).count(), 0);
-      assert.deepEqual(await groupTotals(page), [1, 1, 0, 1, 1]);
-      assert.equal(await reviewed(page), 4);
-      await trigger.click();
-      await trigger.getByText('Offer', { exact: true }).waitFor();
-      assert.equal(state.decisions.has(108), false);
-      await trigger.click();
-      await trigger.getByText('Offered', { exact: true }).waitFor();
+      assert.deepEqual(await groupTotals(page), [1, 1, 0, 1]);
+      assert.equal(await reviewed(page), 3);
       // Sort by Group keeps Not offered at the bottom after numbered groups and projects.
       const bar = page.getByRole('search', { name: 'Filter and sort subjects' });
       await bar.getByRole('button', { name: /^Sort:/ }).click();
@@ -2299,7 +2344,7 @@ else {
         await page.getByRole('heading', { name: 'Page not found' }).first().waitFor();
       }
       const links = await page.getByRole('navigation', { name: 'Coordinator navigation' }).first().getByRole('link').allInnerTexts();
-      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
+      assert.deepEqual(links.map(text => text.trim()), ['Overview', 'Subjects Offered', 'Projects & Industrial Training', 'Student Registrations', 'Offering History', 'Curriculum & Subjects']);
     });
 
     console.log('PASS ' + passed + ' coordinator browser checks');

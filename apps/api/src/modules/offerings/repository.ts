@@ -1,3 +1,4 @@
+import { normalProjectAvailable } from './project-availability';
 import { AuthError } from '../auth/errors';
 import type { OfferingRepository, OfferingScope } from './contracts';
 import type { OfferingSelection, OfferingSemester } from '../../../../../packages/shared/src/offerings/offerings';
@@ -83,7 +84,8 @@ export function createOfferingRepository(db: OfferingDatabase, now: () => Date =
           JOIN subject s ON s.subject_id = cs.subject_id
           JOIN offering_decision d ON d.subject_id = cs.subject_id AND d.status = 'APPROVED'
             AND d.programme_id = $2 AND d.learning_centre_id = $3 AND d.semester_id = $4
-          WHERE cs.curriculum_id = $1 AND cs.curriculum_subject_id = ANY($5::integer[]) FOR SHARE OF d`,
+          WHERE cs.curriculum_id = $1 AND cs.curriculum_subject_id = ANY($5::integer[])
+            AND ${next.semesterNo === 3 ? 'TRUE' : normalProjectAvailable} FOR SHARE OF d, s`,
         [scope.curriculumId, scope.programmeId, scope.learningCentreId, input.semesterId, input.curriculumSubjectIds]);
         if (approved.length !== input.curriculumSubjectIds.length) {
           throw new AuthError(409, 'OFFERING_NOT_APPROVED', OFFERING_NOT_APPROVED_MESSAGE);

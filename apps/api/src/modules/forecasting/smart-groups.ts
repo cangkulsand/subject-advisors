@@ -44,7 +44,9 @@ export async function smartGroups(deps: ForecastingDependencies, actor: string, 
   const maxGroups = Math.min(MAX_OFFERING_GROUP, semester.maxSubjects ?? request?.target.maxSubjects ?? 3);
   const maxCredits = semester.maxCredits ?? request?.target.maxCredits ?? 0;
   if (maxGroups < 1 || [...pins.values()].some(g => g > maxGroups)) throw new ForecastingError('DECISION_STALE');
-  const live = request ? liveSubjectsOf(request).filter(inDemandForecast) : [];
+  const available = request ? liveSubjectsOf(request) : [];
+  const live = available.filter(inDemandForecast);
+  const hidden = new Set(available.filter(s => s.semesterTypeExcluded || s.hasScheduledClass === false).map(s => s.subjectId));
   const advice = rank(live, request?.capacityRules ?? [], scope.learningCentreId, targetType, request?.curricula);
   const byId = new Map(live.map(s => [s.subjectId, s]));
   const saved = new Map(decisions.map(d => [d.subjectId, d]));
@@ -61,11 +63,18 @@ export async function smartGroups(deps: ForecastingDependencies, actor: string, 
     const decision = saved.get(subjectId);
     const status = decision?.status ?? 'PENDING';
     const effectiveGroup = effectiveOfferingGroup(decision?.group, maxGroups);
+    if (decision?.outsideNormalScope || ('outsideNormalScope' in item && item.outsideNormalScope)) continue;
+    // Automatic approvals still consume credits in the student combinations used for overlap estimates.
+    if ((subject?.hasScheduledClass ?? decision?.hasScheduledClass ?? item.hasScheduledClass) === false || effectiveGroup === 'NONE') {
+      if (status === 'APPROVED' && effectiveGroup === 'NONE') savedGroups.set(subjectId, 'NONE');
+      continue;
+    }
+    if (hidden.has(subjectId)) continue;
     const subjectCategory = subject?.subjectCategory ?? decision?.subjectCategory ?? item.subjectCategory ?? null;
     const core = isCoreSubjectCategory(subjectCategory);
     rows.push({ subjectId, subjectCode, status, effectiveGroup, subjectCategory, isCore: core });
     if (subject && status === 'APPROVED' && effectiveGroup !== null) savedGroups.set(subjectId, effectiveGroup);
-    if (status === 'REMOVED' || (subject?.hasScheduledClass ?? decision?.hasScheduledClass) === false || effectiveGroup === 'NONE') continue;
+    if (status === 'REMOVED') continue;
     const fixed = typeof effectiveGroup === 'number' ? effectiveGroup : undefined;
     const rec = advice.subjects.find(r => r.subjectId === subjectId);
     const eligible = subject?.supportedEligibleCount ?? 0;

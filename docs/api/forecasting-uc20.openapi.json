@@ -3,7 +3,7 @@
   "info": {
     "title": "Subject Advisors UC20 Forecast Planning API",
     "version": "0.1.0",
-    "description": "The coordinator forecasting API for UC20, as implemented. Three steps. (1) Data: the Coordinator chooses the data source per forecast on the Imports screen: the students in the system (read-only snapshot of student_profile / academic_record), a CSV upload, or Both (one combined snapshot; system record wins on a matric match). Each forecast is based on one accepted snapshot, and CSV people stay external-reference cohorts, never linked to portal students. (2) Forecast: generating a forecast for a snapshot is idempotent (one forecast per snapshot) and advisory; it counts the supported eligible pool per subject and is not student registration. Opening a snapshot on the Class Offering Forecast screen creates the forecast if it is missing. There are no review, finalize or version-management steps any more (S2-P004-017 to S2-P004-024). (3) Decide: for the NEXT semester after the system current semester, the Coordinator sets each subject to Pending (no row), Approved or Removed per programme + learning centre with one click and no reason; every change is audited, and removing an approved subject while students can pick withdraws their picks and reports how many students were affected. The System Administrator sets the selection window (opens / closes) on the semester: before it opens the Coordinator plans, while it is open students pick approved subjects, and after it closes decisions are locked and the Coordinator sees the pick counts and the pickers. Coordinators act only within their assignments (403 SCOPE_NOT_ASSIGNED). Student lists and picker lists are personal data and are served no-store. Class sizes: LAB maximum 35, LECTURE (non-lab) maximum 45, optimal 25."
+    "description": "The coordinator forecasting API for UC20, as implemented. Three steps. (1) Data: the Coordinator chooses the data source per forecast on the Imports screen: the students in the system (read-only snapshot of student_profile / academic_record), a CSV upload, or Both (one combined snapshot; system record wins on a matric match). Each forecast is based on one accepted snapshot, and CSV people stay external-reference cohorts, never linked to portal students. (2) Forecast: generating a forecast for a snapshot is idempotent (one forecast per snapshot) and advisory; it counts the supported eligible pool per subject and is not student registration. Opening a snapshot on the Class Offering Forecast screen creates the forecast if it is missing. There are no review, finalize or version-management steps any more (S2-P004-017 to S2-P004-024). (3) Decide: for the next Normal semester, the system offers eligible subjects without scheduled classes automatically. The Coordinator sets each scheduled subject to Pending (no row), Approved or Removed per programme + learning centre with one click and no reason; every change is audited, and removing an approved subject while students can pick withdraws their picks and reports how many students were affected. The System Administrator sets the selection window (opens / closes) on the semester: before it opens the Coordinator plans, while it is open students pick approved subjects, and after it closes decisions are locked and the Coordinator sees the pick counts and the pickers. Coordinators act only within their assignments (403 SCOPE_NOT_ASSIGNED). Student lists and picker lists are personal data and are served no-store. Class sizes: LAB maximum 35, LECTURE (non-lab) maximum 45, optimal 25."
   },
   "servers": [
     {
@@ -45,7 +45,7 @@
         ],
         "operationId": "getOfferingRuleAdvice",
         "summary": "Calculate subject advice for an assigned programme and learning centre",
-        "description": "Read only. Uses the live forecast for the next configured Normal semester. Administrator exclusions and subjects unavailable in the target semester type are omitted before counting and ranking. Subjects with low or zero demand remain in scope. Returns aggregate data only. No external model or decision writes.",
+        "description": "Read only. Uses the live forecast for the next configured Normal semester. Only scheduled subjects available in the next Normal semester are ranked. Administrator exclusions and automatic offerings are omitted before counting and ranking. Subjects with low or zero demand remain in scope. Returns aggregate data only. No external model or decision writes.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProgrammeQueryRequired"
@@ -764,7 +764,7 @@
         ],
         "operationId": "previewSmartGroups",
         "summary": "Preview groups for selected subjects",
-        "description": "Use empty subjectIds and pins to load choices. Select only eligible pending subjects or unregistered approvals missing a valid group. Existing placements remain locked. Pins must belong to the selection. Available while planning and open.",
+        "description": "Preview rows and totals cover scheduled subjects only. Use empty subjectIds and pins to load choices. Select only eligible pending subjects or unregistered approvals missing a valid group. Existing placements remain locked. Pins must belong to the selection. Available while planning and open.",
         "requestBody": {
           "required": true,
           "content": {
@@ -908,7 +908,7 @@
         ],
         "operationId": "getOfferingDecisions",
         "summary": "Decisions (Pending / Approved / Removed) for a programme + centre + semester",
-        "description": "Active Coordinator only. Returns stored decisions (no entry means Pending), the semester selection window set by admin, the selection phase computed from the server clock, and whether decisions can still be changed (editable: the semester is the next semester and selection has not closed). Private, no-store. 403 SCOPE_NOT_ASSIGNED when the Coordinator is not assigned to the programme and learning centre; 404 SCOPE_NOT_FOUND for an unknown semester.",
+        "description": "Active Coordinator only. Returns stored decisions including automatic approvals with group NONE. Decisions and request counts can carry outsideNormalScope=true when omitted from Normal semester planning. Also returns the semester selection window set by admin, the selection phase computed from the server clock, and whether decisions can still be changed (editable: the semester is the next semester and selection has not closed). Private, no-store. 403 SCOPE_NOT_ASSIGNED when the Coordinator is not assigned to the programme and learning centre; 404 SCOPE_NOT_FOUND for an unknown semester.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ProgrammeQueryRequired"
@@ -947,7 +947,7 @@
         ],
         "operationId": "decideOffering",
         "summary": "Approve, remove or add back one subject",
-        "description": "Active Coordinator only. Takes effect at once; no reason is typed and no dialog is needed. status PENDING (add back) deletes the stored decision. Stale-change protection: expectedStatus must equal the current status, otherwise 409 DECISION_STALE and nothing is written; the check and the write are one transaction serialised per subject. Only the next semester can be changed (409 SEMESTER_READ_ONLY) and only until selection closes (409 SELECTION_CLOSED), both checked live against the admin dates. Approving an excluded subject is 422 SUBJECT_EXCLUDED (removing it or adding it back is allowed, so an earlier approval can always be undone); a subject outside the programme catalogue is 422 DECISION_SUBJECT_NOT_FOUND; importBatchId must be an ACCEPTED import of the scope (404 IMPORT_NOT_FOUND). Every real change appends an immutable audit row (before and after status, actor, time, snapshot). Matching status and group are a no-op. Approval and move previews reject targets incompatible with the scheduled class setting (400 INVALID_REQUEST). Optional Idempotency-Key is validated for length only. Actor and time are derived server-side. When an APPROVED subject is changed to REMOVED or back to PENDING, every student pick of that subject in the same programme + learning centre + semester is deleted in the same transaction, one offering_pick_withdrawal record is kept per student, and affectedPicks (also stored on the audit row) reports how many; other subjects, centres, programmes and semesters are untouched.",
+        "description": "Active Coordinator only. Subjects without scheduled classes are managed automatically and reject manual edits (400 INVALID_REQUEST). Short-only subjects cannot be managed in this workspace (400 INVALID_REQUEST). A scheduled class decision takes effect immediately. Status PENDING (add back) deletes the stored decision. Stale-change protection: expectedStatus must equal the current status, otherwise 409 DECISION_STALE and nothing is written; the check and the write are one transaction serialised per subject. Only the next Normal semester can be changed (409 SEMESTER_READ_ONLY) and only until selection closes (409 SELECTION_CLOSED), both checked live against the admin dates. Approving an excluded subject is 422 SUBJECT_EXCLUDED (removing it or adding it back is allowed, so an earlier approval can always be undone); a subject outside the programme catalogue is 422 DECISION_SUBJECT_NOT_FOUND; importBatchId must be an ACCEPTED import of the scope (404 IMPORT_NOT_FOUND). Every real change appends an immutable audit row (before and after status, actor, time, snapshot). Matching status and group are a no-op. Approval and move previews reject targets incompatible with the scheduled class setting (400 INVALID_REQUEST). Optional Idempotency-Key is validated for length only. Actor and time are derived server-side. When an APPROVED subject is changed to REMOVED or back to PENDING, every student pick of that subject in the same programme + learning centre + semester is deleted in the same transaction, one offering_pick_withdrawal record is kept per student, and affectedPicks (also stored on the audit row) reports how many; other subjects, centres, programmes and semesters are untouched.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -5131,6 +5131,13 @@
           "decidedAt"
         ],
         "properties": {
+          "subjectCategory": { "type": "string", "nullable": true },
+          "hasScheduledClass": { "type": "boolean", "description": "False for automatic offerings without a timetable group." },
+          "outsideNormalScope": { "type": "boolean", "description": "True if unavailable for faculty planning in the next Normal semester. Omitted otherwise." },
+          "group": {
+            "description": "Numbered timetable group, NONE for a subject without a scheduled class, or null for an unset or removed decision.",
+            "oneOf": [{ "type": "integer", "minimum": 1, "maximum": 9 }, { "type": "string", "nullable": true, "enum": ["NONE", null] }]
+          },
           "subjectId": {
             "$ref": "#/components/schemas/Int32Id"
           },
@@ -5271,8 +5278,8 @@
             "description": "The status the caller last saw. A different current status returns 409 DECISION_STALE."
           },
           "group": {
-            "description": "Required for approval. Choose a numbered group within the semester limit for scheduled classes. Use NONE only when hasScheduledClass is false. Omit or send null otherwise.",
-            "oneOf": [{ "type": "integer", "minimum": 1, "maximum": 9 }, { "type": "string", "nullable": true, "enum": ["NONE", null] }]
+            "description": "Required for manual approval. Choose a numbered group within the semester limit for a scheduled class. Omit or send null otherwise.",
+            "type": "integer", "minimum": 1, "maximum": 9, "nullable": true
           },
           "expectedGroup": {
             "description": "Previously observed group for an approved subject. A stale group returns 409 DECISION_STALE.",
@@ -5554,6 +5561,9 @@
           "requestCount"
         ],
         "properties": {
+          "subjectCategory": { "type": "string", "nullable": true },
+          "hasScheduledClass": { "type": "boolean", "description": "False for automatic offerings without a timetable group." },
+          "outsideNormalScope": { "type": "boolean", "description": "True if unavailable for faculty planning in the next Normal semester. Omitted otherwise." },
           "subjectId": {
             "type": "integer",
             "minimum": 1

@@ -84,12 +84,8 @@ async function read(url: URL, deps: ForecastingDependencies, actor: string): Pro
   return authJson({ data: set });
 }
 
-function validateTargetGroup(hasScheduledClass: boolean | undefined, group: OfferingGroup): void {
-  if (hasScheduledClass === false) {
-    if (group !== 'NONE') bad('This subject has no scheduled class. Choose Offer.');
-  } else if (group === 'NONE') {
-    bad('Choose a numbered group for a scheduled class.');
-  }
+function requireScheduledSubject(scheduled: boolean | undefined) {
+  if (scheduled === false) bad('Subjects without a scheduled class are managed automatically.');
 }
 
 async function decide(request: Request, deps: ForecastingDependencies, actor: string): Promise<Response> {
@@ -104,16 +100,14 @@ async function decide(request: Request, deps: ForecastingDependencies, actor: st
   if (window.phase === 'CLOSED') throw new ForecastingError('SELECTION_CLOSED');
   const maxSubjects = Math.min(window.semester.maxSubjects ?? MAX_OFFERING_GROUP, MAX_OFFERING_GROUP);
   if (input.status === 'APPROVED' && !isValidAssignedGroup(input.group, maxSubjects)) {
-    bad(`Approved subjects require a group between 1 and ${maxSubjects}, or 'NONE'.`);
+    bad(`Choose a group between 1 and ${maxSubjects}.`);
   }
 
-  const catalogue = await deps.repository.catalogue(scope.programmeId);
-  if (!catalogue) throw new ForecastingError('SCOPE_NOT_FOUND');
-  const subject = catalogue.curricula.flatMap((curriculum) => curriculum.subjects).find((candidate) => candidate.subjectId === input.subjectId);
-  if (!subject) throw new ForecastingError('DECISION_SUBJECT_NOT_FOUND');
+  const subject = await catalogueSubject(deps, scope, input.subjectId);
   // Excluded subjects cannot be approved, but an earlier decision must stay removable.
   if (!subject.includeInOfferingForecast && input.status === 'APPROVED') throw new ForecastingError('SUBJECT_EXCLUDED');
-  if (input.status === 'APPROVED') validateTargetGroup(subject.hasScheduledClass, input.group);
+  requireScheduledSubject(subject.hasScheduledClass);
+  if (input.group === 'NONE') bad('Choose a numbered group for a scheduled class.');
   if (input.importBatchId !== null) {
     const batch = await deps.repository.getBatch(input.importBatchId);
     // A removed snapshot (S3-P004-022) cannot be the source of a new decision (S3-P004-026).
@@ -122,7 +116,7 @@ async function decide(request: Request, deps: ForecastingDependencies, actor: st
     }
   }
 
-  let outcome = {
+  let outcome: Omit<DecideOfferingResult, 'subjectId' | 'phase'> = {
     beforeStatus: input.expectedStatus,
     afterStatus: input.status,
     beforeGroup: input.expectedGroup,
@@ -156,7 +150,8 @@ async function moveImpact(url: URL, subjectId: number, deps: ForecastingDependen
   const maxSubjects = Math.min(window.semester.maxSubjects ?? MAX_OFFERING_GROUP, MAX_OFFERING_GROUP);
   const group = parseQueryGroup(url.searchParams.get('group'), maxSubjects);
   const subject = await catalogueSubject(deps, scope, subjectId);
-  validateTargetGroup(subject.hasScheduledClass, group);
+  requireScheduledSubject(subject.hasScheduledClass);
+  if (group === 'NONE') bad('Choose a numbered group for a scheduled class.');
   const counts = await deps.decisions.moveImpact(scope, subjectId, group);
   const data: MoveImpact = { scope, subjectId, subjectCode: subject.subjectCode, group, ...counts };
   return authJson({ data });
@@ -227,9 +222,9 @@ async function studentPicks(url: URL, deps: ForecastingDependencies, actor: stri
 async function catalogueSubject(deps: ForecastingDependencies, scope: ForecastScope, subjectId: number) {
   const catalogue = await deps.repository.catalogue(scope.programmeId);
   if (!catalogue) throw new ForecastingError('SCOPE_NOT_FOUND');
-  const subject = catalogue.curricula.flatMap((curriculum) => curriculum.subjects).find((candidate) => candidate.subjectId === subjectId);
-  if (!subject) throw new ForecastingError('DECISION_SUBJECT_NOT_FOUND');
-  return subject;
+  const versions = catalogue.curricula.flatMap(curriculum => curriculum.subjects).filter(candidate => candidate.subjectId === subjectId);
+  if (!versions.length) throw new ForecastingError('DECISION_SUBJECT_NOT_FOUND');
+  return versions.find(candidate => !candidate.outsideNormalScope) ?? bad('This subject does not run in a Normal semester.');
 }
 
 /** One subject's requests, highest priority first, with the decline. Names and matric numbers are personal data (`no-store` like pickers). */

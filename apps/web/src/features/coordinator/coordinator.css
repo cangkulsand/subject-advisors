@@ -593,3 +593,14 @@
   .sg-frame > footer .sg-tools { justify-content: end; }
   .coordinator-forecast-card .admin-card-title { flex-wrap: wrap; }
 }
+
+.project-offerings th[scope="row"] { width: 55%; }
+.admin-shell .project-offerings .project-roster {
+  display: inline-flex; justify-content: space-between; align-items: center; gap: 8px;
+  min-height: 44px; min-width: 72px; background: #edf4ff; border-color: #c2d7f0; color: #173c7a;
+  font-size: var(--font-size-control); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.admin-shell .project-offerings .project-roster:hover { background: #d9e9ff; color: #102a55; }
+.admin-shell .project-offerings .project-offered { background: #ddf8ef; color: #105e4d; }
+.project-email { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .project-offerings th[scope="row"] { width: auto; } }

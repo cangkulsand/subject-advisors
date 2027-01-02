@@ -64,7 +64,7 @@ export function buildRows(
     };
   });
   const listed = new Set(rows.map(row => row.subjectId));
-  for (const decision of decisions) if (!listed.has(decision.subjectId)) {
+  for (const decision of decisions) if (!decision.outsideNormalScope && !listed.has(decision.subjectId)) {
     const group: OfferingGroup = decision.status === 'APPROVED' ? (decision.group ?? null) : null;
     const subjectCategory = decision.subjectCategory ?? null;
     rows.push({
@@ -75,7 +75,7 @@ export function buildRows(
     });
   }
   // A requested subject missing from the forecast still gets a row, so its requests are visible (S4-P004-004).
-  for (const requested of requestCounts) if (!rows.some(row => row.subjectId === requested.subjectId)) {
+  for (const requested of requestCounts) if (!requested.outsideNormalScope && !rows.some(row => row.subjectId === requested.subjectId)) {
     const subjectCategory = requested.subjectCategory ?? null;
     rows.push({
       subjectId: requested.subjectId, subjectCode: requested.subjectCode, subjectName: requested.subjectName, creditHours: requested.creditHours, classType: requested.classType,
@@ -84,7 +84,9 @@ export function buildRows(
       inForecast: false, run: null, notTaken: null, eligible: null,
     });
   }
-  return rows;
+  // A saved decision or an old request must not reintroduce projects or Short-only subjects.
+  const hidden = new Set(forecast.subjects.filter(s => s.semesterTypeExcluded || s.hasScheduledClass === false).map(s => s.subjectId));
+  return rows.filter(row => row.hasScheduledClass && !hidden.has(row.subjectId));
 }
 
 const studentsIcon = <svg className="coordinator-count-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>;
@@ -341,7 +343,6 @@ function GroupSummaryBar({ rows, maxSubjects, closed, before }: { rows: GroupRow
     rows.map(row => ({ status: row.status, group: row.effectiveGroup, subjectCategory: row.subjectCategory })),
     maxSubjects,
   );
-  const noClassCore = rows.filter(row => row.status === 'APPROVED' && row.effectiveGroup === 'NONE' && row.isCore).length;
   const notOffered = rows.filter(row => isNotOffered(row, closed));
   return <div className="coordinator-group-summary-wrap">
     {summary.notSetCount > 0 && <p className="coordinator-warning coordinator-not-set-banner" role="status">
@@ -358,9 +359,6 @@ function GroupSummaryBar({ rows, maxSubjects, closed, before }: { rows: GroupRow
         {before && tile.total > 0 && <span className="sg-codes">{rows.filter(r => r.effectiveGroup === tile.groupNo).map(r => r.subjectCode).join(" · ")}</span>}
         {tile.warningText && <span className="coordinator-group-tile-warning">{tile.warningText}</span>}
       </div>)}
-      <div className="coordinator-group-tile is-neutral" data-group-tile="NONE" data-offering-group="NONE">
-        <SubjectCounter label="No class" total={summary.noGroupCount} core={noClassCore}/>
-      </div>
       <div className="coordinator-group-tile is-not-offered" data-group-tile="REMOVED">
         <SubjectCounter label="Not offered" total={notOffered.length} core={notOffered.filter(row => row.isCore).length}/>
       </div>

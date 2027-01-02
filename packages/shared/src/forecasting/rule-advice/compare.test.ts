@@ -28,7 +28,9 @@ it('exports only aggregate inputs in code order and includes rules only on reque
   expect(withRules).toMatch(/^R2 .*Needs a check/m);
   expect(withRules).toMatch(/^R4 .*Offer as exception/m);
   expect(withRules).toMatch(/^R5 .*Needs a check/m);
-  expect(withRules).toMatch(/^R6 .*Offer as exception.*short-only subject.*Do not offer/m);
+  expect(withRules).toMatch(/^R6 .*Offer as exception.*Do not offer/m);
+  expect(withRules).not.toMatch(/short[- ]only|short semester/i);
+  expect(comparisonPrompt({ ...data, targetType: 'SHORT' }, 'WITH_RULES')).toContain('short-only subject');
   expect(withRules).toContain('one fewer class');
   expect(resultTable(data)).toContain('S7 | Offer as exception | 1 class of 6 | 2 near graduation, 6 eligible (minimum 10)');
   expect(results.map(s => [s.code,s.decision,s.classes])).toEqual(subjects.map(s => [s.subjectCode,s.decision,s.classSizes]));

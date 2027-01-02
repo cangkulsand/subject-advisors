@@ -90,7 +90,7 @@ describe('read-only offering context adapter', () => {
     expect(result?.subjects.map(subject => subject.code)).toEqual(['FIX101']);
     expect(result?.prerequisiteCatalogue?.map(subject => subject.code)).toEqual(['FIX101', 'FIX102']);
     const decisionCall = f.query.mock.calls.find(([sql]) => sql.includes('SELECT d.subject_id, d.group_no FROM offering_decision'))!;
-    expect(decisionCall[1]).toEqual(['501', '601', '202']);
+    expect(decisionCall[1]).toEqual(['501', '601', '202', '401']);
   });
   it('keeps prerequisites of an offered subject resolvable when the required subject is not offered', async () => {
     const f = fixture(); const base = f.query.getMockImplementation()!;
@@ -361,7 +361,7 @@ describe('coordinator target for subject requests (S4-P004-005)', () => {
     const result = await f.reader('verified-user-a', { includePrerequisites: true, target: 'coordinator' });
     expect(result?.window).toMatchObject({ status: 'NOT_OPEN', targetSemesterId: '204', selectionOpensAt: '2026-12-01T00:00:00.000Z' });
     const decisionCall = f.query.mock.calls.find(([sql]) => sql.includes('SELECT d.subject_id, d.group_no FROM offering_decision'))!;
-    expect(decisionCall[1]).toEqual(['501', '601', '204']);
+    expect(decisionCall[1]).toEqual(['501', '601', '204', '401']);
   });
 
   it('returns the whole curriculum with the offering flag and the approved ids, even before selection opens', async () => {
@@ -378,12 +378,15 @@ describe('coordinator target for subject requests (S4-P004-005)', () => {
   });
 });
 
-it('reads the offering flag only for the coordinator target (S4-P004-005)', async () => {
+it('checks the project rules on Normal approvals without exposing the setup flag to students', async () => {
   const f = fixture();
   await f.reader('verified-user-a', { includePrerequisites: true });
-  expect(f.query.mock.calls.some(([sql]) => sql.includes('include_in_offering_forecast'))).toBe(false);
-  // The real-database acceptance fixture has no semester_type column (review).
-  expect(f.query.mock.calls.some(([sql]) => sql.includes('semester_type'))).toBe(false);
+  const decisions = f.query.mock.calls.find(([sql]) => sql.includes('FROM offering_decision d'))![0];
+  expect(decisions).toContain('s.include_in_offering_forecast');
+  expect(decisions).toContain('sr.curriculum_subject_id = cs.curriculum_subject_id');
+  expect(decisions).toContain("sr.semester_type = 'NORMAL'");
+  const catalogue = f.query.mock.calls.find(([sql]) => sql.includes('SELECT cs.curriculum_subject_id, cs.subject_id'))![0];
+  expect(catalogue).not.toContain('include_in_offering_forecast');
 });
 
 it('attaches effective offering groups and normalises groups above max_subjects to null (S4-P004-027)', async () => {

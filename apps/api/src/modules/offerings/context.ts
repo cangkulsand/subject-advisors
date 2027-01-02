@@ -1,3 +1,4 @@
+import { normalProjectAvailable, runsInNormalSemester } from './project-availability';
 import { AuthError } from '../auth/errors';
 import type { OfferingContext, OfferingRequirementType, OfferingSemester, OfferingSubject, OfferingWindow, WithdrawnOffering } from '../../../../../packages/shared/src/offerings/offerings';
 import { effectiveOfferingGroup, offeringGroupFromDb, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
@@ -88,17 +89,21 @@ export function createOfferingContextReader(query: OfferingSql['query'], now: ()
     const window: OfferingWindow = { status, targetSemesterId: target?.semesterId ?? null, selectionOpensAt, selectionClosesAt, learningCentreName };
     // Subject requests need the whole curriculum in every phase (the route decides what may be sent).
     const showSubjects = target !== null && (status === 'OPEN' || status === 'CLOSED' || (forCoordinator && learningCentreId !== null));
+    const normal = target?.semesterNo !== 3;
     const [subjectRows, approvedRows, withdrawnRows] = await Promise.all([
       // The whole curriculum is read so prerequisites can be resolved to names even when the
       // required subject is not offered; only approved subjects are listed (filtered below).
-      showSubjects ? query(`SELECT cs.curriculum_subject_id, cs.subject_id, cs.subject_category, cs.is_compulsory,${forCoordinator ? ' s.include_in_offering_forecast,' : ''}
+      showSubjects ? query(`SELECT cs.curriculum_subject_id, cs.subject_id, cs.subject_category, cs.is_compulsory,${forCoordinator ? `
+          (s.include_in_offering_forecast AND s.has_scheduled_class AND ${runsInNormalSemester}) AS include_in_offering_forecast,` : ''}
           s.subject_code, COALESCE(to_jsonb(cs)->>'display_name',s.subject_name) AS subject_name, s.credit_hours,
           to_jsonb(cs)->'prerequisite_details' AS prerequisite_details
         FROM curriculum_subject cs JOIN subject s ON s.subject_id = cs.subject_id
         WHERE cs.curriculum_id = $1 ORDER BY s.subject_code`, [curriculumId]) : Promise.resolve([]),
       target && showSubjects ? query(`SELECT d.subject_id, d.group_no FROM offering_decision d
-        WHERE d.status = 'APPROVED' AND d.programme_id = $1 AND d.learning_centre_id = $2 AND d.semester_id = $3`,
-      [programmeId, learningCentreId, target.semesterId]) : Promise.resolve([]),
+        WHERE d.status = 'APPROVED' AND d.programme_id = $1 AND d.learning_centre_id = $2 AND d.semester_id = $3
+          ${normal ? `AND EXISTS (SELECT 1 FROM curriculum_subject cs JOIN subject s ON s.subject_id=cs.subject_id
+            WHERE cs.curriculum_id=$4 AND cs.subject_id=d.subject_id AND ${normalProjectAvailable})` : ''}`,
+      [programmeId, learningCentreId, target.semesterId, ...(normal ? [curriculumId] : [])]) : Promise.resolve([]),
       target ? query(`SELECT DISTINCT ON (w.subject_id) w.subject_id, s.subject_code, s.subject_name,
           to_char(w.withdrawn_at AT TIME ZONE 'UTC', ${ISO}) AS withdrawn_at, w.withdrawal_id
         FROM offering_pick_withdrawal w JOIN subject s ON s.subject_id = w.subject_id

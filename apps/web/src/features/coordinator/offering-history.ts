@@ -5,11 +5,11 @@ import { effectiveOfferingGroup, type OfferingGroup } from '../../../../../packa
 
 export interface HistoryRow { subjectId: number; code: string; name: string; credits: number; decision: 'Approved' | 'Removed'; group: OfferingGroup; picks: number | null }
 
-/** Semesters whose selection window is CLOSED by the shared selectionPhase rule, newest closing first. */
+/** Normal semesters whose selection window is CLOSED by the shared selectionPhase rule, newest closing first. */
 export function closedSemesters(semesters: SemesterOption[], now: Date): SemesterOption[] {
   const closedAt = (semester: SemesterOption) => Date.parse(semester.selectionClosesAt ?? '');
   return semesters
-    .filter(semester => !Number.isNaN(closedAt(semester)) && selectionPhase({ selectionOpensAt: semester.selectionOpensAt ?? null, selectionClosesAt: semester.selectionClosesAt ?? null }, now) === 'CLOSED')
+    .filter(semester => semester.semesterType !== 'SHORT' && !Number.isNaN(closedAt(semester)) && selectionPhase({ selectionOpensAt: semester.selectionOpensAt ?? null, selectionClosesAt: semester.selectionClosesAt ?? null }, now) === 'CLOSED')
     .sort((left, right) => closedAt(right) - closedAt(left));
 }
 

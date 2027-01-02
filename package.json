@@ -48,6 +48,7 @@
     "@clerk/react": "6.17.7",
     "@neondatabase/serverless": "1.2.0",
     "@upstash/redis": "1.40.0",
+    "fflate": "0.8.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "sortablejs": "1.15.6"

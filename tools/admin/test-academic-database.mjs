@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { resolve, join } from 'node:path';
 import { Client } from 'pg';
 import { loadMigrations, applyMigrations } from '../db/migrations.mjs';
+import { checkAutomaticProjects } from '../coordinator/automatic-projects-db.mjs';
 import { checkSmartGroups } from '../coordinator/smart-groups-db.mjs';
 import { runAcademicRaces } from './academic-database-races.mjs';
 
@@ -42,7 +43,7 @@ try{
   assert.deepEqual(await applyMigrations(db,entries),[]);
   console.log('PASS ordered migrations and repeated no-op');
   for(const file of ['001_schema_verification.sql','004_profile_current_semester.sql','005_multi_role_access.sql',
-    '007_network_security_reference.sql','008_admin_user_management.sql','010_uc20_forecast_and_confirmation.sql','012_admin_academic_setup.sql','015_department.sql','016_student_programme_change.sql','020_student_intake_year.sql','021_coordinator_faculty_scope.sql','023_curriculum_audit.sql','025_subject_requests.sql','026_offering_groups.sql','027_no_class_subjects.sql',
+    '007_network_security_reference.sql','008_admin_user_management.sql','010_uc20_forecast_and_confirmation.sql','012_admin_academic_setup.sql','015_department.sql','016_student_programme_change.sql','020_student_intake_year.sql','021_coordinator_faculty_scope.sql','023_curriculum_audit.sql','025_subject_requests.sql','026_offering_groups.sql','027_no_class_subjects.sql','028_automatic_projects.sql',
     '002_behavior_tests.sql','003_role_boundary_tests.sql','006_multi_role_behavior_tests.sql',
     '009_admin_user_management_behavior_tests.sql','011_uc20_forecast_and_confirmation_behavior_tests.sql','013_admin_academic_setup_behavior.sql','022_coordinator_faculty_scope_behavior.sql','024_curriculum_audit_behavior.sql']){
     const response=await db.query(await readFile('db/checks/'+file,'utf8'));
@@ -62,7 +63,15 @@ try{
   process.stderr.write(repositoryTests.stderr||'');
   assert.equal(repositoryTests.status,0,'Academic repository PostgreSQL suite failed: '+(repositoryTests.error?.message||repositoryTests.status));
   await runAcademicRaces(db,()=>connect('utm_db_foundation_admin_academic_test'));
-  await checkSmartGroups(db,()=>connect('utm_db_foundation_admin_academic_test'));
+  const decisions = await checkSmartGroups(db,()=>connect('utm_db_foundation_admin_academic_test'));
+  await checkAutomaticProjects(db,()=>connect('utm_db_foundation_admin_academic_test'),decisions);
+  if (process.argv.includes('--offerings')) {
+    const result = spawnSync(process.execPath,['tools/offerings/test-database.mjs'],{
+      windowsHide:true,stdio:'inherit',timeout:90000,
+      env:{...process.env,OFFERINGS_TEST_DATABASE_URL:'postgresql://postgres@127.0.0.1:'+port+'/utm_db_foundation_admin_academic_test'},
+    });
+    assert.equal(result.status,0,'Student offerings database tests failed');
+  }
 }finally{
   await Promise.allSettled(clients.map(client=>client.end()));
   if(started)command('pg_ctl',['-D',data,'-m','fast','-w','stop']);

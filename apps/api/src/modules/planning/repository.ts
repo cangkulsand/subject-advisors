@@ -1,3 +1,4 @@
+import { normalProjectAvailable } from '../offerings/project-availability';
 import type { PlanningInput, PlanningSubject, SemesterRef, SemesterType } from '../../../../../packages/shared/src/planning/contracts';
 import { effectiveOfferingGroup, offeringGroupFromDb, type OfferingGroup } from '../../../../../packages/shared/src/offerings/groups';
 import { semesterAt } from '../../../../../packages/shared/src/planning/semesters';
@@ -173,8 +174,10 @@ export function createPlanningRepository(db: Database): PlanningRepository {
       const next = startSemester(semesterRows);
       const [pickRows, approvedGroupRows] = next?.semesterId != null ? await Promise.all([
         db.query(`SELECT curriculum_subject_id FROM public.semester_offering WHERE student_id = $1 AND semester_id = $2`, [Number(profileRow.student_id), next.semesterId]),
-        db.query(`SELECT subject_id, group_no FROM public.offering_decision WHERE programme_id = $1 AND learning_centre_id = $2 AND semester_id = $3 AND status = 'APPROVED'`,
-          [Number(profileRow.programme_id), Number(profileRow.learning_centre_id), next.semesterId]),
+        db.query(`SELECT subject_id, group_no FROM public.offering_decision d WHERE programme_id = $1 AND learning_centre_id = $2 AND semester_id = $3 AND status = 'APPROVED'
+          ${next.semesterNo === 3 ? '' : `AND EXISTS (SELECT 1 FROM public.curriculum_subject cs JOIN public.subject s ON s.subject_id=cs.subject_id
+            WHERE cs.curriculum_id=$4 AND cs.subject_id=d.subject_id AND ${normalProjectAvailable})`}`,
+          [Number(profileRow.programme_id), Number(profileRow.learning_centre_id), next.semesterId, ...(next.semesterNo === 3 ? [] : [curriculumId])]),
       ]) : [[], []];
       const offeringGroups = approvedGroupRows
         .filter(r => r.subject_id != null)

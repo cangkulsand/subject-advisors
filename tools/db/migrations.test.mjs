@@ -28,7 +28,7 @@ test('authoritative source maps exactly 26 entities, 171 fields and 39 FKs; nati
 });
 test('ordered canonical manifest includes registered forward extensions and excludes superseded UUID migration',async()=>{
  const entries=await loadMigrations();
- assert.deepEqual(entries.map(m=>m.version),['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019','0020','0021']);
+ assert.deepEqual(entries.map(m=>m.version),['0000','0001','0002','0003','0004','0005','0006','0007','0008','0009','0010','0011','0012','0013','0014','0015','0016','0017','0018','0019','0020','0021','0022']);
  assert.ok(entries.every(m=>m.sha256.length===64));
  assert.ok(entries.every(m=>!m.file.startsWith('20261024')));
  assert.match(entries[3].sql,/ADD COLUMN current_semester_id integer NULL/);
@@ -358,7 +358,7 @@ test('0020 structural check is registered for verify, review and the disposable 
 });
 
 test('0021 follows 0020, adds subject.has_scheduled_class defaulting true and flags the 8 no-class subjects (S4-P004-028)',async()=>{
- const entries=await loadMigrations();assert.deepEqual(entries.slice(-2).map(m=>m.version),['0020','0021']);
+ const entries=(await loadMigrations()).slice(0,22);assert.deepEqual(entries.slice(-2).map(m=>m.version),['0020','0021']);
  const code=entries.at(-1).sql.replace(/--.*$/gm,'');
  assert.match(code,/ALTER TABLE public\.subject ADD COLUMN has_scheduled_class boolean NOT NULL DEFAULT true;/);
  for(const subjectCode of ['SECJ3032','SECJ4134','SECJ4114','SECJ4118','SECR3032','SECR4134','SECR4114','SECR4118'])
@@ -375,4 +375,16 @@ test('0021 structural check is registered for verify, review and the disposable 
   assert.match(await readFile(file,'utf8'),/'027_no_class_subjects\.sql'/,file);
  const schemaCheck=await readFile('db/checks/001_schema_verification.sql','utf8');
  assert.match(schemaCheck,/t->>'table'='subject' THEN 1/);
+});
+
+test('0022 registers automatic project setup without writing student selections (S4-P004-048)',async()=>{
+ const entries=await loadMigrations();
+ assert.deepEqual(entries.slice(-2).map(m=>m.version),['0021','0022']);
+ const code=entries.at(-1).sql.replace(/--.*$/gm,'');
+ assert.match(code,/REVOKE EXECUTE ON FUNCTION public\.db_sync_project_offerings\(\) FROM PUBLIC/);
+ assert.doesNotMatch(code,/(?:DELETE FROM|INSERT INTO|UPDATE)\s+public\.semester_offering\b/i);
+ const applied=entries.slice(0,-1).map(m=>({version:m.version,filename:m.file,sha256:m.sha256}));
+ assert.deepEqual((await migrationStatus(client({applied}),entries)).pending.map(m=>m.version),['0022']);
+ for(const file of ['tools/db/cli.mjs','tools/db/review.mjs','tools/admin/test-academic-database.mjs'])
+  assert.match(await readFile(file,'utf8'),/'028_automatic_projects\.sql'/,file);
 });

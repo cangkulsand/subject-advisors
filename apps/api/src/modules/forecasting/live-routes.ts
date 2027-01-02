@@ -74,7 +74,7 @@ async function advice(deps: ForecastingDependencies, actor: string, url: URL, re
     return authJson({ data });
   }
   const statuses = new Map((await deps.decisions.get(scope)).map((row) => [row.subjectId, row.status]));
-  const ranking = offeringAdvice(liveSubjectsOf(request), request.capacityRules, scope.learningCentreId, statuses);
+  const ranking = offeringAdvice(liveSubjectsOf(request).filter(s => s.hasScheduledClass !== false), request.capacityRules, scope.learningCentreId, statuses);
   const { target } = await resolveTarget(deps);
   const programme = (await deps.scopes.listScopes(actor)).find((option) => option.programme.programmeId === scope.programmeId)?.programme;
   const input: AdviceAiInput = {

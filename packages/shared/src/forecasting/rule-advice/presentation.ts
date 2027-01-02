@@ -18,6 +18,11 @@ const groups = [
 export const primaryRules = groups.map(group => ({
   ...group, description: group.steps.map(step => catalogue[step]).join(' '),
 }));
+// Keep the full reference for administrators and legacy links. Faculty advice targets Normal semesters.
+export const normalRules = primaryRules.map(rule => {
+  const steps = rule.steps.filter(step => step !== 'R10');
+  return { ...rule, steps, description: steps.map(step => catalogue[step]).join(' ') };
+});
 export const warningIds = stageIds[4];
 export const ruleGuide = 'After the availability check (R1), the first match in R2–R6 decides the recommendation. R7 plans classes and R8 ranks subjects.';
 
@@ -29,7 +34,7 @@ export function primaryExplanation(subject: Recommendation, status: OfferingDeci
   const { lines, flags } = explanation(subject, status, target, rank, total);
   const decidedBy = displayId(subject.decidedBy);
   const checked = new Set(subject.trace.filter(step => step.outcome !== 'SKIPPED').map(step => step.id));
-  const rows = primaryRules.flatMap(rule => {
+  const rows = (target === 'SHORT' ? primaryRules : normalRules).flatMap(rule => {
     const messages = rule.steps.flatMap(step => {
       // The absence of an exception limit explains why no classes were combined.
       const visible = checked.has(step) || (step === 'R13' && lines.R13);

@@ -33,6 +33,7 @@ const PHONE = '(max-width: 760px)';
 function Icon({ name }: { name: string }) { return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{paths[name] ?? paths.data}</svg>; }
 
 function isActivePath(path: string, href: string) {
+  href = href.split('?')[0] ?? href;
   return path === href || (href !== '/admin' && href !== '/coordinator' && path.startsWith(`${href}/`));
 }
 

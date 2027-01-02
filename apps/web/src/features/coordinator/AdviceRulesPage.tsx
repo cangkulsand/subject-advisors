@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { displayId, primaryRules, ruleGuide, warningIds } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
+import { displayId, normalRules, primaryRules, ruleGuide, warningIds } from '../../../../../packages/shared/src/forecasting/rule-advice/presentation';
 import { catalogue, settings, unverifiedDefinition } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
 import { PageHeading, ReadOnlyDialog } from './coordinator-ui';
 import './rule-advice.css';
@@ -7,10 +7,10 @@ import './rule-advice.css';
 function Overview({ showGroups }: { showGroups: () => void }) {
   return (
     <div className="coordinator-advice-rules">
-      <p>Advice covers pending subjects and approvals that still need a group. It skips subjects excluded by an administrator or unavailable this semester.</p>
+      <p>Advice covers pending subjects and approvals that still need a group. It skips excluded and Short-only subjects. See Projects &amp; Industrial Training for automatic offerings.</p>
       <ol>
-        <li><strong>Offer</strong><p>Eligible demand meets the minimum, or at least one eligible student needs a subject without a scheduled class.</p></li>
-        <li><strong>Offer as exception</strong><p>Priority goes to students within {settings.nearGraduationSemesters} semesters of graduation. Core prerequisites and short-only subjects can also qualify.</p></li>
+        <li><strong>Offer</strong><p>Eligible demand meets the class minimum.</p></li>
+        <li><strong>Offer as exception</strong><p>Priority goes to students within {settings.nearGraduationSemesters} semesters of graduation. Core prerequisites may also qualify.</p></li>
         <li><strong>Needs a check</strong><p>Review missing class rules or verify records for students marked Unverified.</p></li>
         <li><strong>Do not offer</strong><p>Demand is too low and no exception applies.</p></li>
       </ol>
@@ -82,7 +82,7 @@ export function AdviceRulesDialog({ initialView = 'rules', highlight, onClose }:
       {view === 'overview' && <Overview showGroups={() => { jump.current = true; setView('rules'); }}/>}
       {view === 'rules' && <>
         <p>{ruleGuide}</p>
-        {primaryRules.map(rule => <details className="ra-primary" key={rule.id} open={selected === rule.id}
+        {normalRules.map(rule => <details className="ra-primary" key={rule.id} open={selected === rule.id}
           aria-current={selected === rule.id || undefined}>
           <summary><b>{rule.id}</b><span>{rule.title}</span></summary>
           <p>{rule.description}</p>
@@ -90,7 +90,7 @@ export function AdviceRulesDialog({ initialView = 'rules', highlight, onClose }:
         <details className="ra-reference ra-group-rules">
           <summary><b>G1–G4</b><span>Smart groups</span></summary>
           <ul>
-            <li><b>G1</b><span><strong>Keep existing groups.</strong>Valid groups and subjects with registrations stay locked. Subjects without a scheduled class need no group. Pins stay fixed when you recalculate.</span></li>
+            <li><b>G1</b><span><strong>Keep existing groups.</strong>Valid groups and subjects with registrations stay locked. Pins stay fixed when you recalculate.</span></li>
             <li><b>G2</b><span><strong>Protect graduation plans.</strong>First separate subjects recommended together for students near graduation. Then consider other recommended pairs.</span></li>
             <li><b>G3</b><span><strong>Reduce likely clashes.</strong>Separate subjects many students could take together within semester limits. If combinations are unavailable, use eligibility. Actual registrations may differ.</span></li>
             <li><b>G4</b><span><strong>Balance the groups.</strong>When overlap is equal, prefer a mix of Core and Elective subjects, then similar subject counts. No overlap evidence means “Balanced by subject mix only”.</span></li>

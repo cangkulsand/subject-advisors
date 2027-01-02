@@ -24,7 +24,10 @@ const PICKS_FROM = `FROM public.semester_offering o
   WHERE o.semester_id = $3::integer AND c.programme_id = $1::integer AND p.learning_centre_id = $2::integer`;
 
 const SUBJECT_CATEGORY_LATERAL = `LEFT JOIN LATERAL (
-  SELECT cs.subject_category
+  SELECT cs.subject_category, bool_or(
+    NOT EXISTS (SELECT 1 FROM public.subject_semester_rule sr WHERE sr.curriculum_subject_id=cs.curriculum_subject_id)
+    OR EXISTS (SELECT 1 FROM public.subject_semester_rule sr WHERE sr.curriculum_subject_id=cs.curriculum_subject_id AND sr.semester_type='NORMAL')
+  ) OVER () AS runs_normally
   FROM public.curriculum_subject cs
   JOIN public.curriculum c ON c.curriculum_id = cs.curriculum_id
   WHERE c.programme_id = $1::integer AND cs.subject_id = s.subject_id
@@ -41,7 +44,7 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
 
   return {
     get: (scope: ForecastScope) => guarded(async () => {
-      const rows = await query(`SELECT d.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, d.status, d.group_no, cat.subject_category, d.decided_by, ${isoSql('d.decided_at')} AS decided_at
+      const rows = await query(`SELECT d.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, d.status, d.group_no, cat.subject_category, (cat.runs_normally IS FALSE OR (NOT s.has_scheduled_class AND NOT s.include_in_offering_forecast)) AS outside_normal_scope, d.decided_by, ${isoSql('d.decided_at')} AS decided_at
         FROM public.offering_decision d JOIN public.subject s ON s.subject_id = d.subject_id
         ${SUBJECT_CATEGORY_LATERAL}
         WHERE d.programme_id = $1::integer AND d.learning_centre_id = $2::integer AND d.semester_id = $3::integer ORDER BY s.subject_code`,
@@ -51,6 +54,7 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
         classType: (row.class_type == null ? null : text(row.class_type)) as ClassType, status: text(row.status) as 'APPROVED' | 'REMOVED',
         group: groupFromRow(row.group_no),
         ...(row.subject_category !== undefined ? { subjectCategory: row.subject_category == null ? null : text(row.subject_category) } : {}),
+        ...(row.outside_normal_scope === true ? { outsideNormalScope: true } : {}),
         ...(row.has_scheduled_class !== undefined ? { hasScheduledClass: row.has_scheduled_class !== false } : {}),
         decidedBy: text(row.decided_by), decidedAt: text(row.decided_at),
       }));
@@ -75,7 +79,13 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
         // When max_subjects was lowered below a stored group_no, expectedGroup=NULL ("Not set") also matches cur.group_no > maxSubjects.
         {
           text: `SELECT CASE
-              WHEN cur.status = $5::text AND (
+              WHEN EXISTS (SELECT 1 FROM public.subject s WHERE s.subject_id=$4 AND s.has_scheduled_class
+                AND EXISTS (SELECT 1 FROM public.curriculum_subject cs JOIN public.curriculum c USING(curriculum_id)
+                  WHERE c.programme_id=$1 AND cs.subject_id=s.subject_id AND
+                    (NOT EXISTS (SELECT 1 FROM public.subject_semester_rule r WHERE r.curriculum_subject_id=cs.curriculum_subject_id)
+                     OR EXISTS (SELECT 1 FROM public.subject_semester_rule r WHERE r.curriculum_subject_id=cs.curriculum_subject_id AND r.semester_type='NORMAL')))
+                FOR SHARE)
+                AND cur.status = $5::text AND (
                 cur.group_no IS NOT DISTINCT FROM $6::smallint
                 OR ($5::text = 'APPROVED' AND $6::smallint IS NULL AND cur.group_no > $7::smallint)
               ) THEN 0
@@ -184,7 +194,7 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
     }),
 
     pickCounts: (scope) => guarded(async () => {
-      const rows = await query(`SELECT cs.subject_id, count(*)::int AS pick_count ${PICKS_FROM} GROUP BY cs.subject_id ORDER BY cs.subject_id`,
+      const rows = await query(`SELECT cs.subject_id, count(DISTINCT o.student_id)::int AS pick_count ${PICKS_FROM} GROUP BY cs.subject_id ORDER BY cs.subject_id`,
         [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]);
       return rows.map((row) => ({ subjectId: integer(row.subject_id), pickCount: integer(row.pick_count) }));
     }),
@@ -229,7 +239,7 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
     }),
 
     pickers: (scope, subjectId) => guarded(async () => {
-      const rows = await query(`SELECT p.student_id, p.student_name, p.matric_no,
+      const rows = await query(`SELECT DISTINCT p.student_id, p.student_name, p.matric_no,
           EXISTS (
             SELECT 1
             FROM public.offering_decision d1
@@ -253,16 +263,17 @@ export function createOfferingDecisionsRepository(query: ForecastingQuery, trans
     }),
 
     requestCounts: (scope) => guarded(async () => {
-      const rows = await query(`SELECT r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, cat.subject_category, count(*)::int AS request_count
+      const rows = await query(`SELECT r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, cat.subject_category, (cat.runs_normally IS FALSE) AS outside_normal_scope, count(*)::int AS request_count
         FROM public.offering_request r JOIN public.subject s ON s.subject_id = r.subject_id
         ${SUBJECT_CATEGORY_LATERAL}
         WHERE r.programme_id = $1::integer AND r.learning_centre_id = $2::integer AND r.semester_id = $3::integer
-        GROUP BY r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, cat.subject_category ORDER BY s.subject_code`,
+        GROUP BY r.subject_id, s.subject_code, s.subject_name, s.credit_hours, s.class_type, s.has_scheduled_class, cat.subject_category, cat.runs_normally ORDER BY s.subject_code`,
       [scope.programmeId, scope.learningCentreId, scope.targetSemesterId]);
       return rows.map((row) => ({
         subjectId: integer(row.subject_id), subjectCode: text(row.subject_code), subjectName: text(row.subject_name), creditHours: Number(row.credit_hours),
         classType: (row.class_type == null ? null : text(row.class_type)) as ClassType,
         ...(row.subject_category !== undefined ? { subjectCategory: row.subject_category == null ? null : text(row.subject_category) } : {}),
+        ...(row.outside_normal_scope === true ? { outsideNormalScope: true } : {}),
         ...(row.has_scheduled_class !== undefined ? { hasScheduledClass: row.has_scheduled_class !== false } : {}),
         requestCount: integer(row.request_count),
       }));
