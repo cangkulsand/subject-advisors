@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AdviceRulesDialog } from './AdviceRulesPage';
+import { draftGroup, OfferGroups } from './OfferGroups';
 import { IconButton } from '../../components/icon-button/IconButton';
 import { SegmentedFilter, TableToolbar } from '../../components/table-toolbar/TableToolbar';
 import { decisions, labels, type RuleAdvice, type Recommendation, type Decision } from '../../../../../packages/shared/src/forecasting/rule-advice/catalogue';
@@ -96,7 +97,7 @@ function DraftGroup({ subject, groups, disabled }: { subject: Recommendation; gr
   if (!draft.ids.includes(id)) return <button type="button" className="ra-table" disabled={disabled || draft.ids.length >= 128}
     aria-label={'Add to draft — ' + code} onClick={() => groups.edit(id, 'include')}>Add to draft</button>;
   const pin = draft.pins.find(p => p.subjectId === id);
-  const value = pin?.group ?? draft.data.changes.find(c => c.subjectId === id)?.group;
+  const value = draftGroup(draft, id);
   return <div className="ra-placement">
     <select aria-label={'Suggested group for ' + code} value={value ?? ''} disabled={disabled} data-offering-group={value}
       onChange={e => groups.edit(id, e.target.value === 'remove' ? 'remove' : Number(e.target.value))}>
@@ -141,6 +142,7 @@ export function RuleResults({ data: source, rows, editable, onPick, decide, grou
   const draft = editable ? groups.selection : undefined;
   const disabled = saving || groups.pending || groups.stale;
   const matching = data.subjects.filter(s => filter === 'ALL' || filter === s.decision);
+  const offerDraft = filter === 'OFFER' && matching.length > 0 ? draft : undefined;
   const visible = all ? matching : matching.slice(0, 10);
   const options = [{ value: 'ALL', label: 'All ' + data.subjects.length }, ...decisions.map(d => ({
     value: d, label: (d === 'OFFER_EXCEPTION' ? 'Exception' : labels[d]) + ' ' + data.counts[d],
@@ -178,11 +180,21 @@ export function RuleResults({ data: source, rows, editable, onPick, decide, grou
     return <div onFocus={() => { focusAfterSave.current = { id: s.subjectId, index: visible.indexOf(s) }; }}>{decide(row, expected, close)}</div>;
   };
   const traceRow = current ? byId.get(current.subjectId) : undefined;
-  return <div className="ra-results" ref={list}>
-    <TableToolbar label="Advice filters"><SegmentedFilter label="Show advice" options={options} value={filter}
-      onChange={value => { setFilter(value); setAll(false); }}/></TableToolbar>
-    {draft && draft.data.choices.length > 0 && <div className="ra-draft">
-      <span role="status">{draft.ids.length} in draft · {draft.dirty ? 'Recalculate to update suggestions' : 'All forecast pages'}</span>
+  const renderSubject = (s: Recommendation, details?: ReactNode) => {
+    const title = <><strong>{s.subjectName}</strong><span>{s.subjectCode}</span>{details}</>;
+    return byId.has(s.subjectId) ? <button className="ra-subject" type="button" onClick={() => onPick(s.subjectCode)}>{title}</button>
+      : <div className="ra-subject">{title}</div>;
+  };
+  const renderActions = (s: Recommendation) => {
+    const row = byId.get(s.subjectId);
+    return <div className="ra-actions">
+      {row && action(s, row)}
+      <IconButton icon="info" className="ra-why" data-why={s.subjectId} aria-haspopup="dialog"
+        label={'Why ' + labels[s.decision] + ' for ' + s.subjectCode} onClick={() => setCurrent(s)}/>
+    </div>;
+  };
+  const draftBar = draft && draft.data.choices.length > 0 && <div className="ra-draft">
+      <span role="status">{draft.ids.length} in draft{draft.dirty ? ' · Recalculate to update suggestions' : offerDraft ? '' : ' · All forecast pages'}</span>
       {draft.ids.length >= 128 && <span>Up to 128 subjects per batch.</span>}
       {groups.error && <span role="alert">{groups.error}</span>}
       <button type="button" className="ra-table" disabled={saving} onClick={groups.discard}>Cancel</button>
@@ -190,7 +202,16 @@ export function RuleResults({ data: source, rows, editable, onPick, decide, grou
         aria-haspopup={draft.dirty ? undefined : 'dialog'} onClick={draft.dirty ? () => void groups.calculate() : groups.review}>
         {groups.pending ? 'Calculating…' : draft.dirty ? 'Recalculate' : 'Review groups'}
       </button>
-    </div>}
+    </div>;
+  return <div className="ra-results" ref={list}>
+    <TableToolbar label="Advice filters"><SegmentedFilter label="Show advice" options={options} value={filter}
+      onChange={value => { setFilter(value); setAll(false); }}/></TableToolbar>
+    {offerDraft ? <>
+      <OfferGroups subjects={matching} draft={offerDraft} byId={byId} inspectingId={current?.subjectId}
+        renderSubject={renderSubject} renderActions={renderActions}/>
+      {draftBar}
+    </> : <>
+    {draftBar}
     {editable && data.groups && !draft && <p role="status">Run Advise me again for updated group suggestions.</p>}
     <span className="ra-sr" role="status">{matching.length} subjects</span>
     {!matching.length && <p>No subjects here.</p>}
@@ -200,22 +221,17 @@ export function RuleResults({ data: source, rows, editable, onPick, decide, grou
         const row = byId.get(s.subjectId);
         const flags = warnings(s, row?.status ?? 'PENDING');
         return <li key={s.subjectId} data-subject={s.subjectCode}>
-          {row ? <button className="ra-subject" type="button" onClick={() => onPick(s.subjectCode)}>
-            <strong>{s.subjectName}</strong><span>{s.subjectCode}</span>
-          </button> : <div className="ra-subject"><strong>{s.subjectName}</strong><span>{s.subjectCode}</span></div>}
+          {renderSubject(s)}
           <div><Badge decision={s.decision}/><div className="ra-sizes">{classesText(s.classSizes)}</div></div>
           <div className="ra-reason">{reason(s, data.targetType)}
             {flags.length > 0 && <div className="ra-flags">{flags.map(w => <span key={w.id}>⚠ {w.text}</span>)}</div>}
           </div>
-          <div className="ra-actions">
-            {row && action(s, row)}
-            <IconButton icon="info" className="ra-why" data-why={s.subjectId} aria-haspopup="dialog"
-              label={'Why ' + labels[s.decision] + ' for ' + s.subjectCode} onClick={() => setCurrent(s)}/>
-          </div>
+          {renderActions(s)}
         </li>;
       })}</ul>
     </section>)}
     {matching.length > 10 && !all && <button type="button" className="ra-more" onClick={() => setAll(true)}>Show all {matching.length}</button>}
+    </>}
     {ADVICE_COMPARE_ENABLED && <Comparison data={data}/>}
     {current && data.subjects.includes(current) && <Trace groups={groups} data={data} subject={current} row={traceRow} action={traceRow && action(current, traceRow, true)} close={() => setCurrent(null)}/>}
   </div>;

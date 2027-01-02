@@ -54,6 +54,58 @@
 .ra-actions .ra-saved[data-offering-group] { padding: 5px 8px; border-radius: 6px; }
 .admin-shell .ra-placement select option { background: white; color: #152b47; }
 .ra-placement { flex-direction: column; gap: 0; }
+/* Offer uses the draft's timetable groups. Other decisions keep their ranked lists. */
+.ra-offers .table-toolbar .ra-group-tabs {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  margin-top: 8px; padding: 0; border-radius: 0; border-bottom: 1px solid var(--color-outline); background: transparent;
+}
+.ra-group-tabs .tt-segment, .admin-shell .ra-offers h3 {
+  display: flex; align-items: center; gap: 7px; color: var(--slot-ink, #26476a);
+}
+.ra-group-tabs .tt-segment {
+  justify-content: center; padding: 0 4px; border-radius: 6px 6px 0 0; height: auto; min-height: var(--control-min-height);
+}
+.ra-group-tabs .tt-segment span { background: var(--slot-soft); padding: 1px 6px; border-radius: 6px; font-size: var(--font-size-label); }
+.ra-group-tabs [data-offering-group]::before, .ra-offers h3::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--slot);
+}
+.ra-offers .tt-segment:is(:hover,[aria-pressed="true"]), .admin-shell .ra-offers h3 {
+  background: var(--slot-soft, #edf4fc); color: var(--slot-ink, #26476a);
+}
+.ra-offers .tt-segment[aria-pressed="true"] { box-shadow: inset 0 -3px var(--slot, #365476); font-weight: 700; }
+.ra-group-tabs .tt-segment:is(:hover,[aria-pressed="true"]) span { background: var(--slot-ink); color: #fff; }
+.admin-shell .ra-offers :focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.admin-shell .ra-offers h3 { margin: 0; }
+.ra-offer-head, .ra-offers .ra-list li {
+  display: grid; grid-template-columns: minmax(0,1fr) 68px 100px 170px; gap: 8px; align-items: center; padding: 8px 4px;
+}
+.ra-offer-head { padding-block: 10px; color: var(--color-muted-text); font-size: var(--font-size-table-head); font-weight: 600; }
+.ra-offer-head :last-child { padding-right: 54px; }
+.ra-offer-head :not(:first-child), .ra-eligible, .ra-classes { text-align: center; }
+.ra-eligible { font-weight: 650; }
+.ra-eligible span { position: absolute; clip-path: inset(50%); }
+.ra-classes { color: var(--color-muted-text); text-wrap: balance; }
+.ra-subject :is(.ra-graduating,.ra-caution) { display: inline-block; margin-left: 8px; color: #096352; }
+.ra-subject .ra-caution { color: #934600; }
+.ra-offers .ra-actions { justify-content: space-between; }
+.ra-offers .ra-actions > :only-child { margin-left: auto; }
+.ra-offers + .ra-draft { margin-top: 0; padding: 12px 0 0; border-radius: 0; border-top: 1px solid var(--color-outline); background: transparent; }
+@container (max-width: 625px) {
+  .ra-offer-head { display: none; }
+  .ra-offers .ra-list li { grid-template-columns: auto minmax(0,1fr); gap: 4px 8px; padding: 10px 2px; }
+  .ra-offers .ra-subject, .ra-offers .ra-actions { grid-column: 1 / -1; }
+  .ra-offers .ra-actions { margin-top: 4px; }
+  .ra-eligible span { position: static; clip-path: none; }
+  .ra-classes { text-align: left; }
+  .ra-classes::before { content: "· "; }
+  .admin-shell .ra-offers h3 { margin-top: 8px; }
+}
+@container (max-width: 360px) {
+  .ra-offers .table-toolbar .ra-group-tabs { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .ra-group-tabs .tt-segment { gap: 4px; padding-inline: 2px; white-space: normal; }
+  .ra-group-tabs .tt-segment::before { display: none; }
+  .ra-group-tabs .tt-segment:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .ra-reference li { scroll-margin-top: 92px; }
 .admin-shell dialog:has(.ra-guide) { width: min(760px, calc(100vw - 32px)); }
 .admin-shell .ra-guide > p:not(.ra-guide-credit) { margin: 0 0 14px; }
